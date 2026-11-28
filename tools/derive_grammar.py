@@ -8,6 +8,7 @@ dialect leaves out, and the lines it adds:
     base ngspice
     drop op tf dc tran ...         # every line, block and section of these kinds
     drop-head needs libsections    # every directive with this head
+    set title yes "* "             # a lexer line of the base, replaced (same first word)
     ---
     inert tran : ...               # added after the base's lines, as written
 
@@ -39,7 +40,7 @@ def kind_of(word):
 
 
 def parse(path):
-    base, drop, heads, extra = None, set(), set(), []
+    base, drop, heads, extra, sets = None, set(), set(), [], {}
     with open(path, encoding="utf-8") as f:
         lines = f.read().split("\n")
     for i, line in enumerate(lines):
@@ -55,11 +56,13 @@ def parse(path):
             drop.update(words[1:])
         elif words[0] == "drop-head":
             heads.update(words[1:])
+        elif words[0] == "set" and len(words) >= 3:
+            sets[words[1]] = line.split("#", 1)[0].strip()[len("set "):].strip()
         else:
-            sys.exit(f"{path}:{i + 1}: a recipe line is `base`, `drop`, `drop-head` or `---`")
+            sys.exit(f"{path}:{i + 1}: a recipe line is `base`, `drop`, `drop-head`, `set` or `---`")
     if base is None:
         sys.exit(f"{path}: no `base` line")
-    return base, drop, heads, extra
+    return base, drop, heads, extra, sets
 
 
 def dropped(words, drop, heads):
@@ -79,7 +82,7 @@ def dropped(words, drop, heads):
 def derive(recipe):
     name = os.path.basename(recipe)[: -len(".derive")]
     here = os.path.dirname(recipe)
-    base, drop, heads, extra = parse(recipe)
+    base, drop, heads, extra, sets = parse(recipe)
     with open(os.path.join(here, base + ".spgrammar"), encoding="utf-8") as f:
         lines = f.read().rstrip("\n").split("\n")
     out = [
@@ -88,7 +91,7 @@ def derive(recipe):
         "#",
     ]
     comments = []  # the comment lines before the next directive, which go with it
-    skip = False
+    skip = lexer = False
     for line in lines:
         if skip:
             skip = line != "end"
@@ -98,9 +101,13 @@ def derive(recipe):
             comments.append(line)
             continue
         words = line.split("#", 1)[0].split()
+        if line[0] not in " \t":
+            lexer = words[0] == "lexer"
         if words[0] == "dialect":
             out += comments + [f"dialect {name}"]
         elif line[0] in " \t":
+            if lexer and words[0] in sets:   # `set`: the recipe's own value of this lexer line
+                line = line[: len(line) - len(line.lstrip())] + sets.pop(words[0])
             out += comments + [line]
         elif dropped(words, drop, heads):
             # The comments that explain a line go with it; a blank line ends them.
@@ -113,6 +120,8 @@ def derive(recipe):
             out += comments + [line]
         comments = []
     out += comments
+    if sets:
+        sys.exit(f"{recipe}: `set` names no lexer line of {base}: {', '.join(sets)}")
     # Not named apart from its base where a message lists dialects.
     out += ["", f"variant {base}"] + extra
     text = "\n".join(out).rstrip("\n") + "\n"

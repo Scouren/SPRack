@@ -215,6 +215,9 @@ fn parseSignals(c: *C, lines: *Lines, fold: bool) Error![]const SignalForm {
         if (a.len != 3 or !std.mem.eql(u8, a[1], "="))
             return c.fail(lines.no, "signal lines are `form = \"template\"`", .{});
         var ok = false;
+        // `p.gm = "..."`: how one parameter of `p` is said, where a
+        // dialect names it otherwise (HSPICE's lx7 for gm).
+        if (std.mem.startsWith(u8, a[0], "p.") and a[0].len > 2) ok = true;
         for (schema.signal_forms) |k| {
             if (std.mem.eql(u8, k, a[0])) ok = true;
         }

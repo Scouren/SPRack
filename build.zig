@@ -649,7 +649,7 @@ fn cliTests(c: Cli) void {
     cat.addFileArg(sub);
     cat.expectStdOutMatch("{\"devices\":[\n{\"name\":\"rdiv\",\"file\":\"");
     cat.expectStdOutMatch(
-        "\"section\":\"\",\"kind\":\"subckt\",\"ports\":[\"a\",\"b\"],\"params\":{}}\n]",
+        "\"section\":\"\",\"kind\":\"subckt\",\"ports\":[\"a\",\"b\"],\"params\":{},\"prim\":{\"name\":\"R1\",\"kind\":\"resistor\",\"master\":\"\",\"nodes\":[\"a\",\"b\"],\"cards\":[]}}\n]",
     );
     cat.expectStdOutMatch("\"errors\":0,\"warnings\":0,\"missing\":0}\n");
     cat.expectStdErrEqual("1 file, 0 errors, 0 warnings\n");

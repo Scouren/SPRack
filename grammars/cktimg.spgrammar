@@ -16,7 +16,7 @@ dialect cktimg
 
 lexer
   case      insensitive
-  title     yes
+  title yes "* "
   comment   line "*"
   annotation "*@"          # a line a tool reads (cktImg's `*@ order m1 m2`), whole, in its scope
   comment   tail "$" ";" "//"
@@ -171,6 +171,8 @@ signals
   # "Accessing internal device parameters"); after ix, so @m1[id] stays a
   # terminal current.
   p     = "@%[%]"
+  # A device in a subcircuit: @m.x1.m1[gm], the leaf's letter, then the path.
+  hierl = "."
   expr  = "%"
 end
 functions

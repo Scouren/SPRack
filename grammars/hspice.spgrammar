@@ -336,6 +336,14 @@ signals
   im    = "im(%)"
   ir    = "ir(%)"
   ii    = "ii(%)"
+  # A MOSFET's own parameter: .probe dc lx7(m1) (HSPICE MOSFET Models Manual,
+  # "MOSFET Output Templates"; unverified, HSPICE is not installed). The
+  # output of a dc sweep is a .sw0 file, of a transient a .tr0. Only the
+  # templates below are known; any other parameter has no form.
+  p.gm   = "lx7(%1)"
+  p.gds  = "lx8(%1)"
+  p.gmbs = "lx9(%1)"
+  p.vth  = "lv9(%1)"
   expr  = "par('%')"
 end
 functions

@@ -1,6 +1,6 @@
 # cktImg: the netlist its schematic drawer reads (src/netlist.zig of cktImg).
 #
-# ngspice's own card syntax, read lowercased, the first line the title. It
+# ngspice's own card syntax, read lowercased, the title written as a `*` comment. It
 # draws the circuit only: analyses, the control script, measurements,
 # outputs and options change nothing in a drawing, and are left out with a
 # note. What it refuses (A, N, P and Y devices, POLY sources, includes and
@@ -17,6 +17,8 @@ drop statistics statgroup vary correlate
 drop include lib libsection library cond_if cond_elif cond_else
 drop xspice verilog device ctlsrc lossyline[txl] lossyline[cpl] mosfet[psp103] mosfet[bsimcmg]
 drop-head needs libsections
+# cktImg (python/netlist.py) reads every line as a card: the title goes out as a comment.
+set title yes "* "
 ---
 # Analyses, the control script, outputs and options: a drawing has no use for them.
 inert op : {to} draws the circuit; an analysis changes nothing in the drawing

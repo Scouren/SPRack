@@ -161,6 +161,19 @@ script rebuilds the circuit: every dialect is written from it exactly as from
 the netlist. A line no rule of the dialect understood is the one thing with
 no call; it is kept as a `c.code(...)` block of that dialect's text.
 
+### Running a circuit
+
+`job = c.job("xyce", workdir)` writes the netlist and returns a plain `sprack.Job(tool, stage,
+argv, cwd, env, inputs, outputs)`; `sprack.run(job, timeout=)` runs it here (or run `job.argv`
+elsewhere), and `outputs["raw"]` is the raw file holding what the circuit `save`s, under the names
+`sprack.vector_name(signal, dialect)` gives. `c.device_name(dialect, "1")` is the name a dialect
+writes for device `1`. `sprack.tool_version(dialect)` is the program's version line (for a cache
+key). Programs: `$SPRACK_NGSPICE`, `$SPRACK_XYCE`, `$SPRACK_VACASK`, else `PATH`. ngspice, Xyce and
+VACASK (dc) are run and checked; Spectre, HSPICE and the rest have no job (`SprackError`). A job
+fixes what a run needs and a plain netlist does not: Xyce gets a raw `.print` of the saves, a VACASK
+dc sweep stops a thousandth of a step past its stop (it counts steps without tolerance and would
+lose the last point) and a bare-number device name gets its letter.
+
 ### PDKs
 
     pdk = sprack.PDK("sky130A")                  # from $PDK_ROOT, corner tt

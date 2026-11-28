@@ -297,6 +297,8 @@ signals
   # "Accessing internal device parameters"); after ix, so @m1[id] stays a
   # terminal current.
   p     = "@%[%]"
+  # A device in a subcircuit: @m.x1.m1[gm], the leaf's letter, then the path.
+  hierl = "."
   expr  = "%"
 end
 functions

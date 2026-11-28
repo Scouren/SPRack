@@ -20,6 +20,7 @@
 //! - `pub const Needed` (`spelling.zig`)
 //! - `pub const mergeOptions`, `pub const lastAnalysis` (`passes.zig`)
 //! - `pub const signalCanon`, `pub const signalParts`, `pub const isVersion` (`signals.zig`)
+//! - `pub const hierOf`, `pub const Hier` (`signals.zig`)
 
 const source = @import("source.zig");
 const spelling = @import("spelling.zig");
@@ -35,4 +36,6 @@ pub const mergeOptions = passes.mergeOptions;
 pub const lastAnalysis = passes.lastAnalysis;
 pub const signalCanon = signals.signalCanon;
 pub const signalParts = signals.signalParts;
+pub const hierOf = signals.hierOf;
+pub const Hier = signals.Hier;
 pub const isVersion = signals.isVersion;

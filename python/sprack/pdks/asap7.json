@@ -16,5 +16,8 @@
   },
   "default_corner": "tt",
   "prefix": "",
-  "provide": {"ngspice": {"bsimcmg": "$BSIMCMG_OSDI"}, "vacask": {"bsimcmg": "$BSIMCMG_OSDI"}}
+  "provide": {"ngspice": {"bsimcmg": "$BSIMCMG_OSDI"}, "vacask": {"bsimcmg": "$BSIMCMG_OSDI"}},
+  "devices": [
+    {"match": "^[np]mos_(rvt|lvt|slvt|sram)$", "vdd": 0.7, "tags": ["{1}"]}
+  ]
 }

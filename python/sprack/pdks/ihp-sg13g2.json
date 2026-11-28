@@ -18,5 +18,12 @@
   "default_corner": "tt",
   "prefix": "",
   "load": ["{osdi}/psp103.osdi", "{osdi}/psp103_nqs.osdi", "{osdi}/r3_cmc.osdi", "{osdi}/mosvar.osdi", "{osdi}/cap_cmomi.osdi", "{osdi}/cap_cmomf.osdi"],
-  "xyce_plugins": {"r3_cmc": "{xyce}/plugins/libXyce_Plugin_r3_cmc.so", "mosvar": "{xyce}/plugins/libXyce_Plugin_mosvar.so"}
+  "xyce_plugins": {"r3_cmc": "{xyce}/plugins/libXyce_Plugin_r3_cmc.so", "mosvar": "{xyce}/plugins/libXyce_Plugin_mosvar.so"},
+  "devices": [
+    {"match": "^sg13_lv_|^nmoscl_", "vdd": 1.2, "tags": ["1v2"]},
+    {"match": "^sg13_hv_", "vdd": 3.3, "tags": ["3v3", "thick_ox"]},
+    {"match": "^(?:rsil|rhigh|rppd)$", "cls": "res"},
+    {"match": "^(?:cap_cmim|cap_cmomi|cap_cmomf|sg13_hv_svaricap)$", "cls": "cap"},
+    {"match": "^nmoscl_", "hide": true}
+  ]
 }

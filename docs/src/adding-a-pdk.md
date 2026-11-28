@@ -44,7 +44,7 @@ pdk = sprack.PDK("mine", root="mine", manifest="mine.json")
 print(pdk)
 print(pdk.corners, pdk.corner)
 for name, dev in pdk.devices.items():
-    print(name, dev["kind"], dev.get("ports") or dev["family"] + " " + dev["polarity"])
+    print(name, dev.kind, dev.cls, dev.terminals)
 ```
 
 ```text

@@ -483,6 +483,11 @@ caveat subckt inline : VACASK has no inline subcircuits; the subcircuit is writt
 signals
   v = "v(%)"
   i = "i(%)"
+  # A device's output variable: save p('x1:m1', gm) (docs/cmd-save.md; the
+  # raw file names it x1:m1.gm). The names are the OSDI module's own: bsim3v3,
+  # bsim4v8 and BSIM-CMG say gm gds id/ids cgg; mos1 says i_d, gmb.
+  p = "p('%1',%2)"
+  hier = ":"
 end
 
 # lib/context.cpp:37-116 and docs/expr-functions.md. log is natural, as ln.

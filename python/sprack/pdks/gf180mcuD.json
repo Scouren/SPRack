@@ -18,5 +18,13 @@
     "fs": [["{m}/design.{x}", null], ["{m}/sm141064.{x}", "fs"], ["{m}/sm141064.{x}", "bjt_typical"], ["{m}/sm141064.{x}", "diode_typical"], ["{m}/sm141064.{x}", "res_typical"], ["{m}/sm141064.{x}", "mimcap_typical"], ["{m}/sm141064.{x}", "moscap_typical"], ["{m}/smbb000149.{x}", "fs"]]
   },
   "default_corner": "tt",
-  "prefix": ""
+  "prefix": "",
+  "devices": [
+    {"match": "^[np]fet_03v3", "vdd": 3.3, "tags": ["3v3"]},
+    {"match": "^[np]fet_05v0", "vdd": 5.0, "tags": ["5v0", "thick_ox"]},
+    {"match": "^[np]fet_06v0", "vdd": 6.0, "tags": ["6v0", "thick_ox"]},
+    {"match": "^[np]fet_10v0", "vdd": 10.0, "tags": ["10v0", "thick_ox"]},
+    {"match": "_nvt$", "tags": ["native"]},
+    {"match": "_asym$", "tags": ["asym"]}
+  ]
 }

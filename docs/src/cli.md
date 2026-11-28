@@ -201,7 +201,7 @@ stands here for the directory the command was run in.
 ```console
 $ sprack catalog --from ngspice tree/inc/sub.sp
 {"devices":[
-{"name":"rdiv","file":"…/tree/inc/sub.sp","section":"","kind":"subckt","ports":["a","b"],"params":{}}
+{"name":"rdiv","file":"…/tree/inc/sub.sp","section":"","kind":"subckt","ports":["a","b"],"params":{},"prim":{"name":"R1","kind":"resistor","master":"","nodes":["a","b"],"cards":[]}}
 ],"files":["…/tree/inc/sub.sp"],"sections":[],"env":{"models":{},"declared":["rdiv"],"subckts":["rdiv"],"funcs":[],"used":["resistor","subckt"],"families":[],"conditional":[],"params":[],"family_of":{},"modules":{}},"vars":{},"root":"…/tree/inc","errors":0,"warnings":0,"missing":0}
 1 file, 0 errors, 0 warnings
 ```

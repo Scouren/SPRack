@@ -2304,6 +2304,35 @@ fn fuzzProject(_: void, smith: *std.testing.Smith) anyerror!void {
     }
 }
 
+test "the catalogue says what a wrapper subcircuit holds, and the bins of its model" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const lib = ".subckt w d g s b\nr1 d d1 1\nm1 d1 g s b wm l=1\n.model wm.0 nmos level=54 lmin=1e-6 lmax=2e-6\n" ++
+        ".model wm.1 nmos level=54 lmin=2e-6 lmax=4e-6\n.ends\n.subckt bare a b\nr1 a b 1\n.ends\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "w.lib", .data = lib });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "top.sp", .data = "top\n.include \"w.lib\"\n.end\n" });
+    const base = try std.fmt.allocPrint(a, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    var log: std.Io.Writer.Allocating = .init(a);
+    var cat: std.Io.Writer.Allocating = .init(a);
+    _ = try sprack.project.run(testing.io, testing.allocator, .{
+        .from = sprack.find("ngspice").?,
+        .tops = &.{try std.fmt.allocPrint(a, "{s}/top.sp", .{base})},
+        .out_dir = try std.fmt.allocPrint(a, "{s}/out", .{base}),
+        .log = &log.writer,
+        .catalog = &cat.writer,
+    });
+    const text = cat.written();
+    try has(text, "\"prim\":{\"name\":\"m1\",\"kind\":\"mosfet\",\"master\":\"wm\",\"nodes\":[\"d1\",\"g\",\"s\",\"b\"],\"cards\":[");
+    try has(text, "\"family\":\"bsim4\",\"polarity\":\"n\",\"type\":\"\",\"bin\":{\"lmin\":\"1e-6\",\"lmax\":\"2e-6\"}");
+    try has(text, "\"bin\":{\"lmin\":\"2e-6\",\"lmax\":\"4e-6\"}");
+    // A subcircuit of passives alone is the passive; the resistor of the first is a parasitic.
+    try has(text, "\"name\":\"bare\"");
+    try has(text, "\"prim\":{\"name\":\"r1\",\"kind\":\"resistor\"");
+}
+
 test "fuzz: any tree of includes, no crash" {
     try testing.fuzz({}, fuzzProject, .{ .corpus = &.{ "", "\x00\x01\x02", "\x81\xc2\x83\x04\x05\x06", "\x01\x01\x01\x01\x01\x01" } });
 }
@@ -4402,7 +4431,7 @@ test "a device's parameter is the signal p(dev,param); a target with no spelling
     try has(try tr(a, "ngspice", "ngspice", src, &r1), ".save @M1[gm] @M1[id] v(d)\n");
     try clean(&r1);
     var r2: ir.Report = .init(a);
-    _ = try tr(a, "ngspice", "hspice", src, &r2);
+    _ = try tr(a, "ngspice", "ltspice", src, &r2);
     try reported(&r2, .@"error", "can say the signal p(M1,gm)");
 }
 
@@ -5309,10 +5338,10 @@ test "c4: a dialect's default TNOM and TEMP are written where the target's diffe
     _ = try sameBack(a, "hspice", "spectre", "t\nV1 a 0 1\nR1 a 0 1k\n.op\n.end\n", &r6);
 }
 
-test "a circuit on a PDK that sets no temperature is an error where the PDK's simulator assumes another" {
+test "a circuit on a PDK that sets no temperature is written with the PDK simulator's" {
     // ASAP7 is an HSPICE PDK (25 degrees); a sprack.Circuit on it written for
     // Xyce ran at Xyce's 27 with nothing said: nmos_rvt 113.40477 uA against
-    // 113.55035 uA at 25 in Xyce 7.10 (issue 31).
+    // 113.55035 uA at 25 in Xyce 7.10 (issue 31). The writer now says 25.
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
@@ -5320,17 +5349,20 @@ test "a circuit on a PDK that sets no temperature is an error where the PDK's si
     var r1: ir.Report = .init(a);
     const nl = try sprack.json.parseNetlist(a, circuit, &r1);
     const xy = try writeAs(a, "xyce", &nl, &r1);
-    try reported(&r1, .@"error", "options: the circuit sets no temp or tnom; its PDK's simulator (hspice) assumes temp=25, tnom=25 and xyce assumes temp=27, tnom=27");
-    try testing.expect(std.mem.indexOf(u8, xy, "temp") == null);
-    // The PDK's own simulator, or a circuit that says its temperatures: nothing to report.
+    try testing.expectEqual(0, r1.count(.@"error"));
+    try testing.expect(std.mem.indexOf(u8, xy, "tnom=25") != null);
+    try testing.expect(std.mem.indexOf(u8, xy, "temp=25") != null);
+    // The PDK's own simulator, or a circuit that says its temperatures: nothing added.
     var r2: ir.Report = .init(a);
-    _ = try writeAs(a, "hspice", &nl, &r2);
+    const hs = try writeAs(a, "hspice", &nl, &r2);
     try testing.expectEqual(0, r2.count(.@"error"));
-    const set = "{\"title\":\"t\",\"dialect\":\"sprack\",\"defaults\":\"hspice\",\"stmts\":[{\"kind\":\"options\",\"temp\":25,\"tnom\":25},{\"kind\":\"resistor\",\"name\":\"R1\",\"pos\":\"a\",\"neg\":\"0\",\"r\":\"1k\"},{\"kind\":\"op\"}]}";
+    try testing.expect(std.mem.indexOf(u8, hs, "tnom") == null);
+    const set = "{\"title\":\"t\",\"dialect\":\"sprack\",\"defaults\":\"hspice\",\"stmts\":[{\"kind\":\"options\",\"temp\":30,\"tnom\":30},{\"kind\":\"resistor\",\"name\":\"R1\",\"pos\":\"a\",\"neg\":\"0\",\"r\":\"1k\"},{\"kind\":\"op\"}]}";
     var r3: ir.Report = .init(a);
     const nl3 = try sprack.json.parseNetlist(a, set, &r3);
-    _ = try writeAs(a, "xyce", &nl3, &r3);
+    const xy3 = try writeAs(a, "xyce", &nl3, &r3);
     try testing.expectEqual(0, r3.count(.@"error"));
+    try testing.expect(std.mem.indexOf(u8, xy3, "tnom=25") == null and std.mem.indexOf(u8, xy3, "tnom=30") != null);
     // A circuit with no PDK means no simulator's defaults: nothing to report.
     var r4: ir.Report = .init(a);
     const bare = try sprack.json.parseNetlist(a, "{\"title\":\"t\",\"stmts\":[{\"kind\":\"op\"}]}", &r4);

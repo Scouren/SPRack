@@ -315,6 +315,12 @@ signals
   i = "%:p"
   # b4: a terminal current, M1:d.
   ix = "%:%"
+  # A device's own parameter: save M1:gm, in a subcircuit X1.M1:gm (Spectre
+  # Circuit Simulator User Guide, "save" statement; unverified, Spectre is
+  # not installed). In a dc sweep add oppoint=rawfile to the analysis for it
+  # to be recorded per point. The drain current of a BSIM model is :ids.
+  p = "%1:%2"
+  p.id = "%1:ids"
   v = "%"
 end
 

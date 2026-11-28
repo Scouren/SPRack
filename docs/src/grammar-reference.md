@@ -397,7 +397,12 @@ end                                # idb im ip ir ii ix expr, and p: a
                                    # device's parameter, p(m1,gm), the
                                    # device first (ngspice "@%[%]"); a
                                    # form not listed is a signal the
-                                   # dialect cannot say
+                                   # dialect cannot say; `p.gm = "lx7(%1)"`
+                                   # says one parameter of p its own way,
+                                   # the device alone, before `p`;
+                                   # `hier = ":"` joins a device's path
+                                   # (x1.m1) with that; `hierl = "."` also
+                                   # puts the leaf's letter first (m.x1.m1)
 functions                          # canonical name = spellings here
   same abs sqrt exp
   ln = log

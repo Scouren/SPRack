@@ -85,8 +85,11 @@ pub fn open(w: *Writer, f: *const Facts) Writer.Error!void {
 /// top-level option statements of the netlist.
 pub fn assumedOptions(w: *Writer, nl: *const ir.Netlist) Allocator.Error!?ir.Stmt {
     const a = w.arena;
-    try analysis_passes.reportDefaults(a, w.g, nl, w.report);
-    const d = try analysis_passes.defaultOptions(a, w.g, nl) orelse return null;
+    // A netlist with no dialect of its own on a PDK (`defaults`)
+    // assumes that PDK simulator's defaults.
+    var as = nl.*;
+    if (nl.defaults.len > 0) as.dialect = nl.defaults;
+    const d = try analysis_passes.defaultOptions(a, w.g, &as) orelse return null;
     var names: std.ArrayList(u8) = .empty;
     for (schema.info(.options).slots, 0..) |sl, i| {
         if (d.at(i) == .none) continue;
@@ -98,7 +101,7 @@ pub fn assumedOptions(w: *Writer, nl: *const ir.Netlist) Allocator.Error!?ir.Stm
         .caveat,
         0,
         "options: {s} assumes other defaults for {s} than {s} does; they are written out",
-        .{ nl.dialect, names.items, w.g.name },
+        .{ as.dialect, names.items, w.g.name },
     );
     return d;
 }

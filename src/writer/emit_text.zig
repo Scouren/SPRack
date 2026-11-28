@@ -230,29 +230,17 @@ pub fn signalText(e: *Emit, canon: []const u8) Allocator.Error!?[]const u8 {
     var args: [3][]const u8 = undefined;
     const form, const n = reader.signalParts(canon, &args) orelse return null;
     assert(n <= args.len);
+    // `p.gm = "lx7(%)"`: a parameter this dialect names otherwise goes
+    // before the form of every parameter (`p`), with the device alone.
+    if (std.mem.eql(u8, form, "p") and n == 2) for (e.g.signals) |sf| {
+        const own = std.mem.startsWith(u8, sf.form, "p.");
+        if (own and std.ascii.eqlIgnoreCase(sf.form[2..], args[1]))
+            return fillSignal(e, sf.template, &args, 1, true);
+    };
     for (e.g.signals) |sf| {
         if (!std.mem.eql(u8, sf.form, form)) continue;
-        var out: std.ArrayList(u8) = .empty;
-        var k: usize = 0;
-        var i: usize = 0;
-        while (i < sf.template.len) : (i += 1) {
-            const c = sf.template[i];
-            if (c != '%') {
-                try out.append(e.arena, c);
-                continue;
-            }
-            // `%2`: that name, not the next one.
-            var at = k;
-            if (i + 1 < sf.template.len and sf.template[i + 1] >= '1' and
-                sf.template[i + 1] <= '3')
-            {
-                at = sf.template[i + 1] - '1';
-                i += 1;
-            }
-            if (at < n) try pathText(e, &out, args[at]);
-            k += 1;
-        }
-        if (k == n) return out.items;
+        const dev = std.mem.eql(u8, form, "p") or std.mem.eql(u8, form, "ix");
+        if (try fillSignal(e, sf.template, &args, n, dev)) |t| return t;
     }
     return null;
 }
@@ -357,15 +345,59 @@ pub fn expandDefault(e: *Emit, text: []const u8) Allocator.Error![]const u8 {
 
 // ---- private ----
 
+/// `template` with its `%` filled by the first `n` names, or null where it holds another number.
+fn fillSignal(
+    e: *Emit,
+    template: []const u8,
+    args: *const [3][]const u8,
+    n: usize,
+    dev: bool,
+) Allocator.Error!?[]const u8 {
+    assert(n <= args.len);
+    assert(template.len > 0);
+    var out: std.ArrayList(u8) = .empty;
+    var k: usize = 0;
+    var i: usize = 0;
+    while (i < template.len) : (i += 1) {
+        const c = template[i];
+        if (c != '%') {
+            try out.append(e.arena, c);
+            continue;
+        }
+        // `%2`: that name, not the next one.
+        var at = k;
+        if (i + 1 < template.len and template[i + 1] >= '1' and template[i + 1] <= '3') {
+            at = template[i + 1] - '1';
+            i += 1;
+        }
+        if (at < n) try pathText(e, &out, args[at], dev and at == 0);
+        k += 1;
+    }
+    return if (k == n) out.items else null;
+}
+
 /// A name in a signal, onto `out`: each segment of a path (`B[0].y`)
-/// escaped as the grammar's `names` section escapes a name, `.` kept.
-fn pathText(e: *Emit, out: *std.ArrayList(u8), path: []const u8) Allocator.Error!void {
-    const n = if (e.g.names) |*nm| nm else return out.appendSlice(e.arena, path);
+/// escaped as the grammar's `names` section escapes a name. A device's
+/// path (`dev`) is joined as the dialect joins them (`hier`), with the
+/// leaf's letter first where it says so (`m.x1.m1`).
+fn pathText(e: *Emit, out: *std.ArrayList(u8), path: []const u8, dev: bool) Allocator.Error!void {
+    assert(path.len > 0);
+    const h = if (dev) reader.hierOf(e.g) else reader.Hier{};
+    const sep = if (dev) h.sep else ".";
+    const last = if (std.mem.lastIndexOfScalar(u8, path, '.')) |i| path[i + 1 ..] else path;
+    // Already in the letter form (`m.x1.m1`, the way ngspice names it): left as it is.
+    const lettered = path.len > 3 and path[1] == '.' and last.len > 0 and
+        std.ascii.toLower(path[0]) == std.ascii.toLower(last[0]);
+    if (h.letter and last.len < path.len and !lettered) {
+        try out.append(e.arena, std.ascii.toLower(last[0]));
+        try out.appendSlice(e.arena, sep);
+    }
     var it = std.mem.splitScalar(u8, path, '.');
     var first = true;
     while (it.next()) |seg| : (first = false) {
-        if (!first) try out.append(e.arena, '.');
-        try out.appendSlice(e.arena, try tables.escaped(e.arena, n, seg));
+        if (!first) try out.appendSlice(e.arena, sep);
+        const text = if (e.g.names) |*nm| try tables.escaped(e.arena, nm, seg) else seg;
+        try out.appendSlice(e.arena, text);
     }
 }
 

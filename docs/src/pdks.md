@@ -247,7 +247,7 @@ pdk = sprack.PDK("sky130A", root="pdks/sky130_fd_pr")
 print(pdk)
 print(pdk.corners)
 print(len(pdk.devices), "devices")
-print(pdk.device("nfet_01v8")["ports"])
+print(pdk.device("nfet_01v8").terminals)
 ```
 
 ```text

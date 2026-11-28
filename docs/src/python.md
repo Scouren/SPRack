@@ -487,6 +487,9 @@ vocabulary (per kind: its class, its slots, the dialects that can write it).
   device of the scope: the name a `stage <name> ...` hint gives a stage, in
   every hint of its scope, the port of `face <block> <port> <side>`, and
   the net of `label <net> at ...` and `wire <net> at ...`.
-- `c.place(...)` and `c.draw(...)` give a circuit to cktImg, its package
-  where it can be imported, else its `cktimg-json` command, with
-  `symbols=`, `target=` and `start=` (an earlier placement) passed through.
+- `c.place(symbols=...)` and `c.draw(symbols=...)` give a circuit to cktImg's
+  `cktimg` package, in-process (it must be importable), with the PDK's devices,
+  so a PDK transistor is drawn as a transistor, and `symbols=`, a plain dict
+  (cktImg's `docs/CONTROLS.md`, section 5). `place` returns cktImg's placement
+  and report; `draw` the SVG and the report. `start=` takes an earlier
+  placement, so devices that are still there stay where they stood.

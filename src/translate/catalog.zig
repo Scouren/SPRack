@@ -17,6 +17,13 @@ const Writer = std.Io.Writer;
 const assert = std.debug.assert;
 const Run = run_.Run;
 
+/// What a wrapper subcircuit is: the first primitive of its body (conditional
+/// branches included), a transistor before an instance of something else,
+/// that before a diode, a diode before a passive one: the parasitics around
+/// a device come after it. Found, the catalogue says its instance name,
+/// kind, master and nodes, and the model cards of the body.
+const tiers = 4;
+
 // tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
 pub fn catalogStmts(
     r: *Run,
@@ -63,25 +70,18 @@ pub fn catalogStmts(
             for (st.body) |*child| {
                 if (child.kind == .param) try catalogParams(w, child.get("params"), &n_params);
             }
-            try w.writeAll("}}");
+            try w.writeAll("}");
+            try catalogPrim(w, st);
+            try w.writeAll("}");
         } else {
             const fam = st.get("family");
-            const pol = st.get("polarity");
-            const ty = st.get("type");
             const dev: []const u8 = if (fam == .atom)
                 @tagName(schema.familyKind(fam.atom) orelse .device)
             else
                 "device";
-            try w.print(
-                ",\"kind\":\"model\",\"device\":\"{s}\",\"family\":{f}," ++
-                    "\"polarity\":{f},\"type\":{f}}}",
-                .{
-                    dev,
-                    std.json.fmt(if (fam == .atom) fam.atom else "", .{}),
-                    std.json.fmt(if (pol == .atom) pol.atom else "", .{}),
-                    std.json.fmt(if (ty == .atom) ty.atom else "", .{}),
-                },
-            );
+            try w.print(",\"kind\":\"model\",\"device\":\"{s}\",", .{dev});
+            try writeCard(w, st);
+            try w.writeByte('}');
         }
     }
 }
@@ -143,6 +143,100 @@ pub fn catalogEnd(
 }
 
 // ---- private ----
+
+// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+fn scanPrims(body: []const ir.Stmt, found: *[tiers]?*const ir.Stmt) void {
+    for (body) |*st| {
+        const tier: usize = switch (st.kind) {
+            .mosfet, .bjt, .jfet, .mesfet => 0,
+            .device, .instance => 1,
+            .diode => 2,
+            .resistor, .capacitor, .inductor => 3,
+            else => {
+                scanPrims(st.body, found);
+                continue;
+            },
+        };
+        if (found[tier] == null) found[tier] = st;
+    }
+}
+
+/// The node names of a device statement, in terminal order.
+fn nodesOf(st: *const ir.Stmt, buf: *[16][]const u8) [][]const u8 {
+    var n: usize = 0;
+    for (schema.info(st.kind).slots, 0..) |sl, i| {
+        if (sl.ty != .node) continue;
+        const v = st.at(i);
+        const items: []const ir.Value = if (v == .list) v.list else &.{v};
+        for (items) |x| {
+            if (x != .atom or n == buf.len) continue;
+            buf[n] = x.atom;
+            n += 1;
+        }
+    }
+    return buf[0..n];
+}
+
+fn catalogPrim(w: *Writer, sub: *const ir.Stmt) Writer.Error!void {
+    assert(sub.kind == .subckt);
+    var found: [tiers]?*const ir.Stmt = @splat(null);
+    scanPrims(sub.body, &found);
+    const prim = for (found) |f| {
+        if (f) |st| break st;
+    } else return;
+    const name, const master = .{ prim.get("name"), prim.get("master") };
+    try w.print(",\"prim\":{{\"name\":{f},\"kind\":\"{s}\",\"master\":{f},\"nodes\":[", .{
+        std.json.fmt(if (name == .atom) name.atom else "", .{}),
+        @tagName(prim.kind),
+        std.json.fmt(if (master == .atom) master.atom else "", .{}),
+    });
+    var buf: [16][]const u8 = undefined;
+    for (nodesOf(prim, &buf), 0..) |n, i| {
+        if (i > 0) try w.writeByte(',');
+        try w.print("{f}", .{std.json.fmt(n, .{})});
+    }
+    try w.writeAll("],\"cards\":[");
+    var first = true;
+    for (sub.body) |*c| {
+        if (c.kind != .model or master != .atom or c.get("name") != .atom) continue;
+        const base = ir.binBase(c.get("name").atom) orelse c.get("name").atom;
+        if (!std.ascii.eqlIgnoreCase(base, master.atom)) continue;
+        if (!first) try w.writeByte(',');
+        first = false;
+        try w.writeByte('{');
+        try writeCard(w, c);
+        try w.writeByte('}');
+    }
+    try w.writeAll("]}");
+}
+
+/// A model card's fields, without braces: what it is (`family`, `polarity`,
+/// `type`) and its bin's ranges and fin geometry, as written on the card.
+fn writeCard(w: *Writer, st: *const ir.Stmt) Writer.Error!void {
+    assert(st.kind == .model);
+    const keys = [_][]const u8{
+        "lmin", "lmax", "wmin",   "wmax", "nfinmin", "nfinmax",
+        "hfin", "tfin", "geomod", "l",    "nfin",
+    };
+    const fam, const pol, const ty = .{ st.get("family"), st.get("polarity"), st.get("type") };
+    try w.print("\"family\":{f},\"polarity\":{f},\"type\":{f},\"bin\":{{", .{
+        std.json.fmt(if (fam == .atom) fam.atom else "", .{}),
+        std.json.fmt(if (pol == .atom) pol.atom else "", .{}),
+        std.json.fmt(if (ty == .atom) ty.atom else "", .{}),
+    });
+    var n: usize = 0;
+    const ps = st.get("params");
+    if (ps == .params) for (ps.params) |p| {
+        for (keys) |k| {
+            if (!std.ascii.eqlIgnoreCase(p.key, k)) continue;
+            if (p.val != .num) break;
+            var one = [_]ir.Param{.{ .key = k, .val = p.val }};
+            try catalogParams(w, .{ .params = &one }, &n);
+            break;
+        }
+    };
+    try w.writeByte('}');
+}
 
 fn catalogParams(w: *Writer, ps: ir.Value, count: *usize) Writer.Error!void {
     if (ps != .params) return;

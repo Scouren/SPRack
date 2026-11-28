@@ -310,6 +310,17 @@ signals
   ir    = "ir(%)"
   ii    = "ii(%)"
   ix    = "i%2(%1)"
+  # A device's own parameter, saved during any analysis: .print dc N(x1:m1:gm)
+  # (Xyce Reference Guide, .PRINT: N(<device>:<variable>) for a device's
+  # internal "store" variables; a subcircuit's device is X1:M1, as the caller
+  # gives the path). Which names exist depends on the model (run in 7.10:
+  # level 1 MOSFET gm only; BSIM4 gm gds vth vdsat cgs cgd; BSIM-CMG gm gds
+  # ids cgg vth). The drain current is the lead current ID(m1), not a
+  # variable. The raw file only holds these with `.print dc format=raw
+  # file=out.raw`; plain `-r` writes the solution vector only.
+  p     = "n(%1:%2)"
+  p.id  = "id(%1)"
+  hier  = ":"
   # Every node voltage (run in Xyce 7.10: .print tran v(*) prints V(OUT) and V(IN)).
   all   = "v(*)"
 end

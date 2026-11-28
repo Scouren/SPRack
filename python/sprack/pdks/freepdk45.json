@@ -16,5 +16,12 @@
   },
   "default_corner": "nom",
   "prefix": "",
-  "define": {"PDK_DIR": "{root}/{top}"}
+  "define": {"PDK_DIR": "{root}/{top}"},
+  "devices": [
+    {"match": "^[NP]MOS_", "vdd": 1.1, "bins": {"l": [50e-9, null]}},
+    {"match": "^[NP]MOS_VTL$", "tags": ["lvt"]},
+    {"match": "^[NP]MOS_VTG$", "tags": ["rvt"]},
+    {"match": "^[NP]MOS_VTH$", "tags": ["hvt"]},
+    {"match": "^[NP]MOS_THKOX$", "vdd": null, "tags": ["thick_ox"]}
+  ]
 }
