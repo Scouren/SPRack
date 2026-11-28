@@ -41,6 +41,11 @@ pub fn catalogStmts(
                 try r.catalogStmts(w, path, if (name == .atom) name.atom else "", st.body);
                 continue;
             },
+            // Spectre's `library x ... endlibrary` wraps the sections of some kits: look through it.
+            .library => {
+                try r.catalogStmts(w, path, section, st.body);
+                continue;
+            },
             .subckt, .model => {},
             else => continue,
         }
@@ -62,7 +67,10 @@ pub fn catalogStmts(
                 if (i > 0) try w.writeByte(',');
                 try w.print("{f}", .{std.json.fmt(if (p == .atom) p.atom else "", .{})});
             };
-            try w.writeAll("],\"params\":{");
+            try w.writeAll("]");
+            // Spectre's `inline subckt`: the primitive in it takes the instance's name.
+            if (!st.get("inline").isNone()) try w.writeAll(",\"inline\":true");
+            try w.writeAll(",\"params\":{");
             // The header's parameters, then `.param` lines in the body:
             // PDKs converted from Spectre declare instance parameters there.
             var n_params: usize = 0;

@@ -230,6 +230,12 @@ def p(device: Any, param: str) -> str:
 _NG_CURRENTS = {"id", "ids", "ig", "ib", "is"}
 
 
+# HSPICE MOSFET output templates (MOSFET Output Templates in the manual; run on HSPICE Y-2026.03-SP2-1, level 54:
+# id, gm, gds and cgg equal ngspice's to 2e-7 of the largest value). cgg (lx18) is the intrinsic gate capacitance for
+# levels 54/57/59/60/66/70/71 (no overlap), so it is smaller than Spectre's cgg; a DC capacitance needs .option dccap=1.
+_HS_TEMPLATES = {"id": "lx4", "ids": "lx4", "gm": "lx7", "gds": "lx8", "gmbs": "lx9", "vth": "lv9", "cgg": "lx18"}
+
+
 def vector_name(signal: str, dialect: str) -> str:
     """The name the simulator of `dialect` gives `signal` in its output (a
     SPICE raw file, and for HSPICE its .sw0/.tr0 file), for `v(n)`, `i(x)`
@@ -239,8 +245,10 @@ def vector_name(signal: str, dialect: str) -> str:
     - Xyce, read with `.print dc format=raw file=...`: `V(D)`, `I(VD)`,
       `N(X1:M1:GM)`, `ID(X1:M1)` (verified);
     - VACASK: `d`, `vd:flow(br)`, `x1:m1.gm` (verified);
-    - Spectre `d`, `vd:p`, `x1.m1:gm`; HSPICE `v(d)`, `i(vd)`, `lx7(x1.m1)`
-      (not verified: neither is installed).
+    - Spectre, read from `-format nutascii`: `d`, `vd:p`, `x1.m1:gm`, `x1.m1:ids` (verified on Spectre 25.1
+      ISR13; a saved name the model lacks is only a warning and is absent from the file);
+    - HSPICE `v(d)`, `i(vd)`, `lx7(x1.m1)`: the names its `.probe` takes and its .sw0 file holds (verified on
+      HSPICE Y-2026.03-SP2-1); that file is HSPICE's own POST format, not a SPICE raw file.
 
     A parameter keeps the name the model gives it (`id`, `ids`, `i_d`)."""
     m = re.fullmatch(r"\s*(v|i|p)\(([^()]*)\)\s*", str(signal))
@@ -271,7 +279,7 @@ def vector_name(signal: str, dialect: str) -> str:
             return f"{'.'.join(segs)}:{'ids' if args[1].lower() == 'id' else args[1]}"
         return a0 if form == "v" else f"{a0}:p"
     if d == "hspice":
-        lx = {"gm": "lx7", "gds": "lx8", "gmbs": "lx9", "vth": "lv9"}.get(args[1].lower()) if form == "p" else None
+        lx = _HS_TEMPLATES.get(args[1].lower()) if form == "p" else None
         if form == "p" and lx is None:
             raise ValueError(f"hspice has no name for {signal}")
         return f"{lx}({a0})" if form == "p" else f"{form}({a0})"
@@ -282,7 +290,8 @@ def sweep_name(dialect: str, source: str = "Vd") -> str:
     """The name of the swept axis of a dc sweep of `source` in the output of
     `dialect`: ngspice `v(v-sweep)` (`i(i-sweep)` for a current source),
     Xyce `sweep`, VACASK `sweep1` (the name SPRack gives its sweep); those are
-    verified. Spectre and HSPICE name it after the source (not verified)."""
+    verified, and Spectre `dc` (verified, Spectre 25.1 ISR13: always `dc`, and an outer sweep makes one plot of
+    the raw file per outer point). HSPICE names it after the source (not verified)."""
     d = _dialect(dialect)
     if d == "ngspice":
         c = "i" if str(source)[:1] in "iI" else "v"
@@ -291,8 +300,10 @@ def sweep_name(dialect: str, source: str = "Vd") -> str:
         return "sweep"
     if d == "vacask":
         return "sweep1"
-    if d in ("spectre", "hspice"):
-        return str(source) if d == "spectre" else str(source).lower()
+    if d == "spectre":
+        return "dc"
+    if d == "hspice":
+        return str(source).lower()
     raise ValueError(f"{d} has no dc sweep axis to name here")
 
 
@@ -1183,9 +1194,9 @@ class Circuit(_Scope):
 
         What the circuit saves is recorded in the raw file, under the names `vector_name(signal, dialect)` gives
         (Xyce is told to write a raw file; its saves become one raw `.print` of the circuit's analysis).
-        ngspice, Xyce and VACASK (dc) are run and checked. Spectre and HSPICE are written by `netlist` but have no
-        job: how they name their output is unverified. Raises `SprackError` for such a dialect, an unknown one,
-        a missing program ($SPRACK_NGSPICE, $SPRACK_XYCE, $SPRACK_VACASK, else PATH), and `Unsupported` for
+        ngspice, Xyce, VACASK (dc) and Spectre (nutascii raw file) are run and checked. HSPICE is written by
+        `netlist` but has no job: how it names its output is unverified. Raises `SprackError` for such a dialect, an unknown one,
+        a missing program ($SPRACK_NGSPICE, $SPRACK_XYCE, $SPRACK_VACASK, $SPRACK_SPECTRE, else PATH), and `Unsupported` for
         anything the circuit or the models it uses cannot be written in that dialect (what only the PDK's other
         models need is not an error)."""
         return _jobs.make(self, dialect, workdir)
@@ -1692,15 +1703,16 @@ def _spell_refs(stmts: list[dict]) -> list[dict]:
     return _spell_refs_in(stmts)
 
 
-def _vacask_fixups(stmts: list[dict]) -> list[dict]:
+def _vacask_fixups(stmts: list[dict], steps: bool = True) -> list[dict]:
     """What running VACASK needs that writing it does not (`Circuit.job`, `device_name`; `netlist` stays a pure
     translation, so `read(x).netlist(d)` is `translate(x)`). Its sweeps count steps without a rounding tolerance, so a
     stop that rounds just below start + n*step loses the last point: `dc` stops a thousandth of a step further,
     which keeps that point and adds none. Its instance names are identifiers, so a device given a bare number gets the
-    letter the other dialects put there (m for a transistor, x for a subcircuit instance)."""
+    letter the other dialects put there (m for a transistor, x for a subcircuit instance). Spectre's instance names
+    are identifiers too (`1 (d g 0 0) nm` is a syntax error on Spectre 25.1), so it gets that part (`steps=False`)."""
     out = []
     for st in stmts:
-        if st.get("kind") == "dc":
+        if st.get("kind") == "dc" and steps:
             st = dict(st)
             for a, b, c in (("start", "stop", "step"), ("start2", "stop2", "step2")):
                 try:
@@ -1946,7 +1958,8 @@ class Device(NamedTuple):
     `cls` is the class cktImg draws: nmos pmos res cap ind diode npn pnp njfet
     pjfet nmes pmes, or mos bjt jfet mesfet where the polarity is unknown, or
     "" where nothing says. A wrapper subcircuit takes `cls`, `polarity`,
-    `family`, `roles` and `inner` (the primitive's instance name inside it)
+    `family`, `roles` and `inner` (the primitive's instance name inside it; `inline` if the subcircuit is
+    Spectre's `inline`)
     from the primitive it holds; a model takes them from its card.
     `terminals` are the instance terminals in order, `roles` what each is
     ("drain", "gate", "source", "bulk", "collector", "base", "emitter",
@@ -1976,6 +1989,9 @@ class Device(NamedTuple):
     # Metres, for a bsimcmg device: the width one fin adds, 2*HFIN (GEOMOD 0) or
     # 2*HFIN + TFIN (GEOMOD 1, tri-gate). None for any other GEOMOD and for other families.
     fin_width: float | None = None
+    # An `inline subckt` (Spectre): written for the PDK's own dialect it has no level of its own, and the
+    # primitive in it is the instance itself (`x1:ids`, not `x1.m1:ids`; verified on Spectre 25.1 ISR13).
+    inline: bool = False
 
     def to_json(self) -> dict:
         """Plain dicts, lists and numbers: what `json.dumps` takes."""
@@ -2078,7 +2094,7 @@ def _device(manifest: dict, prefix: str, low: dict[str, dict], d: dict) -> Devic
     terms = tuple(d["ports"]) if d["kind"] == "subckt" else _TERMS.get(kind, ())
     name = d["name"]
     return Device(name, name[len(prefix):] if prefix and name.startswith(prefix) else name, d["kind"], rule_cls or cls, pol, fam, terms,
-                  tuple(roles) + ("",) * (len(terms) - len(roles)), params, frozenset(tags), vdd, inner, d["file"], d["section"], fin)
+                  tuple(roles) + ("",) * (len(terms) - len(roles)), params, frozenset(tags), vdd, inner, d["file"], d["section"], fin, bool(d.get("inline")))
 
 
 class PDK:

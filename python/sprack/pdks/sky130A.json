@@ -25,7 +25,8 @@
       "drc": {"magic": "{tech}/magic/sky130A.tech", "klayout": "{tech}/klayout/drc/sky130A_mr.drc"},
       "lvs": {"netgen": "{tech}/netgen/sky130A_setup.tcl"},
       "pex": {"magic": "{tech}/magic/sky130A.magicrc"},
-      "antenna": {"magic": "{tech}/magic/check_antenna.py"}
+      "antenna": {"magic": "{tech}/magic/check_antenna.py"},
+      "density": {"magic": "{tech}/magic/check_density.py"}
     },
     "generators": {"magic": "sky130::{device}_draw"}
   },

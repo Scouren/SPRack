@@ -27,9 +27,9 @@ class Job:
     outputs: dict
 
 
-# dialect -> program name. Only dialects whose raw-file naming has been run are here: ngspice, Xyce and VACASK (dc).
-# Spectre and HSPICE are written by SPRack but how their raw files are named is unverified, so they have no job.
-_TOOLS = {"ngspice": "ngspice", "xyce": "Xyce", "vacask": "vacask"}
+# dialect -> program name. Only dialects whose raw-file naming has been run are here: ngspice, Xyce, VACASK (dc) and
+# Spectre. HSPICE is written by SPRack but has no job (no raw-compatible output verified).
+_TOOLS = {"ngspice": "ngspice", "xyce": "Xyce", "vacask": "vacask", "spectre": "spectre"}
 
 
 def _tool(dialect: str) -> str:
@@ -39,7 +39,7 @@ def _tool(dialect: str) -> str:
     except ValueError as e:
         raise SprackError(str(e)) from None
     if d not in _TOOLS:
-        raise SprackError(f"{d}: SPRack writes this dialect but cannot run it (its raw-file naming is unverified); "
+        raise SprackError(f"{d}: SPRack writes this dialect but cannot run it (no verified raw output); "
                           f"it runs: {', '.join(_TOOLS)}")
     return d
 
@@ -55,7 +55,7 @@ def _exe(dialect: str) -> str:
 
 @functools.cache
 def _version(exe: str, dialect: str) -> str:
-    out = subprocess.run([exe, "-v"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    out = subprocess.run([exe, "-V" if dialect == "spectre" else "-v"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
     text = out.stdout + out.stderr
     if dialect == "ngspice":
         line = next((s.strip("* ") for s in text.splitlines() if "ngspice-" in s), "")
@@ -76,7 +76,7 @@ def netlist(circuit, stmts: list, d: str, strict: Any):
     """`circuit`'s netlist for `d` as if it held `stmts` (what the run needs, see `_vacask_fixups`)."""
     from . import _vacask_fixups
     saved = circuit.statements
-    circuit.statements = _vacask_fixups(stmts) if d == "vacask" else stmts
+    circuit.statements = _vacask_fixups(stmts, d == "vacask") if d in ("vacask", "spectre") else stmts
     try:
         return circuit.netlist(d, strict=strict)
     finally:
@@ -119,7 +119,10 @@ def make(circuit, dialect: str, workdir: str, strict: Any = "circuit") -> Job:
     text = netlist(circuit, stmts, d, strict)
     with open(deck, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    argv = {"ngspice": [exe, "-b", "-r", raw, "-o", log, deck]}.get(d, [exe, deck])
+    # Spectre (25.1 ISR13): an ASCII raw file (-format nutascii; its nutbin is big-endian) of one plot per point of
+    # an outer sweep, the log by +log.
+    argv = {"ngspice": [exe, "-b", "-r", raw, "-o", log, deck],
+            "spectre": [exe, "-format", "nutascii", "-raw", raw, "+log", log, deck]}.get(d, [exe, deck])
     return Job(_TOOLS[d], "simulate", argv, work, {}, {"netlist": deck}, {"raw": raw, "log": log})
 
 

@@ -337,9 +337,15 @@ signals
   ir    = "ir(%)"
   ii    = "ii(%)"
   # A MOSFET's own parameter: .probe dc lx7(m1) (HSPICE MOSFET Models Manual,
-  # "MOSFET Output Templates"; unverified, HSPICE is not installed). The
-  # output of a dc sweep is a .sw0 file, of a transient a .tr0. Only the
-  # templates below are known; any other parameter has no form.
+  # "MOSFET Output Templates"). Verified on HSPICE Y-2026.03-SP2-1 (level 54:
+  # equal to ngspice's id, gm, gds, cgg to 2e-7): .probe dc lx4(x1.m1)
+  # lx7(x1.m1) ... in a dc sweep, with .option dccap=1 for the capacitance.
+  # The output is a .sw0 file (a transient: .tr0) in HSPICE's own POST format,
+  # not a SPICE raw file. Only the templates below are known; any other
+  # parameter has no form.
+  p.id   = "lx4(%1)"
+  p.ids  = "lx4(%1)"
+  p.cgg  = "lx18(%1)"
   p.gm   = "lx7(%1)"
   p.gds  = "lx8(%1)"
   p.gmbs = "lx9(%1)"

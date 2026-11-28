@@ -822,6 +822,20 @@ def test_fin_width_and_scale():
     _tiny(body, dialect="hspice", corners={"tt": [["m.lib", None]]}, scale="1u")
 
 
+def test_spectre_library_wrapper_is_looked_through():
+    """A Spectre `library x ... endlibrary` around sections (a layout with a section that includes another section of
+    its own file) hides no device from the catalogue, and a line starting with + continues the one before it."""
+    def body(make, d):
+        with open(os.path.join(d, "m.scs"), "w") as f:
+            f.write("simulator lang=spectre\nlibrary lib\nsection tt\ninclude \"m.scs\" section=mos\nendsection tt\n"
+                    "section mos\nmodel nm bsim3v3\n+ type = n\n+ tox = 4n\ninline subckt wn (D G S B)\nm1 (D G S B) nm w=1u\nends wn\n"
+                    "endsection mos\nendlibrary lib\n")
+        p = make()
+        assert {k: (v.kind, v.cls) for k, v in p.devices.items()} == {"nm": ("model", "nmos"), "wn": ("subckt", "nmos")}
+        assert p.devices["wn"].inline and not p.devices["nm"].inline
+    _tiny(body, dialect="spectre", corners={"tt": [["m.scs", "tt"]]})
+
+
 def test_tiny_pdk_model_cards():
     def body(make, d):
         c = sprack.Circuit("t", pdk=make())
@@ -1918,7 +1932,9 @@ def test_device_param_text():
     assert "save p('x1:m1',gm)\n" in net("vacask", "x1.m1")
     assert "save x1.m1:gm\n" in net("spectre", "x1.m1") and "save x1.m1:ids\n" in net("spectre", "x1.m1", "id")
     assert ".probe lx7(x1.m1)\n" in net("hspice", "x1.m1") and ".probe lv9(x1.m1)\n" in net("hspice", "x1.m1", "vth")
-    raises(sprack.Unsupported, lambda: net("hspice", "x1.m1", "cgg"), "can say the signal p(x1.m1,cgg)")
+    # verified on HSPICE Y-2026.03-SP2-1: lx4 is the channel current, lx18 the gate capacitance
+    assert ".probe lx4(x1.m1)\n" in net("hspice", "x1.m1", "id") and ".probe lx18(x1.m1)\n" in net("hspice", "x1.m1", "cgg")
+    raises(sprack.Unsupported, lambda: net("hspice", "x1.m1", "cdd"), "can say the signal p(x1.m1,cdd)")
     raises(sprack.Unsupported, lambda: net("ltspice", "x1.m1"), "can say the signal p(x1.m1,gm)")
     # Each reads back as the one canonical signal; a terminal is one letter, a parameter is not.
     for d, text in (("ngspice", ".save @m.x1.m1[gm]"), ("xyce", ".print dc n(x1:m1:gm)"), ("hspice", ".probe dc lx7(x1.m1)"),
@@ -1937,6 +1953,11 @@ def test_vector_names():
     assert sprack.vector_name("p(x1.M1,gm)", "vacask") == "x1:M1.gm"
     assert sprack.vector_name("p(x1.m1,id)", "spectre") == "x1.m1:ids" and sprack.vector_name("p(x1.m1,gm)", "hspice") == "lx7(x1.m1)"
     assert [sprack.sweep_name(d) for d in ("ngspice", "xyce", "vacask")] == ["v(v-sweep)", "sweep", "sweep1"]
+    # verified on Spectre 25.1 ISR13 (nutascii raw file): the axis is always `dc`; v(n) is `n`, i(src) `src:p`
+    assert sprack.sweep_name("spectre", "Vg") == "dc"
+    # verified on HSPICE Y-2026.03-SP2-1: the MOSFET output templates its .probe takes
+    assert [sprack.vector_name(f"p(x1.m1,{q})", "hspice") for q in ("id", "gm", "gds", "cgg")] == ["lx4(x1.m1)", "lx7(x1.m1)", "lx8(x1.m1)", "lx18(x1.m1)"]
+    assert [sprack.vector_name(s, "spectre") for s in ("v(d)", "i(vd)", "p(x1.m1,gm)", "p(x1.m1,cgg)")] == ["d", "vd:p", "x1.m1:gm", "x1.m1:cgg"]
     raises(ValueError, lambda: sprack.vector_name("p(x1.m1,gm)", "ltspice"), "ltspice")
     raises(ValueError, lambda: sprack.vector_name("v(a", "xyce"), "not v(node)")
 
@@ -2011,8 +2032,17 @@ def test_job_plain_data_and_errors():
     assert [f.name for f in dataclasses.fields(sprack.Job)] == ["tool", "stage", "argv", "cwd", "env", "inputs", "outputs"]
     c = _sweep_circuit()
     with tempfile.TemporaryDirectory() as t:
-        for d in ("spectre", "hspice", "ltspice"):
+        for d in ("hspice", "ltspice"):
             raises(sprack.SprackError, lambda: c.job(d, t), "cannot run it")
+        # Spectre: the argv and the deck (names verified on Spectre 25.1 ISR13)
+        os.environ["SPRACK_SPECTRE"] = "/x/spectre"
+        try:
+            j = c.job("spectre", t)
+        finally:
+            os.environ.pop("SPRACK_SPECTRE")
+        assert j.argv == ["/x/spectre", "-format", "nutascii", "-raw", j.outputs["raw"], "+log", j.outputs["log"], j.inputs["netlist"]]
+        deck = open(j.inputs["netlist"]).read()
+        assert "sweep1 sweep dev=Vd start=0.35 stop=0.7 step=0.175 {\ndc1 dc dev=Vg start=0 stop=0.7 step=0.1\n}\n" in deck
         raises(sprack.SprackError, lambda: c.job("nosuch", t), "unknown dialect")
         saved = os.environ.get("SPRACK_XYCE")
         os.environ["SPRACK_XYCE"] = ""

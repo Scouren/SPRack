@@ -1,7 +1,7 @@
 # Spectre (simulator lang=spectre)
 #
 # Case sensitive. SI scale factors, so M is mega and m is milli. `//` and a
-# leading `*` are comments, `\` at the end of a line continues it.
+# leading `*` are comments, `\` at the end of a line, or `+` at the start of the next, continues it.
 # Expressions need no delimiters; `^` is exclusive-or and `**` is power. A
 # device's type comes from its master, not from the first letter of its
 # name, so transistors are read as generic instances and resolved against
@@ -26,9 +26,11 @@ lexer
   comment    line "//" "*"
   annotation "// *@"       # a line a tool reads, as a comment that keeps the `*@` of SPICE
   comment    tail "//"
+  continue   lead "+"          # a line starting with + continues the one before (Spectre 25.1 reads it; foundry kits use it)
   continue   trail "\"
   parens     token
   expr       bare
+  expr       after-equals       # `p = 0.7 + q` with blanks in it, unquoted, as Spectre 25.1 reads it
   quotes     '"' string          # parameters t2="a*3" is a string (0 as a number); r="2*rv" is refused
   values     idents
   scale      M=6 T=12 G=9 k=3 K=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
@@ -316,9 +318,10 @@ signals
   # b4: a terminal current, M1:d.
   ix = "%:%"
   # A device's own parameter: save M1:gm, in a subcircuit X1.M1:gm (Spectre
-  # Circuit Simulator User Guide, "save" statement; unverified, Spectre is
-  # not installed). In a dc sweep add oppoint=rawfile to the analysis for it
-  # to be recorded per point. The drain current of a BSIM model is :ids.
+  # Circuit Simulator User Guide, "save" statement). Verified on Spectre 25.1
+  # ISR13: a dc sweep records it per point under that name in the nutascii raw
+  # file without oppoint=; a name the model lacks is a warning and absent from
+  # the file. The drain current of a BSIM4 model is :ids (:id is also there).
   p = "%1:%2"
   p.id = "%1:ids"
   v = "%"
