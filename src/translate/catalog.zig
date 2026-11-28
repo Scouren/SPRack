@@ -41,7 +41,7 @@ pub fn catalogStmts(
                 try r.catalogStmts(w, path, if (name == .atom) name.atom else "", st.body);
                 continue;
             },
-            // Spectre's `library x ... endlibrary` wraps the sections of some kits: look through it.
+            // Spectre's `library x ... endlibrary` wraps some kits' sections: look through it.
             .library => {
                 try r.catalogStmts(w, path, section, st.body);
                 continue;
