@@ -340,11 +340,15 @@ signals
   # "MOSFET Output Templates"). Verified on HSPICE Y-2026.03-SP2-1 (level 54:
   # equal to ngspice's id, gm, gds, cgg to 2e-7): .probe dc lx4(x1.m1)
   # lx7(x1.m1) ... in a dc sweep, with .option dccap=1 for the capacitance.
-  # The output is a .sw0 file (a transient: .tr0) in HSPICE's own POST format,
-  # not a SPICE raw file. Only the templates below are known; any other
+  # The output is a .sw0 file (a transient: .tr0) in HSPICE's own POST format
+  # (sprack.collect converts it to a raw file). Only the templates below are known; any other
   # parameter has no form.
+  # Another template's numbers hold for another model level: BSIM-CMG, BSIM6
+  # and BSIM-IMG (levels 72, 77, 78) put the total gate capacitance in lx568.
+  p.lx568 = "lx568(%1)"
   p.id   = "lx4(%1)"
   p.ids  = "lx4(%1)"
+  p.i_d  = "lx4(%1)"
   p.cgg  = "lx18(%1)"
   p.gm   = "lx7(%1)"
   p.gds  = "lx8(%1)"

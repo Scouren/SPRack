@@ -7,7 +7,7 @@ SPRACK_TEST_PDKS_INSTALLED at installed sky130 and ihp trees
 (nix build .#test-pdks-installed; those tests also run ngspice). Without
 them those tests are skipped and say so.
 """
-import atexit, copy, json, os, pathlib, shutil, sys, tempfile, time, traceback
+import atexit, contextlib, copy, json, os, pathlib, shutil, sys, tempfile, time, traceback
 
 import sprack
 
@@ -422,9 +422,10 @@ def test_pdk_ihp():
     ng = unwrap(c.netlist("ngspice"))
     assert ng.count(".lib ") == 6 and '/cornerMOSlv.lib" mos_tt\n' in ng and '/cornerHBT.lib" hbt_typ\n' in ng
     assert "XM1 out in 0 0 sg13_lv_nmos w=1u l=0.13u ng=1\n" in ng
-    # A circuit that sets no temperature means its PDK simulator's (ngspice's
-    # TNOM 27), which HSPICE does not assume: an error, until it says it.
-    raises(sprack.Unsupported, lambda: c.netlist("hspice"), "the circuit sets no tnom; its PDK's simulator (ngspice) assumes tnom=27 and hspice assumes tnom=25")
+    # A circuit that sets no temperature means its PDK simulator's (ngspice's TNOM 27), which HSPICE does not
+    # assume: the 27 is written out for HSPICE, and the report says so.
+    net = c.netlist("hspice")
+    assert ".option tnom=27\n" in str(net) and "ngspice assumes other defaults for tnom than hspice does; they are written out" in str(net.report.warnings)
     c.options(temp=27, tnom=27)
     hs = unwrap(c.netlist("hspice"))  # translates the library: conditionals and all
     assert '/cornerMOSlv.lib\' mos_tt\n' in hs or '/cornerMOSlv.lib" mos_tt\n' in hs
@@ -450,9 +451,11 @@ def test_pdk_asap7():
     c.tran("1p", "1n")
     hs = unwrap(c.netlist("hspice"))
     assert f'.include "{p.root}/models/hspice/7nm_FF.pm"\n' in hs and "M1 out in 0 0 nmos_rvt nfin=3\n" in hs
-    # HSPICE runs the PDK at 25 degrees, the others at 27: until the circuit
-    # says its temperature, that is an error (Xyce: 113.55 uA at 25, 113.40 at 27).
-    raises(sprack.Unsupported, lambda: c.netlist("spectre"), "its PDK's simulator (hspice) assumes temp=25, tnom=25 and spectre assumes temp=27, tnom=27")
+    # HSPICE runs the PDK at 25 degrees, the others at 27: until the circuit says its temperature, the PDK's 25 is
+    # written out for the others (Xyce: 113.55 uA at 25, 113.40 at 27), and the report says so.
+    net = c.netlist("spectre")
+    assert "sprackOptions1 options temp=25 tnom=25\n" in str(net)
+    assert "hspice assumes other defaults for temp, tnom than spectre does; they are written out" in str(net.report.warnings)
     c.options(temp=25, tnom=25)
     sp = c.netlist("spectre")
     assert "M1 (out in 0 0) nmos_rvt nfin=3\n" in sp
@@ -517,7 +520,9 @@ def test_pdk_freepdk45():
     c.NMOS_VTL("M1", "out", "in", 0, 0, w="90n", l="50n")
     c.pmos_vtl("M2", "out", "in", "vdd", "vdd", w="180n", l="50n")       # any case
     c.tran("1p", "1n")
-    raises(sprack.Unsupported, lambda: c.netlist("ngspice"), "its PDK's simulator (hspice) assumes temp=25, tnom=25 and ngspice assumes temp=27")
+    net = c.netlist("ngspice")
+    assert ".options temp=25 tnom=25\n" in str(net)
+    assert "hspice assumes other defaults for temp, tnom than ngspice does; they are written out" in str(net.report.warnings)
     c.options(temp=25, tnom=25)
     ng = c.netlist("ngspice")
     assert "M1 out in 0 0 NMOS_VTL w=90n l=50n\n" in ng and "M2 out in vdd vdd PMOS_VTL w=180n l=50n\n" in ng
@@ -1589,7 +1594,7 @@ def test_pdk_installed_sky130_inverter_is_drawn_with_transistors():
     if pkg is None:
         print("      (needs cktImg: import it, or set CKTIMG_SRC to its python/ directory)")
         return
-    pdk_ = sprack.PDK("sky130A", root=INSTALLED, cache_dir=run_dir("installed-draw"))
+    pdk_ = sprack.PDK("sky130A", root=os.path.join(INSTALLED, "sky130"), cache_dir=run_dir("installed-draw"))
     c = sprack.Circuit("inverter", pdk=pdk_)
     c.V("dd", "vdd", 0, 1.8)
     c.pfet_01v8_lvt("Mp", "out", "in", "vdd", "vdd", w=1, l=0.15)
@@ -1954,7 +1959,7 @@ def test_vector_names():
     assert sprack.vector_name("p(x1.m1,id)", "spectre") == "x1.m1:ids" and sprack.vector_name("p(x1.m1,gm)", "hspice") == "lx7(x1.m1)"
     assert [sprack.sweep_name(d) for d in ("ngspice", "xyce", "vacask")] == ["v(v-sweep)", "sweep", "sweep1"]
     # verified on Spectre 25.1 ISR13 (nutascii raw file): the axis is always `dc`; v(n) is `n`, i(src) `src:p`
-    assert sprack.sweep_name("spectre", "Vg") == "dc"
+    assert sprack.sweep_name("spectre", "Vg") == "dc" and sprack.sweep_name("hspice", "Vg") == "volts"
     # verified on HSPICE Y-2026.03-SP2-1: the MOSFET output templates its .probe takes
     assert [sprack.vector_name(f"p(x1.m1,{q})", "hspice") for q in ("id", "gm", "gds", "cgg")] == ["lx4(x1.m1)", "lx7(x1.m1)", "lx8(x1.m1)", "lx18(x1.m1)"]
     assert [sprack.vector_name(s, "spectre") for s in ("v(d)", "i(vd)", "p(x1.m1,gm)", "p(x1.m1,cgg)")] == ["d", "vd:p", "x1.m1:gm", "x1.m1:cgg"]
@@ -2018,6 +2023,60 @@ def test_device_param_run_xyce_vacask():
             assert ok(v[name(f"p(x1.M1,{k})", "vacask")], ref[k]), (k, v.keys())
 
 
+def test_hspice_post_file():
+    """A .sw0 of a nested dc sweep (my own BSIM4 card: .dc vg 0 1.2 0.05 vd 0.2 1.2 0.5, probes lx4 lx7 lx8 lx18 lx9
+    lv9 v(d) i(vd)), written by HSPICE Y-2026.03-SP2-1 with post=1 post_version=2001."""
+    from sprack import hspice_post
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "hspice_dc_nested.sw0")
+    data = open(path, "rb").read()
+    variables, cols = hspice_post.read(data)
+    assert [v[0] for v in variables] == ["volts", "lx4(x1.m1)", "lx7(x1.m1)", "lx8(x1.m1)", "lx18(x1.m1)", "lx9(x1.m1)",
+                                         "lv9(x1.m1)", "v(d)", "i(vd)", "0:vd"]
+    assert [len(c) for c in cols] == [75] * 10
+    assert [round(x, 2) for x in cols[0][:3]] == [0.0, 0.05, 0.1] and sorted(set(round(x, 1) for x in cols[-1])) == [0.2, 0.7, 1.2]
+    assert abs(cols[2][0] - 7.890974e-13) < 1e-18   # gm at vg=0, vd=0.2 (ngspice's BSIM4: the same to 1e-15)
+    with tempfile.TemporaryDirectory() as t:
+        raw = os.path.join(t, "o.raw")
+        open(os.path.join(t, "o.sw0"), "wb").write(data)
+        hspice_post.to_raw(os.path.join(t, "o.sw0"), raw)
+        text = open(raw, "rb").read()
+        assert b"No. Variables: 10\nNo. Points: 75\nVariables:\n\t0\tvolts\tvoltage\n\t1\tlx4(x1.m1)" in text
+        assert text.endswith(b"Binary:\n" + text.split(b"Binary:\n")[1]) and len(text.split(b"Binary:\n")[1]) == 75 * 10 * 8
+    # malformed input is a SprackError and nothing else
+    for bad in [b"", data[:10], data[:600], data[:-4], data[:524] + b"\0" * 40, b"x" * 100,
+                data[:13] + b"\xff" + data[14:], data.replace(b"2001", b"9601", 1)]:
+        raises(sprack.SprackError, lambda: hspice_post.read(bad), "")
+    import random
+    rng = random.Random(1)
+    for k in range(400):   # flipped bytes: SprackError or a read, nothing else
+        b = bytearray(data)
+        for _ in range(rng.choice([1, 2, 5])):
+            b[rng.randrange(len(b) if k % 2 else 700)] = rng.randrange(256)
+        try:
+            hspice_post.read(bytes(b))
+        except sprack.SprackError:
+            pass
+
+
+def test_hspice_cgg_template_follows_the_model():
+    """cgg is lx18 for BSIM4 and lx568 for BSIM-CMG (the output templates of HSPICE Y-2026.03-SP2-1; ASAP7)."""
+    def body(make, d):
+        open(os.path.join(d, "m.lib"), "w").write(".model b4 nmos level=54\n.model cmg nmos level=72 geomod=1 hfin=32n tfin=6.5n\n")
+        p = make()
+        c = sprack.Circuit("t", pdk=p)
+        c.b4("1", "d", "g", 0, 0)
+        c.cmg("2", "d", "g", 0, 0)
+        c.save(sprack.p("m1", "cgg"), sprack.p("m2", "cgg"))
+        assert [c.vector_name(f"p(m{k},cgg)", "hspice") for k in "12"] == ["lx18(m1)", "lx568(m2)"]
+        assert c.vector_name("p(m2,cgg)", "ngspice") == "@m2[cgg]"
+        c.V("g", "g", 0, 0)
+        c.dc("Vg", 0, 1, 0.1)
+        with _env(SPRACK_HSPICE="/x/hspice"):
+            deck = open(c.job("hspice", os.path.join(d, "w")).inputs["netlist"]).read()
+        assert ".probe lx18(m1) lx568(m2)\n" in deck and "dccap=1" in deck
+    _tiny(body, dialect="hspice", corners={"tt": [["m.lib", None]]})
+
+
 def _sweep_circuit():
     c = sprack.Circuit("t")
     c.V("g", "g", 0, 0)
@@ -2027,35 +2086,44 @@ def _sweep_circuit():
     return c
 
 
+@contextlib.contextmanager
+def _env(**values):
+    """The environment with every SPRACK_* variable removed and `values` set (PATH too, by name), put back after:
+    a test of the programs a job looks for cannot depend on what an earlier test or the machine left there."""
+    saved = dict(os.environ)
+    for k in [k for k in os.environ if k.startswith("SPRACK_")]:
+        del os.environ[k]
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
 def test_job_plain_data_and_errors():
     import dataclasses
     assert [f.name for f in dataclasses.fields(sprack.Job)] == ["tool", "stage", "argv", "cwd", "env", "inputs", "outputs"]
     c = _sweep_circuit()
     with tempfile.TemporaryDirectory() as t:
-        for d in ("hspice", "ltspice"):
-            raises(sprack.SprackError, lambda: c.job(d, t), "cannot run it")
+        with _env():
+            raises(sprack.SprackError, lambda: c.job("ltspice", t), "cannot run it")
+            raises(sprack.SprackError, lambda: c.job("nosuch", t), "unknown dialect")
         # Spectre: the argv and the deck (names verified on Spectre 25.1 ISR13)
-        os.environ["SPRACK_SPECTRE"] = "/x/spectre"
-        try:
+        with _env(SPRACK_SPECTRE="/x/spectre"):
             j = c.job("spectre", t)
-        finally:
-            os.environ.pop("SPRACK_SPECTRE")
         assert j.argv == ["/x/spectre", "-format", "nutascii", "-raw", j.outputs["raw"], "+log", j.outputs["log"], j.inputs["netlist"]]
         deck = open(j.inputs["netlist"]).read()
         assert "sweep1 sweep dev=Vd start=0.35 stop=0.7 step=0.175 {\ndc1 dc dev=Vg start=0 stop=0.7 step=0.1\n}\n" in deck
-        raises(sprack.SprackError, lambda: c.job("nosuch", t), "unknown dialect")
-        saved = os.environ.get("SPRACK_XYCE")
-        os.environ["SPRACK_XYCE"] = ""
-        was_path = os.environ["PATH"]
-        os.environ["PATH"] = ""
-        try:
+        # HSPICE (Y-2026.03-SP2-1): binary double-precision POST file, converted to raw by collect
+        with _env(SPRACK_HSPICE="/x/hspice"):
+            j = c.job("hspice", t)
+        assert j.argv == ["/x/hspice", "-i", j.inputs["netlist"], "-o", os.path.join(j.cwd, "out")]
+        assert j.outputs["post"] == os.path.join(j.cwd, "out.sw0") and j.outputs["raw"] == os.path.join(j.cwd, "out.raw")
+        assert ".option post=1 post_version=2001 probe\n" in open(j.inputs["netlist"]).read()
+        raises(sprack.SprackError, lambda: sprack.collect(j), "no out.sw0 was written")
+        with _env(PATH=""):
             raises(sprack.SprackError, lambda: c.job("xyce", t), "SPRACK_XYCE")
-        finally:
-            os.environ["PATH"] = was_path
-            if saved is None:
-                os.environ.pop("SPRACK_XYCE")
-            else:
-                os.environ["SPRACK_XYCE"] = saved
 
 
 def test_vacask_sweep_includes_stop():

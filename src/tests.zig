@@ -1664,6 +1664,24 @@ test "Schemify decks: paths, scopes, control blocks and XSPICE survive the JSON 
     try reported(&r6, .@"error", "'in' and 'IN' are different names in the source but the same name in ngspice");
 }
 
+test "a device's own parameter is read through the dialect's path: hier, hierl and a one-letter terminal" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var r: ir.Report = .init(a);
+    // ngspice joins with `.` and puts the leaf's letter first (`m.x1.m1`, hierl): it is dropped where it is the
+    // leaf's own, kept where it is not; a terminal is one letter (`d`), a longer name a parameter.
+    const ng = try readAs(a, "ngspice", "t\n.save @m.x1.m1[gm] @m1[ids] @q.x1.m1[gm] @m.x1.x2.m3[id] @m1[d]\n.end\n", &r);
+    try has(try jsonOf(a, &ng), "\"signals\":[\"p(x1.m1,gm)\",\"p(m1,ids)\",\"p(q.x1.m1,gm)\",\"ix(x1.x2.m3,d)\",\"p(m1,d)\"]");
+    // Xyce joins with `:` (hier), and keeps case; Spectre's `device:terminal` is one letter, `x1.m1:ds` a parameter.
+    const xy = try readAs(a, "xyce", "t\n.print dc N(X1:M1:GM) ID(X1:M1) ID(X1:M1:D)\n.end\n", &r);
+    try has(try jsonOf(a, &xy), "\"signals\":[\"p(X1.M1,gm)\",\"ix(X1.M1,d)\",\"ix(X1.M1.D,d)\"]");
+    const sp = try readAs(a, "spectre", "// t\nsimulator lang=spectre\nsave x1.m1:gm x1.m1:d x1.m1:ds\n", &r);
+    try has(try jsonOf(a, &sp), "\"signals\":[\"p(x1.m1,gm)\",\"ix(x1.m1,d)\",\"p(x1.m1,ds)\"]");
+    const hs = try readAs(a, "hspice", "t\n.probe lx7(x1.m1)\n.end\n", &r);
+    try has(try jsonOf(a, &hs), "\"signals\":[\"p(x1.m1,gm)\"]");
+}
+
 test "JSON is the netlist: what a plain string would not read back as is tagged" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();

@@ -168,10 +168,13 @@ argv, cwd, env, inputs, outputs)`; `sprack.run(job, timeout=)` runs it here (or 
 elsewhere), and `outputs["raw"]` is the raw file holding what the circuit `save`s, under the names
 `sprack.vector_name(signal, dialect)` gives. `c.device_name(dialect, "1")` is the name a dialect
 writes for device `1`. `sprack.tool_version(dialect)` is the program's version line (for a cache
-key). Programs: `$SPRACK_NGSPICE`, `$SPRACK_XYCE`, `$SPRACK_VACASK`, `$SPRACK_SPECTRE`, else `PATH`. ngspice, Xyce,
-VACASK (dc) and Spectre are run and checked (Spectre 25.1 ISR13: an ASCII raw file, `-format nutascii`, with the
-sweep axis `dc` and one plot per point of an outer sweep); HSPICE, which writes no SPICE raw file (its `.probe`
-names are `vector_name`'s, but its output is a `.sw0`), and the rest have no job (`SprackError`). A job
+key). Programs: `$SPRACK_NGSPICE`, `$SPRACK_XYCE`, `$SPRACK_VACASK`, `$SPRACK_SPECTRE`, `$SPRACK_HSPICE`, else `PATH`. ngspice, Xyce,
+VACASK (dc), Spectre and HSPICE are run and checked (Spectre 25.1 ISR13: an ASCII raw file, `-format nutascii`, with
+the sweep axis `dc` and one plot per point of an outer sweep; HSPICE Y-2026.03-SP2-1: `hspice -i deck.sp -o out` with
+`.option post=1 post_version=2001 probe` writes a binary `.sw0`/`.tr0`, which `sprack.run` (or `sprack.collect(job)`,
+for a job you ran yourself) converts to the raw file, one plot, sweep axis `volts`); the rest have no job
+(`SprackError`). `Circuit.vector_name` is `vector_name` for the models in the circuit (HSPICE's cgg is `lx18`, or
+`lx568` for BSIM-CMG). A job
 fixes what a run needs and a plain netlist does not: Xyce gets a raw `.print` of the saves, a VACASK
 dc sweep stops a thousandth of a step past its stop (it counts steps without tolerance and would
 lose the last point) and a bare-number device name gets its letter.

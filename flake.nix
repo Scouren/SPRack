@@ -95,7 +95,7 @@
           pkgs.runCommandCC "sprack-test-pdks-installed" { nativeBuildInputs = [ pkgs.zstd refPkgs.openvaf-r ]; }
             ''
               mkdir -p $out/sky130 $out/ihp/ihp-sg13g2/libs.tech/ngspice/osdi
-              tar --zstd -xf ${ciel "common" "sha256-vopUg0H9kXevnkYa17T92Jr74D26aNxC0VUyH9w/hr8="} -C $out/sky130 sky130A/libs.tech/ngspice sky130A/libs.tech/combined
+              tar --zstd -xf ${ciel "common" "sha256-vopUg0H9kXevnkYa17T92Jr74D26aNxC0VUyH9w/hr8="} -C $out/sky130 sky130A/libs.tech/ngspice sky130A/libs.tech/combined sky130A/libs.tech/magic sky130A/libs.tech/netgen sky130A/libs.tech/klayout
               tar --zstd -xf ${ciel "sky130_fd_pr" "sha256-DOTQNwGnUO4NaX0DU2yy4+yJyMf0yjfRp3NtVGh0+uY="} -C $out/sky130 sky130A/libs.ref/sky130_fd_pr/spice
               ln -s ${inputs.ihp}/ihp-sg13g2/libs.tech/ngspice/models $out/ihp/ihp-sg13g2/libs.tech/ngspice/
               cd ${inputs.ihp}/ihp-sg13g2/libs.tech/verilog-a

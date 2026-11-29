@@ -41,7 +41,7 @@ from . import _core
 __all__ = [
     "Circuit", "PDK", "Report", "Entry", "Netlist", "SprackError", "Unsupported",
     "DIALECTS", "KINDS", "dialects", "translate", "read", "to_python", "can_write", "why_not", "v", "i", "p",
-    "vector_name", "sweep_name", "Job", "run", "tool_version",
+    "vector_name", "sweep_name", "Job", "run", "collect", "tool_version",
     "word", "quoted", "expr", "Hint", "Device", "Param",
 ]
 
@@ -129,7 +129,7 @@ class Unsupported(SprackError):
 
 
 from . import jobs as _jobs  # noqa: E402
-from .jobs import Job, run, tool_version  # noqa: E402  (after SprackError, which it raises)
+from .jobs import Job, collect, run, tool_version  # noqa: E402  (after SprackError, which it raises)
 
 
 class Netlist(str):
@@ -233,7 +233,9 @@ _NG_CURRENTS = {"id", "ids", "ig", "ib", "is"}
 # HSPICE MOSFET output templates (MOSFET Output Templates in the manual; run on HSPICE Y-2026.03-SP2-1, level 54:
 # id, gm, gds and cgg equal ngspice's to 2e-7 of the largest value). cgg (lx18) is the intrinsic gate capacitance for
 # levels 54/57/59/60/66/70/71 (no overlap), so it is smaller than Spectre's cgg; a DC capacitance needs .option dccap=1.
-_HS_TEMPLATES = {"id": "lx4", "ids": "lx4", "gm": "lx7", "gds": "lx8", "gmbs": "lx9", "vth": "lv9", "cgg": "lx18"}
+# BSIM-CMG (72), BSIM6 (77) and BSIM-IMG (78) have another table: their total gate capacitance is lx568 (`Circuit.vector_name`
+# and `Circuit.job` pick it from the model's family; verified on ASAP7 below).
+_HS_TEMPLATES = {"lx568": "lx568", "i_d": "lx4", "id": "lx4", "ids": "lx4", "gm": "lx7", "gds": "lx8", "gmbs": "lx9", "vth": "lv9", "cgg": "lx18"}
 
 
 def vector_name(signal: str, dialect: str) -> str:
@@ -247,8 +249,8 @@ def vector_name(signal: str, dialect: str) -> str:
     - VACASK: `d`, `vd:flow(br)`, `x1:m1.gm` (verified);
     - Spectre, read from `-format nutascii`: `d`, `vd:p`, `x1.m1:gm`, `x1.m1:ids` (verified on Spectre 25.1
       ISR13; a saved name the model lacks is only a warning and is absent from the file);
-    - HSPICE `v(d)`, `i(vd)`, `lx7(x1.m1)`: the names its `.probe` takes and its .sw0 file holds (verified on
-      HSPICE Y-2026.03-SP2-1); that file is HSPICE's own POST format, not a SPICE raw file.
+    - HSPICE, as `collect` writes them from its binary POST file (verified on HSPICE Y-2026.03-SP2-1): `v(d)`,
+      `i(vd)`, `lx7(x1.m1)` in lower case, the closing parenthesis HSPICE leaves off put back.
 
     A parameter keeps the name the model gives it (`id`, `ids`, `i_d`)."""
     m = re.fullmatch(r"\s*(v|i|p)\(([^()]*)\)\s*", str(signal))
@@ -282,7 +284,7 @@ def vector_name(signal: str, dialect: str) -> str:
         lx = _HS_TEMPLATES.get(args[1].lower()) if form == "p" else None
         if form == "p" and lx is None:
             raise ValueError(f"hspice has no name for {signal}")
-        return f"{lx}({a0})" if form == "p" else f"{form}({a0})"
+        return f"{lx}({a0})".lower() if form == "p" else f"{form}({a0})".lower()
     raise ValueError(f"{d} writes no device parameters to its output ({why_not('save', d) or 'no form'})")
 
 
@@ -303,7 +305,7 @@ def sweep_name(dialect: str, source: str = "Vd") -> str:
     if d == "spectre":
         return "dc"
     if d == "hspice":
-        return str(source).lower()
+        return "amps" if str(source)[:1] in "iI" else "volts"
     raise ValueError(f"{d} has no dc sweep axis to name here")
 
 
@@ -1200,6 +1202,11 @@ class Circuit(_Scope):
         anything the circuit or the models it uses cannot be written in that dialect (what only the PDK's other
         models need is not an error)."""
         return _jobs.make(self, dialect, workdir)
+
+    def vector_name(self, signal: str, dialect: str) -> str:
+        """`vector_name`, for this circuit's devices: where a dialect's template numbers depend on the model (HSPICE's
+        cgg: lx18, or lx568 for a BSIM-CMG / BSIM6 / BSIM-IMG model), the model of the instance decides."""
+        return vector_name(_jobs.model_signal(self, signal, dialect), dialect)
 
     def device_name(self, dialect: str, name: str) -> str:
         """The name the netlist of `dialect` gives the device the circuit calls `name` (ngspice writes `n1` for
