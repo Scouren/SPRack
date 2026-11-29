@@ -85,7 +85,8 @@ def check(page):
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, os.path.join(ROOT, "python"))
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import _src  # noqa: F401  (python/ as sprack)
     total = [0, 0, 0]
     for page in pages(sys.argv[1:]):
         for k, n in enumerate(check(page)):

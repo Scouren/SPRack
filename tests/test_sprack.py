@@ -1,4 +1,4 @@
-"""Tests for the Python package. Run: python3 test_sprack.py
+"""Tests for the Python package. Run: python3 tests/test_sprack.py
 
 The PDK tests need the model libraries of the five PDKs. Point
 SPRACK_TEST_PDKS at a directory holding checkouts named sky130_fd_pr, ihp,
@@ -9,7 +9,18 @@ them those tests are skipped and say so.
 """
 import atexit, contextlib, copy, json, os, pathlib, shutil, sys, tempfile, time, traceback
 
+# A checkout loads python/ as sprack (tools/_src.py); the installed-wheel job runs this file alone.
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")
+sys.path.append(TOOLS)
+try:
+    import _src  # noqa: F401
+except ImportError:
+    pass
 import sprack
+
+# `python -m sprack`, as a child process sees it: through the same loader in a checkout.
+SPRACK_MAIN = [sys.executable, "-m", "sprack"] if "_src" not in sys.modules else [sys.executable, "-c",
+    f"import runpy, sys; sys.path.append({TOOLS!r}); import _src; runpy.run_module('sprack', run_name='__main__', alter_sys=True)"]
 
 
 def raises(exc, fn, *needles):
@@ -179,7 +190,7 @@ def test_utf8_and_lf_on_every_platform():
         assert open(path, "rb").read() == ng.encode() and "\u03a9" in ng
         # Read as UTF-8 too, from a file and from standard input; the script escapes it.
         for args, piped in (([path], None), ([], ng.encode())):
-            r = subprocess.run([sys.executable, "-m", "sprack", "--from", "ngspice", *args], input=piped, capture_output=True)
+            r = subprocess.run([*SPRACK_MAIN, "--from", "ngspice", *args], input=piped, capture_output=True)
             assert r.returncode == 0 and b'"10 k\\u03a9 divider"' in r.stdout, r
 
 

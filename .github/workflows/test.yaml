@@ -38,7 +38,7 @@ jobs:
           export SPRACK_TEST_PDKS=$(nix build .#test-pdks --no-link --print-out-paths)
           export SPRACK_TEST_PDKS_INSTALLED=$(nix build .#test-pdks-installed --no-link --print-out-paths)
           export PATH="$(nix build --inputs-from . nixpkgs#ngspice --no-link --print-out-paths)/bin:$PATH"
-          nix develop .#ci --command sh -c 'zig build py && cd python && python3 test_sprack.py'
+          nix develop .#ci --command sh -c 'zig build py && python3 tests/test_sprack.py'
 
       # The format, and the pages' examples: a page whose printed output no
       # longer matches fails here, not after it is published.
@@ -166,7 +166,7 @@ jobs:
           fi
 
       # Run the tests from outside the checkout so `import sprack` finds the
-      # installed wheel, not python/sprack/. A venv on Windows keeps its
+      # installed wheel, not python/. A venv on Windows keeps its
       # interpreter in Scripts/.
       - name: Test the installed wheel
         shell: bash
@@ -175,7 +175,7 @@ jobs:
           py="$RUNNER_TEMP/venv/bin/python"
           [ -x "$py" ] || py="$RUNNER_TEMP/venv/Scripts/python"
           "$py" -m pip install dist/*.whl
-          cp python/test_sprack.py "$RUNNER_TEMP/"
+          cp tests/test_sprack.py "$RUNNER_TEMP/"
           export SPRACK_GRAMMARS="$GITHUB_WORKSPACE/grammars"
           cd "$RUNNER_TEMP"
           "$py" -c 'import sprack; print(sprack.__file__)'

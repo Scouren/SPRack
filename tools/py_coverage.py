@@ -2,9 +2,9 @@
 library alone (issue 65).
 
 Usage: python3 tools/py_coverage.py [out.tsv]      (the tests' environment:
-SPRACK_TEST_PDKS and the rest, as python/test_sprack.py takes them)
+SPRACK_TEST_PDKS and the rest, as tests/test_sprack.py takes them)
 
-Every line executed in python/sprack/*.py while python/test_sprack.py runs
+Every line executed in python/*.py while tests/test_sprack.py runs
 is recorded with sys.settrace (threads too); the executable lines are those
 of each function's code objects. Lines run only in other processes are not
 seen. Prints the table and the lines missed per function; with an argument,
@@ -13,7 +13,7 @@ writes `file<TAB>percent<TAB>covered<TAB>lines` for tools/coverage_floor.py.
 import os, runpy, sys, threading, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PKG = os.path.realpath(os.path.join(HERE, "..", "python", "sprack"))
+PKG = os.path.realpath(os.path.join(HERE, "..", "python"))
 seen = {}
 
 
@@ -58,8 +58,9 @@ def bodies(code):
 def main():
     # The output path is the caller's, resolved before the tests' directory is entered.
     out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else None
-    sys.path.insert(0, os.path.join(HERE, "..", "python"))
-    os.chdir(os.path.join(HERE, "..", "python"))
+    sys.path.insert(0, HERE)
+    import _src  # noqa: F401  (python/ as sprack, before the tracer is on)
+    os.chdir(os.path.join(HERE, "..", "tests"))
     threading.settrace(tracer)
     sys.settrace(tracer)
     status = 0
@@ -82,8 +83,8 @@ def main():
         want = set().union(*(lines for _, lines in funcs)) if funcs else set()
         got = seen.get(path, set()) & want
         pct = 100.0 * len(got) / len(want) if want else 100.0
-        rows.append((f"python/sprack/{name}", pct, len(got), len(want)))
-        print(f"python/sprack/{name}: {len(got)} of {len(want)} lines ({pct:.1f}%)")
+        rows.append((f"python/{name}", pct, len(got), len(want)))
+        print(f"python/{name}: {len(got)} of {len(want)} lines ({pct:.1f}%)")
         for fn, lines in funcs:
             miss = sorted(lines - got)
             if miss:

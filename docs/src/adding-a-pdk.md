@@ -11,7 +11,7 @@
   given in three ways:
   * a JSON file anywhere, passed as `manifest="path.json"`;
   * a Python dict, passed as `manifest={...}`;
-  * a JSON file added to `python/sprack/pdks/`, which makes the PDK known by
+  * a JSON file added to `python/pdks/`, which makes the PDK known by
     name like the five that ship.
 
 Nothing else about a PDK is written down anywhere. The list of devices,
@@ -104,7 +104,7 @@ was translated into the cache and the netlist references the copy.
 | `layouts` | yes | a list of the directory layouts the PDK is found in; see below |
 | `corners` | yes | each corner's name and the files that make it up; see below |
 | `default_corner` | no | the corner used when none is asked for; without it, the first one of `corners` |
-| `aliases` | no | other names the PDK is found by, for a manifest in `python/sprack/pdks/` |
+| `aliases` | no | other names the PDK is found by, for a manifest in `python/pdks/` |
 | `about` | no | a line of description, for people |
 | `env` | no | environment variables tried in order for the root when `root=` is not given; `["PDK_ROOT"]` when left out |
 | `prefix` | no | a prefix every device name starts with; a device method may leave it out |
@@ -169,7 +169,7 @@ exist are loaded.
 
 ## Making it built in
 
-Put the JSON file in `python/sprack/pdks/`. It is then found by its `name`
+Put the JSON file in `python/pdks/`. It is then found by its `name`
 and `aliases`, in any case, with no `manifest=`:
 `sprack.PDK("mine", root=...)`. `sprack.PDK.known()` lists the names. The
 five files there are the examples to copy from.

@@ -6,7 +6,7 @@ Usage:
       [--update]
   python3 -I tools/pdk_devices.py --table tools/pdk-devices-baseline.tsv
 
-Needs SPRACK_TEST_PDKS (the PDK trees, as python/test_sprack.py takes them;
+Needs SPRACK_TEST_PDKS (the PDK trees, as tests/test_sprack.py takes them;
 sky130 and IHP from SPRACK_TEST_PDKS_INSTALLED where it is set, the trees
 ngspice loads as they are: open_pdks' sky130, whose lines of issue 25 are
 corrected, and IHP with the OSDI objects its .spiceinit names),
@@ -39,7 +39,8 @@ Markdown table of docs/src/pdks.md.
 import argparse, csv, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [os.path.join(HERE, "..", "python"), HERE]
+sys.path[:0] = [HERE]
+import _src  # noqa: F401  (python/ as sprack)
 import sprack
 import sim_check
 

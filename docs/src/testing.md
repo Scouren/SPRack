@@ -105,11 +105,11 @@ them. By kind:
   report has an error, 2 the command line is wrong. The cases are `cliTests`
   in `build.zig`.
 
-## 2. `python/test_sprack.py`
+## 2. `tests/test_sprack.py`
 
 ```sh
 zig build py
-cd python && python3 test_sprack.py
+python3 tests/test_sprack.py
 ```
 
 The Python layer: the builder for every dialect, the closed vocabulary,
@@ -234,7 +234,7 @@ was given then reads as a race between the two.
 `zig build coverage` runs the Zig tests built with the LLVM backend under
 kcov (`--include-path=src`) and writes the report to `zig-out/coverage`;
 the flake's `ci` shell has kcov. `tools/py_coverage.py` measures the Python
-package's lines over `python/test_sprack.py` with a `sys.settrace` tracer
+package's lines over `tests/test_sprack.py` with a `sys.settrace` tracer
 (function bodies; lines run only in other processes are not seen). The
 `coverage` job of `test.yaml` runs both, and `tools/coverage_floor.py`
 fails it when a file's line coverage falls more than one point below its
@@ -259,7 +259,7 @@ floor in `tools/coverage-floor-zig.tsv` or `tools/coverage-floor-py.tsv`.
 | `src/passes/topology.zig` | 98.4 % (440 of 447) | 2026-11-26, at f2d3eb02 |
 | `src/writer/` (one file then) | 98.5 % (2765 of 2808) | 2026-11-26, at f2d3eb02 |
 | `src/` in all | 97.9 % (14795 of 15111) | 2026-11-26, at f2d3eb02 |
-| `python/sprack/__init__.py` | 92.8 % (827 of 891) | 2026-11-24, with the five PDKs, the installed trees skipped |
+| `python/__init__.py` | 92.8 % (827 of 891) | 2026-11-24, with the five PDKs, the installed trees skipped |
 
 The files are named as they are now; they were measured before they were
 grouped into folders, and the writer before it was a folder of files, whose

@@ -139,13 +139,13 @@ pub fn build(b: *std.Build) void {
     const ext_name = if (target.result.os.tag == .windows) "_core.pyd" else "_core.abi3.so";
     const install_py = b.addInstallFileWithDir(
         pyext.getEmittedBin(),
-        .{ .custom = "../python/sprack" },
+        .{ .custom = "../python" },
         ext_name,
     );
     // The same package as a self-contained directory to ship: zig-out/python
     // goes on PYTHONPATH and `import sprack` works, PDK manifests included.
     const bundle_pkg = b.addInstallDirectory(.{
-        .source_dir = b.path("python/sprack"),
+        .source_dir = b.path("python"),
         .install_dir = .prefix,
         .install_subdir = "python/sprack",
         .include_extensions = &.{ ".py", ".json" },
@@ -157,7 +157,7 @@ pub fn build(b: *std.Build) void {
     );
     const py_step = b.step(
         "py",
-        "Build the Python extension into python/sprack/, and the package to ship into " ++
+        "Build the Python extension into python/, and the package to ship into " ++
             "zig-out/python/sprack/",
     );
     py_step.dependOn(&install_py.step);

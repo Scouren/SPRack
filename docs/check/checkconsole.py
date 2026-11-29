@@ -24,7 +24,7 @@ def check(page):
     d = workdir()
     os.mkdir(".bin")
     os.symlink(sys.executable, ".bin/python")
-    env = {**os.environ, "PYTHONPATH": os.path.join(ROOT, "python"),
+    env = {**os.environ, "PYTHONPATH": os.path.join(ROOT, "zig-out", "python"),  # `zig build py`'s bundle
            "PATH": os.pathsep.join([os.path.join(d, ".bin"), os.path.join(ROOT, "zig-out", "bin"), os.environ["PATH"]])}
     ran = bad = skipped = 0
     for lang, body in blocks:

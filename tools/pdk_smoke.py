@@ -11,7 +11,8 @@ runs in Xyce alone.
 """
 import os, re, subprocess, sys, tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _src  # noqa: F401,E402  (python/ as sprack)
 import sprack
 
 PDKS = os.environ["SPRACK_TEST_PDKS"]

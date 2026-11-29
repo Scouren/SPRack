@@ -19,7 +19,7 @@
     # behavioural sources and {} lists. Built as packages.vacask below.
     vacask-src.url = "git+https://codeberg.org/arpadbuermen/VACASK?rev=b2c15511a1a7c6246cca6bcfd8d38bfb3c750d7a";
     vacask-src.flake = false;
-    # PDK model libraries for the PDK tests in python/test_sprack.py.
+    # PDK model libraries for the PDK tests in tests/test_sprack.py.
     # FOSSi Foundation's repository, where sky130_fd_pr is maintained since
     # Google's was archived (2024): its main has the two lines of issue 25
     # corrected (8ed2664, dfcebee), as open_pdks ships them.
@@ -134,7 +134,7 @@
                 ./lint
                 ./tools/grammar_gen.zig
                 ./tools/derive_grammar.py
-                (pkgs.lib.fileset.fileFilter (f: f.hasExt "py" || f.hasExt "json") ./python/sprack)
+                (pkgs.lib.fileset.fileFilter (f: f.hasExt "py" || f.hasExt "json") ./python)
               ];
             };
             nativeBuildInputs = [ zig pkgs.python3 ];
@@ -236,14 +236,14 @@
           # This system's own bundle.
           python = bundles."python-${hostTarget}";
           # The core as a freestanding WebAssembly module (bin/sprack.wasm),
-          # and the pure-Python package beside it (python/sprack, no _core),
+          # and the pure-Python package beside it (python/ as python/sprack, no _core),
           # for a host with no CPython extension: Pyodide.
           wasm = (mkBundle hostTarget).overrideAttrs {
             pname = "sprack-wasm";
             buildPhase = ''
               export ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig-global ZIG_LOCAL_CACHE_DIR=$TMPDIR/zig-local
               zig build wasm --prefix $out
-              mkdir -p $out/python && cp -r python/sprack $out/python/
+              mkdir -p $out/python/sprack && cp -r python/. $out/python/sprack/
             '';
           };
         }

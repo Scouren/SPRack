@@ -1,4 +1,4 @@
-"""PEP 517 backend for sprack: `zig build py`, then zip python/sprack/.
+"""PEP 517 backend for sprack: `zig build py`, then zip python/ as sprack/.
 
 Zig must be on PATH. The extension uses only CPython's limited API (3.10), so
 one wheel, tagged cp310-abi3-<platform>, serves Python 3.10 and later.
@@ -21,7 +21,7 @@ interpreter's, named <arch>-<os> as Zig spells them:
 import base64, hashlib, io, os, platform, re, subprocess, sys, sysconfig, tarfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PKG = os.path.join(ROOT, "python", "sprack")
+PKG = os.path.join(ROOT, "python")
 # What `zig build py` needs, and what the sdist ships.
 SDIST = ["build.zig", "build.zig.zon", "src", "grammars", "python", "tools/wheel_backend.py", "tools/grammar_gen.zig", "lint",
          "pyproject.toml", "LICENSE", "README.md"]
@@ -80,7 +80,7 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     cmd = ["zig", "build", "py", "-Doptimize=ReleaseSafe"] + ([f"-Dtarget={target}"] if target else [])
     subprocess.run(cmd, cwd=ROOT, check=True)
     tag = f"cp310-abi3-{plat}"
-    # Only the extension this build made: python/sprack/ may hold another target's.
+    # Only the extension this build made: python/ may hold another target's.
     ext = "_core.pyd" if plat.startswith("win") else "_core.abi3.so"
     dist = f"sprack-{_version()}.dist-info"
     files = {}
@@ -90,7 +90,7 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
             if n.endswith((".py", ".json")) or n == ext:
                 p = os.path.join(dirpath, n)
                 with open(p, "rb") as f:
-                    files[os.path.relpath(p, os.path.dirname(PKG)).replace(os.sep, "/")] = f.read()
+                    files["sprack/" + os.path.relpath(p, PKG).replace(os.sep, "/")] = f.read()
     files[f"{dist}/METADATA"] = _metadata().encode()
     with open(os.path.join(ROOT, "LICENSE"), "rb") as f:
         files[f"{dist}/licenses/LICENSE"] = f.read()
@@ -112,7 +112,7 @@ def build_sdist(sdist_directory, config_settings=None):
     base = f"sprack-{_version()}"
 
     def keep(info):
-        # No build output: caches, bytecode, the extension `zig build py` leaves in python/sprack/.
+        # No build output: caches, bytecode, the extension `zig build py` leaves in python/.
         parts = info.name.split("/")
         if "__pycache__" in parts or info.name.endswith((".so", ".pyd", ".pyc")):
             return None

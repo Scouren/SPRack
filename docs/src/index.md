@@ -46,7 +46,7 @@ gives a shell with it).
 
 ```sh
 zig build            # the command: zig-out/bin/sprack
-zig build py         # the Python extension: python/sprack/_core.abi3.so (_core.pyd on Windows)
+zig build py         # the Python extension: python/_core.abi3.so (_core.pyd on Windows)
 zig build test       # the tests
 pip wheel .          # a wheel of the Python package (Zig on PATH)
 ```

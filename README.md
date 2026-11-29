@@ -21,7 +21,7 @@ reason and the dialects that can.
 
     nix develop                    # Zig 0.18.0-dev.349, pinned in flake.lock
     zig build                      # the command: zig-out/bin/sprack
-    zig build py                   # the Python extension: python/sprack/_core.abi3.so
+    zig build py                   # the Python extension: python/_core.abi3.so
 
 A netlist from ngspice to Spectre:
 
@@ -199,7 +199,8 @@ includes are translated the same way. See
 
 ### Shipping it inside another program
 
-The package to ship is a self-contained directory:
+The package to ship is a self-contained directory, `zig-out/python/sprack/`
+(the checkout's `python/`, as cktImg's and GmIdW's are, plus the extension):
 
     python/sprack/__init__.py
     python/sprack/_core.abi3.so     # _core.pyd on Windows; CPython 3.10+
@@ -281,7 +282,7 @@ both targets like the others.
 
 Every error names a file and a line. What is left, and whose it is:
 
-- sky130: the checkout is FOSSi Foundation's sky130_fd_pr (Google's is archived), where the two lines ngspice refused ([issue 25](https://github.com/Scouren/SPRack/issues/25)) are corrected. A third, the `special_pfet_pass` alias, puts an instance's subcircuit after its parameters; it is read through the errata of the manifest (`python/sprack/pdks/sky130A.json`, `sprack project --errata`), with a caveat, until upstream corrects it.
+- sky130: the checkout is FOSSi Foundation's sky130_fd_pr (Google's is archived), where the two lines ngspice refused ([issue 25](https://github.com/Scouren/SPRack/issues/25)) are corrected. A third, the `special_pfet_pass` alias, puts an instance's subcircuit after its parameters; it is read through the errata of the manifest (`python/pdks/sky130A.json`, `sprack project --errata`), with a caveat, until upstream corrects it.
 - sky130 to Spectre, 2: the varactors `cap_var_lvt` and `cap_var_hvt` are charge capacitors (`q=`), which Spectre's capacitor does not take.
 - sky130 to Xyce 261, IHP to Xyce 22, GF180 to Xyce 88: diode, BJT and VBIC card parameters that ngspice's models have and Xyce's devices do not (`tlev`, `tlevc`, `cta` on diodes; BJT temperature coefficients such as `tnf1`, `tbf1`, `tikf1`, `trc1`): every name Xyce 7.10 declares for each family is now listed (`tools/param_lists.py`), and any other is an error where Xyce would ignore it. At ngspice's default value they are warnings.
 - sky130 to Xyce 18, IHP to Xyce 13, GF180 to Xyce 29: diode cards of ngspice's level 3, which most of the three PDKs' junction diodes are, and with them the transistors with a drain diode and the diffusion and well resistors that hold one. The target has no such thing: Xyce 7.10's diode has levels 1, 2, 200 and 2002 and refuses a device of a level 3 card, and its level 2 is another model ([issue 30](https://github.com/Scouren/SPRack/issues/30)).
@@ -305,7 +306,7 @@ Every error names a file and a line. What is left, and whose it is:
 | The rules the code is held to | `zig build lint` (`lint/`), part of every build and test run | the files listed in `lint/lint.zig` |
 | Byte-identical snapshots, for a change that must move nothing | `tools/golden.py` | 31,034 cases |
 | The command: output and exit status of every subcommand (zig) | `build.zig`, `zig build test-cli` | 35 runs |
-| The Python package | `python/test_sprack.py` | 40 tests, 11 of them on real PDK libraries |
+| The Python package | `tests/test_sprack.py` | 40 tests, 11 of them on real PDK libraries |
 | Corpus audit, nightly | `tools/corpus_audit.py`, `tools/corpus_compare.py` | 9,670 translations |
 | Load and result checks in the simulators | `tools/parse_check.py`, `tools/sim_check.py`, `tools/licensed_check.py`, `tools/vacask-loadcheck/` | by hand, where the tools are |
 
@@ -373,9 +374,11 @@ The pages are an mdBook (`mdbook build docs`), published as a website by
     src/host/              main.zig (the command), pyext.zig (the CPython
                            extension), capi.zig (a C ABI for other hosts)
     src/tests.zig          the tests of the whole
-    python/sprack/         the Python package and the PDK manifests
+    python/                the Python package `sprack` and the PDK manifests
+                           (a checkout imports it through tools/_src.py)
     tools/                 corpus audit and simulator check scripts; golden.py,
                            fixture.py and bench.py for work on the engine
+    tests/test_sprack.py   the Python package's tests
     tests/fixtures/        a netlist a file, with the output and report it must give
     lint/                  the rules `zig build lint` holds the code to
     docs/                  the documentation site (mdBook) and the verification log
