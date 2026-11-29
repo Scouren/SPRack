@@ -2159,54 +2159,6 @@ class PDK:
                 raise SprackError(f"{self.name}: corner {self.corner!r} names {path}, which is not there")
         self._devices: dict[str, Device] | None = None
 
-    class Layout(NamedTuple):
-        """What a layout tool needs from the PDK. Paths are absolute.
-
-        `layers` maps a drawing layer to its GDS (layer, datatype); `rules` is
-        the file the design rules are read from (sky130: the Magic tech file);
-        `decks` maps a stage ("drc", "lvs", "pex", "antenna", "magic") to its
-        tools and their files; `generators` names the PDK's own device
-        generators per tool (`{device}` is a device's short name).
-        """
-        dbu_um: float
-        grid_nm: int
-        layers: dict[str, tuple[int, int]]
-        rules: str
-        decks: dict[str, dict[str, str]]
-        generators: dict[str, str]
-
-        def deck(self, stage: str, tool: str) -> str:
-            """The file `tool` runs for `stage`; `SprackError` if not declared or not there."""
-            path = self.decks.get(stage, {}).get(tool)
-            if path is None:
-                have = ", ".join(f"{s}/{t}" for s, ts in self.decks.items() for t in ts) or "none"
-                raise SprackError(f"no {stage} deck for {tool}; the PDK declares: {have}")
-            if not os.path.isfile(path):
-                raise SprackError(f"the {stage} deck for {tool} is {path}, which is not there")
-            return path
-
-    @property
-    def layout(self) -> PDK.Layout | None:
-        """The layout section of the manifest, or None when it has none.
-
-        `SprackError` when this installation lacks what it names (the
-        model-only repository has no libs.tech) or the rules file is missing.
-        """
-        m = self.manifest.get("layout")
-        if m is None:
-            return None
-        try:
-            fmt = lambda f: os.path.normpath(os.path.join(self.root, self._fmt(f)))
-            decks = {stage: {tool: fmt(f) for tool, f in tools.items()} for stage, tools in m.get("decks", {}).items()}
-            rules = fmt(m["rules"])
-        except KeyError as e:
-            raise SprackError(f"{self.name}: this installation ({self.root}) has no {e} for the layout section") from None
-        if not os.path.isfile(rules):
-            raise SprackError(f"{self.name}: the design rules are read from {rules}, which is not there")
-        return PDK.Layout(float(m["dbu_um"]), int(m["grid_nm"]),
-                          {k: (int(v[0]), int(v[1])) for k, v in m["layers"].items()},
-                          rules, decks, dict(m.get("generators", {})))
-
     @staticmethod
     def known() -> list[str]:
         return sorted({m["name"] for m in _manifests().values()})

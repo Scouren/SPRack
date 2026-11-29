@@ -698,17 +698,6 @@ def test_pdk_installed_sky130():
     assert 0.1 < ngspice_op(c.netlist("ngspice")) < 1.7
 
 
-def test_pdk_installed_sky130_layout():
-    """The layout section: layers, the rules file and the tool decks, resolved under libs.tech."""
-    p = sprack.PDK("sky130A", root=os.path.join(INSTALLED, "sky130"), cache_dir=run_dir("installed"))
-    lay = p.layout
-    assert lay.dbu_um == 0.001 and lay.grid_nm == 5 and lay.layers["met1"] == (68, 20)
-    assert lay.rules == f"{p.root}/sky130A/libs.tech/magic/sky130A.tech" and os.path.isfile(lay.rules)
-    assert lay.deck("lvs", "netgen").endswith("/sky130A/libs.tech/netgen/sky130A_setup.tcl")
-    assert lay.deck("drc", "magic") == lay.rules
-    raises(sprack.SprackError, lambda: lay.deck("erc", "magic"), "no erc deck for magic", "drc/magic")
-
-
 def test_pdk_installed_sky130_combined():
     """open_pdks' combined layout, whose parameters read `{a} + b*agauss(...)`:
     one expression in ngspice, the braces dropped."""
