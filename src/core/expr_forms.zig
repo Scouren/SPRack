@@ -72,7 +72,7 @@ pub fn ternaryToIf(arena: Allocator, text: []const u8) Allocator.Error![]const u
     while (i < text.len) {
         const c = text[i];
         if (c == '"' or c == '\'') {
-            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse text.len - 1) + 1;
+            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse (text.len - 1)) + 1;
             try out.appendSlice(arena, text[i..end]);
             i = end;
         } else if (c == '(') {
@@ -99,7 +99,7 @@ pub fn ifToTernary(arena: Allocator, text: []const u8) Allocator.Error![]const u
     while (i < text.len) {
         const c = text[i];
         if (c == '"' or c == '\'') {
-            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse text.len - 1) + 1;
+            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse (text.len - 1)) + 1;
             try out.appendSlice(arena, text[i..end]);
             i = end;
             continue;

@@ -8,7 +8,7 @@
 //!
 //! Contents:
 //! - `pub const TokTag = enum`
-//! - `pub const Tok = struct`, with `pub const Flags = packed struct(u8)`
+//! - `pub const Tok = struct`, with `pub const Flags = bitpack struct(u8)`
 //! - `pub const LineKind = enum`
 //! - `pub const Line = struct`
 //! - `pub const Window = struct`, with `pub fn init`, `pub fn deinit`, `pub fn has`,
@@ -49,7 +49,7 @@ pub const Tok = struct {
     /// otherwise blanks, so that `v(a,b)` can still be told from `v(a) b`.
     closes: u8 = 0,
 
-    pub const Flags = packed struct(u8) {
+    pub const Flags = bitpack struct(u8) {
         /// Word directly followed by `=`.
         key: bool = false,
         /// Word directly followed by `(`, as in `v(out)`.

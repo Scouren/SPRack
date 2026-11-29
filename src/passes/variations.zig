@@ -75,7 +75,7 @@ const Calls = struct {
         while (i < t.len) {
             const c = t[i];
             if (c == '"' or c == '\'') {
-                i = (std.mem.indexOfScalarPos(u8, t, i + 1, c) orelse t.len - 1) + 1;
+                i = (std.mem.indexOfScalarPos(u8, t, i + 1, c) orelse (t.len - 1)) + 1;
                 continue;
             }
             if (!(std.ascii.isAlphabetic(c) or c == '_') or (i > 0 and

@@ -137,6 +137,8 @@ pub fn build(b: *std.Build) void {
         pyext.root_module.addObjectFile(dlltool.addOutputFileArg("python3.lib"));
     }
     const ext_name = if (target.result.os.tag == .windows) "_core.pyd" else "_core.abi3.so";
+    // For a project that depends on SPRack: `dep.namedLazyPath("_core")`, beside `dep.path("python")`.
+    b.addNamedLazyPath("_core", pyext.getEmittedBin());
     const install_py = b.addInstallFileWithDir(
         pyext.getEmittedBin(),
         .{ .custom = "../python" },

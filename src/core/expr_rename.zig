@@ -42,7 +42,7 @@ pub fn rename(
         std.debug.assert(copied <= i);
         const c = text[i];
         if (c == '"' or c == '\'') {
-            i = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse text.len - 1) + 1;
+            i = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse (text.len - 1)) + 1;
             continue;
         }
         // A marked parameter (`param_mark`): renamed as itself, the mark
@@ -74,7 +74,7 @@ pub fn rename(
         if (nextIsCall(text, j)) {
             if (argSpace(word) != .param) {
                 const open = std.mem.indexOfScalarPos(u8, text, j, '(').?;
-                i = (matching(text, open) orelse text.len - 1) + 1;
+                i = (matching(text, open) orelse (text.len - 1)) + 1;
             }
             continue;
         }
@@ -104,7 +104,7 @@ pub fn applyMeans(
     while (i < text.len) {
         const c = text[i];
         if (c == '"' or c == '\'') {
-            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse text.len - 1) + 1;
+            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse (text.len - 1)) + 1;
             try out.appendSlice(arena, text[i..end]);
             i = end;
             continue;
@@ -186,7 +186,7 @@ fn powMeans(
     while (i < text.len) {
         const c = text[i];
         if (c == '"' or c == '\'') {
-            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse text.len - 1) + 1;
+            const end = (std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse (text.len - 1)) + 1;
             try out.appendSlice(arena, text[i..end]);
             i = end;
             continue;

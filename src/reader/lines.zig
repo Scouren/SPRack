@@ -420,7 +420,7 @@ pub const Lines = struct {
 
 /// What a byte can open where `tailStart` looks for a trailing comment: for
 /// most bytes nothing, and the scan steps over them without a comparison.
-const ByteClass = packed struct(u8) {
+const ByteClass = bitpack struct(u8) {
     quote: bool = false,
     /// The first byte of an expression's opening delimiter.
     expr_open: bool = false,

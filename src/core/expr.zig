@@ -281,7 +281,7 @@ pub fn read(
         const prev_word = i > 0 and isWordChar(src[i - 1]);
         if (c == ')') space = .param;
         if (c == '"' or c == '\'') {
-            const end = std.mem.indexOfScalarPos(u8, src, i + 1, c) orelse src.len - 1;
+            const end = std.mem.indexOfScalarPos(u8, src, i + 1, c) orelse (src.len - 1);
             try out.appendSlice(arena, src[i .. end + 1]);
             i = end + 1;
             continue;
@@ -360,7 +360,7 @@ pub fn write(
         const c = text[i];
         const prev_word = i > 0 and isWordChar(text[i - 1]);
         if (c == '"' or c == '\'') {
-            const end = std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse text.len - 1;
+            const end = std.mem.indexOfScalarPos(u8, text, i + 1, c) orelse (text.len - 1);
             w.writeAll(text[i .. end + 1]) catch return error.OutOfMemory;
             i = end + 1;
             continue;

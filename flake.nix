@@ -50,7 +50,8 @@
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        zig = zig-overlay.packages.${system}.master;
+        # Schemify's and LCGF's Zig, 0.18.0-dev.1151 (build.zig.zon minimum_zig_version).
+        zig = zig-overlay.packages.${system}."master-2026-11-14";
         # The reference simulators come from the conformance suite's flake.
         refPkgs = conformance.packages.${system};
         # Xyce with plugin support (buildxyceplugin, ADMS's admsXml and the
