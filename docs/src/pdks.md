@@ -254,7 +254,7 @@ print(pdk.device("nfet_01v8").terminals)
 PDK('sky130A', root='…/pdks/sky130_fd_pr', corner='tt', dialect='ngspice')
 ('tt', 'ff', 'ss', 'sf', 'fs', 'll', 'hh', 'hl', 'lh')
 258 devices
-['d', 'g', 's', 'b']
+('d', 'g', 's', 'b')
 ```
 
 The first use of `pdk.devices` reads the whole library, which takes a while

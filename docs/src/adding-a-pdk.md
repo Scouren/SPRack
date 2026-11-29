@@ -50,10 +50,10 @@ for name, dev in pdk.devices.items():
 ```text
 PDK('mine', root='…/mine', corner='tt', dialect='ngspice')
 ('tt', 'ff') tt
-nch model mos1 n
-pch model mos1 p
-mine_nfet subckt ['d', 'g', 's', 'b']
-mine_pfet subckt ['d', 'g', 's', 'b']
+nch model nmos ('d', 'g', 's', 'b')
+pch model pmos ('d', 'g', 's', 'b')
+mine_nfet subckt nmos ('d', 'g', 's', 'b')
+mine_pfet subckt pmos ('d', 'g', 's', 'b')
 ```
 
 (`…` stands for the directory the examples were run in.) SPRack found the

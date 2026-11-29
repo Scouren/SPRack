@@ -2028,6 +2028,9 @@ def test_hspice_post_file():
     lv9 v(d) i(vd)), written by HSPICE Y-2026.03-SP2-1 with post=1 post_version=2001."""
     from sprack import hspice_post
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "hspice_dc_nested.sw0")
+    if not os.path.isfile(path):   # the installed-wheel job copies this file alone, without the repo's fixtures
+        print("skip  test_hspice_post_file (needs tests/fixtures from a checkout)")
+        return
     data = open(path, "rb").read()
     variables, cols = hspice_post.read(data)
     assert [v[0] for v in variables] == ["volts", "lx4(x1.m1)", "lx7(x1.m1)", "lx8(x1.m1)", "lx18(x1.m1)", "lx9(x1.m1)",
