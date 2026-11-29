@@ -246,10 +246,9 @@ The sdist ships what `zig build py` needs: `build.zig`, `build.zig.zon`,
 ## Status
 
 Version 0.1.0 (`build.zig.zon`, the one place it is written); not yet
-published to a package index. CI builds and tests with Zig 0.18.0-dev.349
-(`flake.lock`, and setup-zig in the workflows); 0.17.1, the minimum
-`build.zig.zon` declares, builds it and passes the same tests, but no
-workflow runs it.
+published to a package index. CI builds and tests with Zig 0.18.0-dev.1151
+(`flake.lock`, and setup-zig in the workflows), the minimum `build.zig.zon`
+declares and the Zig Schemify and LCGF use.
 A release is one run of the Publish workflow (`.github/workflows/publish.yaml`):
 it moves the version, tests, tags, and uploads the sdist and wheels to PyPI.
 
