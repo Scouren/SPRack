@@ -1,3 +1,5 @@
+![SPRack](icon.png)
+
 # SPRack
 
 SPRack translates SPICE netlists between simulators: it reads a netlist in one
@@ -5,11 +7,12 @@ dialect and writes it in another, and it gives Python one way to describe a
 circuit for all of them. Seven dialects are built in: ngspice, HSPICE, Xyce,
 Spectre, VACASK, LTspice and CDL.
 
-[![Tests](https://github.com/Scouren/SPRack/actions/workflows/test.yaml/badge.svg)](https://github.com/Scouren/SPRack/actions/workflows/test.yaml)
-[![Nightly corpus audit](https://github.com/Scouren/SPRack/actions/workflows/nightly.yaml/badge.svg)](https://github.com/Scouren/SPRack/actions/workflows/nightly.yaml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+CI: [tests](https://github.com/Scouren/SPRack/actions/workflows/test.yaml) on every push, the
+[corpus audit](https://github.com/Scouren/SPRack/actions/workflows/nightly.yaml) nightly.
+License: MIT ([LICENSE](LICENSE)).
 
-It translates; it does not simulate. Each dialect is one
+It translates; it is not a simulator, though it can run one (see
+[Running a circuit](#running-a-circuit)). Each dialect is one
 `grammars/<name>.spgrammar` file, from which the tables the reader and the
 writer for that dialect run on are made when the binary is built. There is no hand-written parser
 per dialect and no converter per pair: every reader produces the same
@@ -19,7 +22,7 @@ reason and the dialects that can.
 
 ## Quick start
 
-    nix develop                    # Zig 0.18.0-dev.349, pinned in flake.lock
+    nix develop                    # Zig 0.18.0-dev.1151, pinned in flake.lock
     zig build                      # the command: zig-out/bin/sprack
     zig build py                   # the Python extension: python/_core.abi3.so
 

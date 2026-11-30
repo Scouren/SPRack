@@ -4,7 +4,27 @@ What changed for someone translating netlists or using the Python package.
 Each entry names its issue; the measurements behind it are in
 `docs/verification.md`. Newest first within each section.
 
-## Unreleased (since v0.2.0)
+## 0.4.0 (2026-11-29)
+
+### Changed: may need action
+
+- A checkout's `python/` is the package itself (`python/sprack/*` moved up); the wheel and the shipped bundle still name it `sprack/`. A checkout imports it through `tools/_src.py`, and the tests are `tests/test_sprack.py`. (8a9dddb)
+- Zig 0.18.0-dev.1151 is the minimum, as Schemify and LCGF. `build.zig` names the extension `_core` for a project that builds SPRack as a dependency. (412d12c)
+
+### Added
+
+- `PDK.devices`: device records found in the model files (class, polarity, family, terminals and their roles, the primitive inside a wrapper, bin ranges, `fin_width` for BSIM-CMG), with manifest `devices` rules for vdd, tags, hide, class and open-ended bins. `PDK.scale`, and `PDK.sources(dialect)`: every file the libraries read, with its sha1. (311c4df)
+- Running a circuit: `Circuit.job(dialect, workdir)` returns a plain `sprack.Job`, `sprack.run` runs it, `sprack.tool_version` gives the program's version line. ngspice, Xyce, VACASK (dc), Spectre and HSPICE run; HSPICE's binary `.sw0` is converted to a SPICE raw file, so `outputs["raw"]` is raw for every simulator. (311c4df, ebbcf83, cc7513f)
+- `sprack.p()` takes one instance path and spells it per dialect; `vector_name()` and `sweep_name()` give the names each simulator writes, and `Circuit.vector_name` picks HSPICE's cgg template by model level. (311c4df, cc7513f)
+- Spectre libraries: `library ... endlibrary` wrappers are looked through, with `+` continuation lines, unquoted expressions after `=`, and `inline subckt` recorded as `Device.inline`. (ebbcf83)
+- `Circuit.draw` and `Circuit.place` call cktImg in-process with the PDK's devices, `symbols=` and `start=`; the cktimg dialect writes the title as a `*` comment. (311c4df)
+- The PDK simulator's nominal temperature is written when the target's default differs. (311c4df)
+
+### Fixed
+
+- VACASK: the case of device references. Spectre: `x1.m1:gm` read back as a parameter. Xyce: `.print ... format=raw`. A wrapper that shares its model's name. (311c4df)
+
+## 0.3.0 (2026-11-27)
 
 ### Changed: may need action
 

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
+<title>SPRack</title>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#1A2942"/><stop offset="1" stop-color="#0B1322"/>
+  </linearGradient>
+  <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="160.0" cy="147.20000000000002" r="198.4">
+    <stop offset="0" stop-color="#FFB547" stop-opacity="0.26"/>
+    <stop offset="1" stop-color="#FFB547" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+    <circle cx="8" cy="8" r="1.15" fill="#FFFFFF" fill-opacity="0.075"/>
+  </pattern>
+  <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="10" height="10" fill="#FFB547" fill-opacity="0.16"/>
+    <line x1="0" y1="0" x2="0" y2="10" stroke="#FFB547" stroke-width="3.2" stroke-opacity="0.75"/>
+  </pattern>
+</defs>
+<rect x="8" y="8" width="1264" height="304" rx="44" fill="url(#bg)"/>
+<rect x="8" y="8" width="1264" height="304" rx="44" fill="url(#dots)"/>
+<rect x="8" y="8" width="1264" height="304" rx="44" fill="url(#glow)"/>
+<rect x="9.5" y="9.5" width="1261" height="301" rx="42.5" fill="none" stroke="#FFB547" stroke-opacity="0.45" stroke-width="3"/>
+<clipPath id="r"><rect x="800" y="20" width="460" height="280"/></clipPath><g clip-path="url(#r)"><path d="M820 96 q 30.0 -26 60.0 0 t 60.0 0 q 30.0 -26 60.0 0 t 60.0 0 q 30.0 -26 60.0 0 t 60.0 0 q 30.0 -26 60.0 0 t 60.0 0" fill="none" stroke="#FFB547" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.22"/><path d="M820 146 q 20.0 -16 40.0 0 t 40.0 0 q 20.0 -16 40.0 0 t 40.0 0 q 20.0 -16 40.0 0 t 40.0 0 q 20.0 -16 40.0 0 t 40.0 0 q 20.0 -16 40.0 0 t 40.0 0 q 20.0 -16 40.0 0 t 40.0 0" fill="none" stroke="#FFB547" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.15"/><path d="M820 196 q 50.0 -20 100.0 0 t 100.0 0 q 50.0 -20 100.0 0 t 100.0 0 q 50.0 -20 100.0 0 t 100.0 0" fill="none" stroke="#FFB547" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.12"/></g>
+<g transform="translate(36 32)"><path d="M58 52 V204 M198 52 V204" fill="none" stroke="#8FA3BD" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="58" y="62" width="140" height="40" rx="7" fill="#FFB547" stroke="#FFB547" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"  fill-opacity="0.10"/>
+<circle cx="70" cy="82" r="4.5" fill="#FFB547"/><circle cx="186" cy="82" r="4.5" fill="#FFB547"/>
+<rect x="58" y="108" width="140" height="40" rx="7" fill="#FFB547" stroke="#FFB547" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"  fill-opacity="0.10"/>
+<circle cx="70" cy="128" r="4.5" fill="#FFB547"/><circle cx="186" cy="128" r="4.5" fill="#FFB547"/>
+<rect x="58" y="154" width="140" height="40" rx="7" fill="#FFB547" stroke="#FFB547" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"  fill-opacity="0.10"/>
+<circle cx="70" cy="174" r="4.5" fill="#FFB547"/><circle cx="186" cy="174" r="4.5" fill="#FFB547"/>
+<path d="M86 82 C 94 64, 102 64, 110 82 S 126 100, 134 82 S 150 64, 158 82 S 166 94, 170 88" fill="none" stroke="#EAF1FA" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M86 140 H104 C 108 140, 108 118, 114 116 C 120 114, 122 126, 128 124 C 134 122, 136 119, 170 119" fill="none" stroke="#EAF1FA" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="92" cy="174" r="6" fill="#FFB547" fill-opacity="1.0"/>
+<circle cx="110" cy="174" r="6" fill="#FFB547" fill-opacity="1.0"/>
+<circle cx="128" cy="174" r="6" fill="#EAF1FA" fill-opacity="0.35"/>
+<circle cx="146" cy="174" r="6" fill="#EAF1FA" fill-opacity="0.35"/>
+<circle cx="164" cy="174" r="6" fill="#EAF1FA" fill-opacity="0.35"/>
+<path d="M160 174 H170" fill="none" stroke="#8FA3BD" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" /></g>
+<text x="318" y="172" font-family="Iosevka, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-weight="800" font-size="108" fill="#EAF1FA">SPRack</text>
+<rect x="322" y="198" width="72" height="6" rx="3" fill="#FFB547"/>
+<text x="322" y="246" font-family="'DejaVu Sans', 'Liberation Sans', Arial, sans-serif" font-size="30" fill="#8FA3BD">SpiceRack: SPICE netlists across seven simulators</text>
+</svg>
