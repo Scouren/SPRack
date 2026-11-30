@@ -3,8 +3,10 @@
 # ngspice's own card syntax, read lowercased, the title written as a `*` comment. It
 # draws the circuit only: analyses, the control script, measurements,
 # outputs and options change nothing in a drawing, and are left out with a
-# note. What it refuses (A, N, P and Y devices, POLY sources, includes and
-# libraries, .hb) is refused here too, so it never reaches it. Net and
+# note. A Verilog-A instance (N) is written as it is: cktImg draws it as
+# the device its model names. What it refuses (A, P and Y devices, POLY
+# sources, includes and libraries, .hb) is refused here too, so it never
+# reaches it. Net and
 # device names are kept as they are: cktImg reads roles from them (vdd*,
 # in*, out*, vb*). `*@` lines steer its layout; they are annotations, kept
 # whole in the scope they were read in.
@@ -15,7 +17,7 @@ drop trannoise phasenoise envelope qpss step data alter montecarlo optimize fft 
 drop save print measure options ic nodeset simctl csparam script hdl
 drop statistics statgroup vary correlate
 drop include lib libsection library cond_if cond_elif cond_else
-drop xspice verilog device ctlsrc lossyline[txl] lossyline[cpl] mosfet[psp103] mosfet[bsimcmg]
+drop xspice verilog ctlsrc lossyline[txl] lossyline[cpl] mosfet[psp103] mosfet[bsimcmg]
 drop-head needs libsections
 # cktImg (python/netlist.py) reads every line as a card: the title goes out as a comment.
 set title yes "* "
@@ -65,6 +67,7 @@ inert statgroup : {to} draws the circuit; a statistics block changes nothing in 
 inert vary : {to} draws the circuit; a variation changes nothing in the drawing
 inert correlate : {to} draws the circuit; a correlation changes nothing in the drawing
 inert pattern : {to} draws the circuit; a pattern source's table changes nothing in the drawing
+inert hdl : {to} draws the circuit; loading a Verilog-A model changes nothing in the drawing
 # What cktImg refuses rather than guess at.
 no include : cktImg reads one file; translate the project with `sprack project` and draw each file, or inline the include
 no lib : cktImg reads one file; translate the project with `sprack project` and draw each file, or inline the library
@@ -73,8 +76,6 @@ no library : cktImg reads one file, with no library wrapper
 no cond_if : cktImg draws one circuit; it has no conditional blocks
 no cond_elif : cktImg draws one circuit; it has no conditional blocks
 no cond_else : cktImg draws one circuit; it has no conditional blocks
-no hdl : cktImg draws the circuit; it loads no Verilog-A
 no xspice : cktImg draws no XSPICE code models (A devices)
 no verilog : cktImg draws no digital Verilog modules
-no device : cktImg draws no Verilog-A instances (N devices); a device is named by its model or subcircuit
 no ctlsrc : cktImg draws no POLY or TABLE controlled sources; expand the polynomial first

@@ -7906,6 +7906,17 @@ test "cktimg: the circuit only, devices and names as they are" {
     _ = try tr(a, "ngspice", "cktimg", "t\n.include \"models.lib\"\nE1 a 0 poly(1) b 0 0 1\n.end\n", &r2);
     try reported(&r2, .@"error", "cktImg reads one file");
     try reported(&r2, .@"error", "expand the polynomial first");
+    // A Verilog-A instance (an OSDI FinFET) is written as it is, for cktImg to draw as the
+    // device its model names; loading the model changes nothing in a drawing.
+    var r3: ir.Report = .init(a);
+    const va = try fromJson(a, "cktimg",
+        \\{"title":"t","stmts":[{"kind":"device","name":"NM1","nodes":["out","in","0","0"],
+        \\ "master":"nmos_rvt","params":{"nfin":"2"}},{"kind":"hdl","path":"bsimcmg.osdi"}]}
+    , &r3);
+    try has(va, "NM1 out in 0 0 nmos_rvt nfin=2\n");
+    try testing.expect(std.mem.indexOf(u8, va, "osdi") == null);
+    try reported(&r3, .info, "hdl: not written: cktimg draws the circuit");
+    try testing.expectEqual(0, r3.count(.@"error"));
 }
 
 /// Schemify's dig_tb: an inverter of Verilog at the top and in a subcircuit.

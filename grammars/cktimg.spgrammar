@@ -104,6 +104,7 @@ rule  mesfet    = name~"Z" d g s master [area] {...params}
 rule  vswitch   = name~"S" pos neg cpos cneg master [ ( state:"on" | state:"off" ) ]
 rule  cswitch   = name~"W" pos neg vsrc master [ ( state:"on" | state:"off" ) ]
 rule  tline     = name~"T" p1 n1 p2 n2 { z0=z0 td=td f=f nl=nl ...params }
+rule  device    = name~"N" nodes+ master {...params}
 inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
 # ngspice accepts the PSpice-style params: keyword but does not need it.
 read  instance  = name~"X" nodes+ master "params:" {...params}
@@ -470,6 +471,7 @@ inert statgroup : {to} draws the circuit; a statistics block changes nothing in 
 inert vary : {to} draws the circuit; a variation changes nothing in the drawing
 inert correlate : {to} draws the circuit; a correlation changes nothing in the drawing
 inert pattern : {to} draws the circuit; a pattern source's table changes nothing in the drawing
+inert hdl : {to} draws the circuit; loading a Verilog-A model changes nothing in the drawing
 # What cktImg refuses rather than guess at.
 no include : cktImg reads one file; translate the project with `sprack project` and draw each file, or inline the include
 no lib : cktImg reads one file; translate the project with `sprack project` and draw each file, or inline the library
@@ -478,8 +480,6 @@ no library : cktImg reads one file, with no library wrapper
 no cond_if : cktImg draws one circuit; it has no conditional blocks
 no cond_elif : cktImg draws one circuit; it has no conditional blocks
 no cond_else : cktImg draws one circuit; it has no conditional blocks
-no hdl : cktImg draws the circuit; it loads no Verilog-A
 no xspice : cktImg draws no XSPICE code models (A devices)
 no verilog : cktImg draws no digital Verilog modules
-no device : cktImg draws no Verilog-A instances (N devices); a device is named by its model or subcircuit
 no ctlsrc : cktImg draws no POLY or TABLE controlled sources; expand the polynomial first

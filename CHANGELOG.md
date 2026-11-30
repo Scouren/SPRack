@@ -4,6 +4,12 @@ What changed for someone translating netlists or using the Python package.
 Each entry names its issue; the measurements behind it are in
 `docs/verification.md`. Newest first within each section.
 
+## 0.4.1 (2026-11-30)
+
+### Fixed
+
+- cktimg: a Verilog-A instance (`device`, an `N` card) is written as it is, and loading its model (`hdl`) is left out with a note; both were refused, so a cell of OSDI devices (ASAP7's BSIM-CMG FinFETs) could not be drawn. cktImg 0.1.1 reads the `N` card.
+
 ## 0.4.0 (2026-11-29)
 
 ### Changed: may need action
