@@ -4,6 +4,12 @@ What changed for someone translating netlists or using the Python package.
 Each entry names its issue; the measurements behind it are in
 `docs/verification.md`. Newest first within each section.
 
+## 0.4.2 (2026-11-30)
+
+### Added
+
+- `Circuit.place` and `Circuit.draw` take `devices=`: the caller's device knowledge as cktImg takes it (keyed by a model, a cell or, with cktImg 0.1.2, a device's own name), over the PDK's. Schemify passes each instance's class, polarity and pin roles from its cell.
+
 ## 0.4.1 (2026-11-30)
 
 ### Fixed

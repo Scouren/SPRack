@@ -1548,6 +1548,10 @@ def test_place_and_draw_go_to_cktimg_package():
         deck, statements, devices, symbols, start = seen["place"]
         assert "*@ order R1\n" in deck and statements == "" and devices is None and symbols is sym and start == {"devices": []}
         assert c.draw() == ("<svg/>", {"legal": True})
+        # The caller's device knowledge goes through as it is.
+        mine = {"r1": object()}
+        c.place(devices=mine)
+        assert seen["place"][2] == mine
     finally:
         if saved is None:
             del sys.modules["cktimg"]

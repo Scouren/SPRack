@@ -1239,20 +1239,24 @@ class Circuit(_Scope):
         """The hints of subcircuit `name` (case ignored)."""
         return self.scope(name).hints
 
-    def draw(self, *, symbols: dict | None = None, start: dict | None = None, strict: bool = True) -> tuple[str, dict]:
+    def draw(self, *, symbols: dict | None = None, start: dict | None = None, strict: bool = True,
+             devices: dict | None = None) -> tuple[str, dict]:
         """The circuit drawn as a schematic by cktImg: written in the `cktimg`
         dialect (no analyses, hints as `*@` lines) and given to cktImg's
         `cktimg` package, in-process, with the PDK's devices (so a PDK
         transistor is drawn as a transistor, not a box) and the caller's
         `symbols` (see cktImg's CONTROLS.md, section 5). `start` is an earlier
         placement (what `place` returned): its devices stay where they stood.
+        `devices` is the caller's device knowledge, as cktImg takes it (keyed by
+        a model, a cell or a device's own name); it wins over the PDK's.
         Returns the SVG and cktImg's report (`legal`, `findings`, `notes`,
         `outcome`, `read_back`, `start`, `moved`)."""
-        placement, report = self.place(symbols=symbols, start=start, strict=strict)
+        placement, report = self.place(symbols=symbols, start=start, strict=strict, devices=devices)
         import cktimg
         return cktimg.render_svg(placement), report
 
-    def place(self, *, symbols: dict | None = None, start: dict | None = None, strict: bool = True) -> tuple[dict, dict]:
+    def place(self, *, symbols: dict | None = None, start: dict | None = None, strict: bool = True,
+              devices: dict | None = None) -> tuple[dict, dict]:
         """As `draw`, without the SVG: cktImg's placement (plain data: devices
         with position, turn and every pin's point, wires, labels, markers) and
         its report. Give the placement back as `start` to keep it on a redraw."""
@@ -1264,7 +1268,8 @@ class Circuit(_Scope):
         # the deck's comments, and a strict write would refuse them.
         deck = self.netlist("cktimg", strict=strict and self.pdk is None)
         try:
-            return cktimg.place(str(deck), "", devices=self.pdk.devices if self.pdk is not None else None, symbols=symbols, start=start)
+            known = {**(self.pdk.devices if self.pdk is not None else {}), **(devices or {})}
+            return cktimg.place(str(deck), "", devices=known or None, symbols=symbols, start=start)
         except ValueError as e:
             raise SprackError(f"cktimg: {e}") from e
 
