@@ -678,3 +678,18 @@ test "ngspice: quotes around all that braces hold say nothing" {
     try has(try tr(a, "ngspice", "vacask", deck, &r), "rsh=1000 narrow=(-a)*1.0/2-b)");
     try has(try tr(a, "ngspice", "ngspice", "t\n.param s=\"a b\"\n.end\n", &r), "s=\"a b\"");
 }
+
+test "a probe a kind of statement does not take is said there alone (differs kind probe)" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // Run in circuit-spice: a formula with a current is refused, a measurement of one is not.
+    var r1: ir.Report = .init(a);
+    const out = try tr(a, "ngspice", "espice", "t\nV1 a 0 1\nR1 a 0 1k\nB1 b 0 V=2*i(V1)\nR2 b 0 1k\n.op\n.end\n", &r1);
+    try has(out, "B1 b 0 v={2*i(V1)}\n");
+    try reported(&r1, .warning, "expression '2*i(V1)': i in espice: ESpice refuses a formula that holds a current");
+    var r2: ir.Report = .init(a);
+    const deck = "t\nV1 a 0 1\nR1 a 0 1k\n.tran 1n 10n\n.meas tran p avg par('v(a)*i(V1)')\n.end\n";
+    try has(try tr(a, "espice", "espice", deck, &r2), ".meas tran p avg par('v(a)*i(V1)')\n");
+    try testing.expectEqual(0, r2.items.items.len);
+}

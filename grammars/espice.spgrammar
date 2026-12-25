@@ -145,7 +145,9 @@ signals
   # A value inside a device, @m1[gm]; in a subcircuit @x1.m1[gm] (ngspice's
   # @m.x1.m1[gm] is read by ESpice too).
   p     = "@%[%]"
+  # An expression in a .meas; .print, which does nothing, may hold any.
   expr  = "par('%')"
+  expr  = "%"
 end
 
 # ---- devices ----
@@ -330,8 +332,8 @@ implied tf ref = 0
 rule  pss       = ".pss" fund [harms]
 caveat pss harms : ESpice's number is of the time steps in a period (256 unless given), as HSPICE's NHARMS of a .SN is, not of the harmonics that are kept
 takes pss harms whole >= 8 : ESpice computes a period in 8 steps or more
+read  hb        = ".hb" "tones" ~"=" ( freqs )+ [ "nharms" ~"=" ( harms )+ ]
 rule  hb        = ".hb" freqs#1 [harms#1]
-read  hb        = ".hb" { tones=freqs! nharms=harms }
 no hb freqs  : ESpice's .hb takes one tone
 rule  pac       = engine:".hbac"=hb ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [ fund [harms] ]
 rule  pac       = ".pac" fund ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [harms]
@@ -414,9 +416,7 @@ requires no-lloop  error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran 
 # of a voltage at 2.5 and -1.5 V, against ngspice 47.
 functions
   same abs min max sqrt exp pow pwr floor ceil int sgn sin cos tan asin acos atan sinh cosh tanh
-  # Not `i`: a formula of ESpice follows voltages alone and refuses a current.
-  # A 0 V source and an H in its place, or an F, say it.
-  same limit agauss gauss aunif unif v
+  same limit agauss gauss aunif unif v i
   same nint sqr asinh acosh atanh
   ln    = ln log
   log10 = log10
@@ -470,6 +470,7 @@ differs agauss : outside a Monte Carlo (.mc) it is its first argument, the nomin
 differs gauss : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
 differs aunif : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
 differs unif : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
+differs bsource i : ESpice refuses a formula that holds a current: it follows voltages alone (a measurement takes one); put a 0 V source and an H in its place
 differs bsource nint(x) when x live : halves go up (2.5 is 3), not to even
 
 says bsource x ** y = pow(x,y) unless x positive

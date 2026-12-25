@@ -199,7 +199,8 @@ TRANSLATED = [
     ("a run's number", "hspice", "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.op\n.dc v1 1 1 1 sweep monte=3\n", None),
 ]
 
-# (name, dialect it is read in, deck, a word of circuit-spice's refusal, a word of SPRack's error).
+# (name, dialect it is read in, deck, a word of circuit-spice's refusal, a word of what SPRack says of it: an error, but
+# of a current in a formula, a warning).
 REFUSED = [
     # NOT YET lines: when one of these is no longer refused, turn the grammar's line on.
     ("T line", "ngspice", "v1 a 0 1\nt1 a 0 b 0 z0=50 td=1n\nr1 b 0 50\n.op\n", "refused", "T line in the engine yet"),
@@ -215,7 +216,7 @@ REFUSED = [
     ("N device", "ngspice", "v1 a 0 1\nn1 a 0 mm\n.model mm mymod\n.op\n", "refused", "no N element"),
     ("A device", "ngspice", "v1 a 0 1\na1 a b mm\n.model mm gain\nr1 b 0 1\n.op\n", "refused", "code models"),
     ("laplace", "hspice", "v1 a 0 1\ne1 b 0 laplace a 0 1 / 1 1e-6\nr1 b 0 1k\n.op\n", "laplace", "Laplace"),
-    ("current in a formula", "ngspice", "v1 a 0 1\nr1 a 0 1k\nb1 b 0 v='i(v1)'\nr2 b 0 1k\n.op\n", "current", "'i' has no spelling"),
+    ("current in a formula", "ngspice", "v1 a 0 1\nr1 a 0 1k\nb1 b 0 v='2*i(v1)'\nr2 b 0 1k\n.op\n", "current", "follows voltages alone"),
     ("time in a formula", "ngspice", "b1 b 0 v='time'\nr2 b 0 1k\n.tran 1n 10n\n", "time", "time"),
     ("sffm", "ngspice", SOURCE.format("sffm(0 1 1k 5 1meg)"), "sffm", "PULSE, SIN, EXP and PWL"),
     ("am", "ngspice", SOURCE.format("am(1 0 1k 1meg 0)"), "am", "PULSE, SIN, EXP and PWL"),
@@ -295,9 +296,9 @@ def wrong(text, want, there):
 
 
 def written(text, frm):
-    """The deck as SPRack writes it for ESpice, and its errors."""
+    """The deck as SPRack writes it for ESpice, its errors, and all it says."""
     out = sprack.translate(text, frm=frm, to="espice", strict=False)
-    return str(out), [e.message for e in out.report.errors]
+    return str(out), [e.message for e in out.report.errors], [e.message for e in out.report]
 
 
 def main(words):
@@ -331,11 +332,11 @@ def main(words):
             deck = f"{name}\n{body.replace('{dir}', there)}.end\n"
             held(name, "as written", deck, wrong(deck, want, there))
             for frm in [] if own == ["as is"] else ["espice"] if own else ["espice", "ngspice"]:
-                text, errors = written(deck, frm)
+                text, errors, _ = written(deck, frm)
                 held(name, f"from {frm}", text, errors or wrong(text, want, there))
         for name, frm, body, want in TRANSLATED:
             if chosen(name):
-                text, errors = written(f"{name}\n{body}.end\n", frm)
+                text, errors, _ = written(f"{name}\n{body}.end\n", frm)
                 held(name, f"from {frm}", text, errors or wrong(text, want or {}, there))
         for name, frm, body, word, reason in REFUSED:
             if not chosen(name):
@@ -344,8 +345,8 @@ def main(words):
             status, said, _, _ = run(deck, there)
             held(name, "refused by the program", deck, [] if status and word in said else [f"status {status}, and no {word!r} in: {' '.join(said.split())[-300:]}"])
             if reason is not None:
-                text, errors = written(deck, frm)
-                held(name, "refused by SPRack", text, [] if any(reason in e for e in errors) else [f"no error with {reason!r}: {errors}"])
+                text, _, all_said = written(deck, frm)
+                held(name, "refused by SPRack", text, [] if any(reason in e for e in all_said) else [f"nothing with {reason!r}: {all_said}"])
     print(f"{ran} runs, {failed} failures")
     return failed > 0
 

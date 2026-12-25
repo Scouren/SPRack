@@ -315,6 +315,7 @@ operator in a translation into the dialect.
 ```text
 differs nint : halves round away from zero (nint(2.5) is 3), not to even
 differs pow(x, y) unless y number : the exponent is cut to an integer first
+differs bsource i : a formula follows voltages alone     # only in statements of this kind; a probe too
 ```
 
 Use it last. If `means` or `says` can state the difference, the translation
