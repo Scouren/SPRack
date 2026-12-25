@@ -1,8 +1,4 @@
 //! The `rewrite kind param ... end` and `plugin ... end` blocks.
-//!
-//! Contents:
-//! - `pub fn rewrite(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
-//! - `pub fn plugin(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -102,8 +98,18 @@ fn pluginDrop(c: *C, no: u32, words: []const []const u8, text: []const u8) Error
 fn rewriteBlock(c: *C, lines: *Lines, header: []const u8) Error!Rewrite {
     const head_line = lines.no;
     const words = try args(c, head_line, header);
-    if (words.len != 2) return c.fail(head_line, "rewrite is `rewrite kind parameter`", .{});
-    var rule: Rewrite = .{ .kind = try kindOf(c, head_line, words[0]), .param = words[1] };
+    const live = words.len == 3 and std.mem.eql(u8, words[2], "live");
+    if (words.len != 2 and !live) return c.fail(
+        head_line,
+        "rewrite is `rewrite kind parameter` or `rewrite kind slot live`",
+        .{},
+    );
+    var rule: Rewrite = .{
+        .kind = try kindOf(c, head_line, words[0]),
+        .param = words[1],
+        .live = live,
+    };
+    if (live) _ = try slotNamed(c, head_line, rule.kind, rule.param);
     std.debug.assert(rule.param.len > 0);
     while (lines.next()) |line| {
         const no = lines.no;

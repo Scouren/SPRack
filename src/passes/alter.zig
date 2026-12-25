@@ -2,7 +2,7 @@
 //!
 //! An `alter` reruns every analysis of the netlist with the edits in its
 //! body, on top of those of the alters before it (measured so in HSPICE,
-//! Spectre, VACASK and ngspice, `docs/verification.md` 7). Before a netlist
+//! Spectre, VACASK and ngspice). Before a netlist
 //! is written, `prepare` puts the alters last and, by what the target can
 //! say:
 //!
@@ -14,10 +14,6 @@
 //!   temperature; anything else in it is an error;
 //! * no alter but a `step` over a `data` table (Xyce): one row per run,
 //!   parameters and temperature only.
-//!
-//! Contents:
-//! - `pub fn prepare(arena: Allocator, g: *const Grammar, stmts: []const Stmt,
-//!   report: *ir.Report) Allocator.Error![]const Stmt`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -103,7 +99,7 @@ fn isIdent(s: []const u8) bool {
 
 /// A copy of an analysis without its label, so that the rerun gets a name
 /// of its own.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 fn unnamed(arena: Allocator, s: Stmt) Allocator.Error!Stmt {
     var out = s;
     try out.own(arena);

@@ -1,15 +1,5 @@
 //! Spelling: the one spelling of each name in a dialect that ignores
 //! case, learnt in the first pass and given to every statement read after.
-//!
-//! Contents:
-//! - `pub const Needed = struct`, with `pub fn deinit`
-//! - `pub const Spelling = struct`, with `pub fn keep`, `pub fn lowered`, `pub fn names`,
-//!   `pub fn globalNodes`, `pub fn enter`, `pub fn leave`, `pub fn deinit`, `pub fn prune`,
-//!   `pub fn atom`, `pub fn statement`, `pub fn signal`
-//! - `pub fn funcArgs(arena: Allocator, vals: []Value) Allocator.Error!void`, its renamer
-//!   with `pub fn get`
-//! - `pub fn resolveName(ctx: ?*const anyopaque, arena: Allocator, word: []const u8,
-//!   space: ?Space) Allocator.Error![]const u8`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -70,6 +60,9 @@ pub const Spelling = struct {
     /// Built-in parameter names (`w`, `l`, `tc1`) are not in it and are
     /// written in lower case, which is what a case-sensitive target expects.
     params: Map = .empty,
+    /// The parameters the top levels of the project's files define: one
+    /// defined in another file is spelled as there.
+    elsewhere: ?*const ir.CaselessSet = null,
     /// Where names that outlive the line they were read from are copied,
     /// unless they are in `src`, the netlist's own text.
     perm: Allocator,
@@ -126,7 +119,11 @@ pub const Spelling = struct {
                 }
                 var args: [3][]const u8 = undefined;
                 const form, const n = signalParts(it.atom, &args) orelse continue;
-                for (args[0..n], 0..) |a, k| try sp.learn(signalSpace(form, k) orelse continue, a);
+                for (args[0..n], 0..) |a, k| {
+                    // `v(X1.n)` refers to names; it spells none.
+                    if (isPath(a)) continue;
+                    try sp.learn(signalSpace(form, k) orelse continue, a);
+                }
             }
         }
     }
@@ -166,8 +163,12 @@ pub const Spelling = struct {
                 // A number (`1.5k`, `2e-3`) starts with a digit or a point.
                 if (call) {
                     space = expr.argSpace(text[i..j]);
-                } else if (std.ascii.isAlphabetic(c) or c == '_') try sp.learn(if (i > 0 and
-                    text[i - 1] == '@') .instance else space, text[i..j]);
+                } else if ((std.ascii.isAlphabetic(c) or c == '_') and
+                    (space == .param or !isPath(text[i..j])))
+                {
+                    const device = i > 0 and text[i - 1] == '@';
+                    try sp.learn(if (device) .instance else space, text[i..j]);
+                }
                 i = j;
             }
         }
@@ -232,6 +233,12 @@ pub const Spelling = struct {
         if (sp.globals) |*g| g.deinit();
     }
 
+    /// The spelling of the parameter `low` where the netlist, or another file
+    /// of its project, defines it.
+    fn defined(sp: *const Spelling, low: []const u8) ?[]const u8 {
+        return sp.params.get(low) orelse if (sp.elsewhere) |e| e.getKey(low) else null;
+    }
+
     /// The one spelling of the name `raw` of `space`. A parameter the
     /// netlist defines is spelled the way its first definition spells it.
     fn spell(
@@ -245,9 +252,40 @@ pub const Spelling = struct {
         // or none, the lower-case one.
         if (space == .node and sp.depth > 0 and sp.topNode(raw))
             return sp.lookup(space, raw, try lowered(arena, raw));
-        if (space != .param) return sp.lookup(space, raw, raw);
+        if (space != .param) {
+            const found = sp.lookup(space, raw, raw);
+            if (found.ptr == raw.ptr and isPath(raw)) return sp.spellPath(arena, space, raw);
+            return found;
+        }
         const low = try lowered(arena, raw);
-        return sp.params.get(low) orelse sp.lookup(.param, low, raw);
+        return sp.defined(low) orelse sp.lookup(.param, low, raw);
+    }
+
+    /// `x1.v1` with each instance, and the device or the node at its end,
+    /// spelled as where it stands.
+    // ponytail: a node is spelled as any subcircuit with a capital in it
+    // spells it, not as the one the path leads to; a table of every instance's
+    // subcircuit would tell, at the size of the netlist. A wrong one is a node
+    // the simulator says it does not find.
+    fn spellPath(
+        sp: *const Spelling,
+        arena: Allocator,
+        space: Space,
+        path: []const u8,
+    ) Allocator.Error![]const u8 {
+        var out: std.ArrayList(u8) = .empty;
+        var it = std.mem.splitScalar(u8, path, '.');
+        while (it.next()) |seg| {
+            if (out.items.len > 0) try out.append(arena, '.');
+            const node = space == .node and it.peek() == null;
+            var said = if (node) seg else sp.lookup(.instance, seg, seg);
+            if (node) {
+                var bodies = sp.bodies.valueIterator();
+                while (bodies.next()) |set| said = set.getKey(seg) orelse continue;
+            }
+            try out.appendSlice(arena, said);
+        }
+        return out.items;
     }
 
     /// The capitalised spelling of `name` among those of `space`, else
@@ -340,7 +378,9 @@ pub const Spelling = struct {
                             const gop = try sp.params.getOrPut(sp.perm, try lowered(arena, p.key));
                             if (gop.found_existing) p.key = gop.value_ptr.* else {
                                 gop.key_ptr.* = try sp.keep(gop.key_ptr.*);
-                                gop.value_ptr.* = try sp.keep(p.key);
+                                const there = if (sp.elsewhere) |e| e.getKey(p.key) else null;
+                                gop.value_ptr.* = there orelse try sp.keep(p.key);
+                                p.key = gop.value_ptr.*;
                             }
                         } else if (node_keys) {
                             p.key = try sp.spell(arena, .node, p.key);
@@ -348,6 +388,10 @@ pub const Spelling = struct {
                             // A subcircuit's parameter, which may be defined
                             // in another file: spelled as the source does.
                             p.key = try sp.spell(arena, .param, p.key);
+                        } else if (st.kind == .model or schema.info(st.kind).class == .device) {
+                            // The simulator's own word, whatever the netlist
+                            // names a parameter: `TC1` of a subcircuit.
+                            p.key = try lowered(arena, p.key);
                         } else p.key = sp.params.get(try lowered(arena, p.key)) orelse
                             try lowered(arena, p.key);
                     }
@@ -366,8 +410,9 @@ pub const Spelling = struct {
     ) Allocator.Error![]const u8 {
         const low = try lowered(arena, word);
         const in = space orelse return low;
-        if (in == .param) if (sp.params.get(low)) |p| return p;
-        return sp.lookup(in, low, low);
+        if (in == .param) return sp.defined(low) orelse sp.lookup(in, low, low);
+        const found = sp.lookup(in, low, low);
+        return if (found.ptr == low.ptr and isPath(low)) sp.spellPath(arena, in, low) else found;
     }
 
     pub fn signal(
@@ -431,6 +476,13 @@ pub fn resolveName(
 }
 
 // ---- private ----
+
+/// `x1.n`: a name inside a subcircuit's instance, whose letter is X where
+/// case is ignored.
+fn isPath(name: []const u8) bool {
+    if (name.len < 3 or std.ascii.toLower(name[0]) != 'x') return false;
+    return std.mem.indexOfScalar(u8, name, '.') != null;
+}
 
 /// A byte of a word of an expression: a name or a number.
 fn isWordChar(c: u8) bool {

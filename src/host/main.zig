@@ -3,10 +3,7 @@
 //!
 //! Exit status: 0 nothing was lost, 1 the report has an error (or an input
 //! was refused for what it is), 2 the command line is wrong or a file could
-//! not be read. `docs/src/cli.md` describes every subcommand.
-//!
-//! Contents:
-//! - `pub fn main(init: std.process.Init) !void`
+//! not be read. `docs/cli.md` describes every subcommand.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -39,10 +36,9 @@ const usage =
     \\        many as the machine has processors, up to 8, when not given.
     \\        The result is the same for any N.
     \\        --provide NAME=FILE (translate and project, repeatable): a
-    \\        file given by name: a Xyce plugin of a Verilog-A module (built
-    \\        with buildxyceplugin; its instances become Y<module> lines;
-    \\        --xyce-plugin is the same), or the compiled module of a model
-    \\        family the target has only as a module (bsimcmg=FILE).
+    \\        compiled file given by name: the plugin of a Verilog-A module,
+    \\        for a target that takes a module only so, or the module of a
+    \\        model family the target does not have built in (bsimcmg=FILE).
     \\  sprack read --from <dialect> [file]
     \\        The netlist as JSON (the internal representation).
     \\  sprack write --to <dialect> [file.json] [-o out]
@@ -94,9 +90,11 @@ const Cli = struct {
     /// Files given by name (`--provide`): an environment that holds nothing else.
     plugins: ?*const ir.Env = null,
 
-    /// Read and write whole, never as a stream: to compare the two.
-    fn whole(cli: *const Cli) bool {
-        return cli.environ.get("SPRACK_WHOLE") != null;
+    /// SPRACK_WHOLE=1 reads and writes whole, =0 as a stream: to compare the
+    /// two. Without it the size of the netlist decides.
+    fn whole(cli: *const Cli) ?bool {
+        const said = cli.environ.get("SPRACK_WHOLE") orelse return null;
+        return !std.mem.eql(u8, said, "0");
     }
 };
 
@@ -200,10 +198,9 @@ fn die(io: std.Io, comptime fmt: []const u8, args: anytype) noreturn {
 fn stderrLine(io: std.Io, comptime fmt: []const u8, args: anytype) void {
     var buf: [2048]u8 = undefined;
     var fw = std.Io.File.stderr().writer(io, &buf);
-    // tidy: allow(swallowed-error) standard error itself failed: there is no other place to say so
+    // Standard error itself failed: there is no other place to say so.
     fw.interface.print(fmt, args) catch {};
-    // tidy: allow(swallowed-error) as the line above
-    fw.interface.flush() catch {};
+    fw.interface.flush() catch {}; // the same
 }
 
 /// The report on standard error, then status 1 if it holds an error.
@@ -214,7 +211,7 @@ fn finish(cli: *const Cli, report: *const ir.Report) !void {
 }
 
 fn printDialects(out: *Writer) !void {
-    for (sprack.grammars) |*g| try out.print("{s}\n", .{g.name});
+    for (sprack.simulators) |*g| try out.print("{s}\n", .{g.name});
     return out.flush();
 }
 
@@ -226,12 +223,18 @@ fn printInfo(out: *Writer) !void {
 /// The table of which dialect can write which kind of statement.
 fn printCaps(out: *Writer) !void {
     try out.print("{s:<12}", .{""});
-    for (sprack.grammars) |*g| try out.print("{s:<9}", .{g.name});
+    for (sprack.simulators) |*g| try out.print("{s:<9}", .{g.name});
+    // First what else a netlist can hold: both languages, or one of them.
+    try out.writeAll("\nverilog-a   ");
+    for (sprack.simulators) |*g| try out.print("{s:<9}", .{@tagName(g.verilog_a.?.how)});
+    try out.writeAll("\nmodules     ");
+    for (sprack.simulators) |*g|
+        try out.print("{s:<9}", .{if (g.verilog.?.how == .none) "none" else "yes"});
     try out.writeByte('\n');
     for (sprack.schema.table) |info| {
         if (info.kind == .@"opaque" or info.kind == .comment) continue;
         try out.print("{s:<12}", .{@tagName(info.kind)});
-        for (sprack.grammars) |*g| try out.print("{s:<9}", .{capMark(g, info)});
+        for (sprack.simulators) |*g| try out.print("{s:<9}", .{capMark(g, info)});
         try out.writeByte('\n');
     }
     try out.writeAll(
@@ -269,7 +272,7 @@ fn parseArgs(io: std.Io, arena: Allocator, argv: []const []const u8) !Args {
             args.to = value;
         } else if (flag(arg, "-o", "--out") and value != null) {
             args.out = value;
-        } else if (flag(arg, "--provide", "--xyce-plugin") and value != null) {
+        } else if (std.mem.eql(u8, arg, "--provide") and value != null) {
             const eq = std.mem.indexOfScalar(u8, value.?, '=') orelse
                 die(io, "{s} takes NAME=FILE\n", .{arg});
             try args.provided.append(arena, .{ value.?[0..eq], value.?[eq + 1 ..] });
@@ -315,15 +318,8 @@ fn dialect(
     var diag: sprack.grammar.Diag = .{};
     return sprack.resolve(arena, io, n, &diag) catch |e| switch (e) {
         error.UnknownDialect => {
-            var known: std.ArrayList(u8) = .empty;
-            for (sprack.grammars) |*g| {
-                known.print(arena, " {s}", .{g.name}) catch die(io, "out of memory\n", .{});
-            }
-            die(
-                io,
-                "unknown dialect '{s}'. Built in:{s}; or a path to a .spgrammar file\n",
-                .{ n, known.items },
-            );
+            const say = "unknown dialect '{s}'. {s}, or a path to a .spgrammar file\n";
+            die(io, say, .{ n, sprack.known });
         },
         error.CannotRead, error.BadGrammar, error.TooManyDialects => die(io, "{s}\n", .{diag.msg}),
         error.OutOfMemory => die(io, "out of memory\n", .{}),
@@ -369,7 +365,6 @@ fn refuse(io: std.Io, name: []const u8, e: anyerror) noreturn {
 /// every smaller one stays behind. The buffer is never freed: it is the
 /// input, and lives as long as the process.
 fn readWhole(io: std.Io, file: std.Io.File) ![]u8 {
-    // tidy: allow(global-allocator-in-library) the input of the process, held until it exits
     const pages = std.heap.page_allocator;
     // A device (`/dev/zero`) is never done: only a file or a pipe is read.
     if (file.stat(io)) |st| switch (st.kind) {
@@ -530,7 +525,7 @@ fn runAudit(cli: *const Cli, args: *const Args, src: []const u8) !void {
     std.process.exit(1);
 }
 
-/// The audit's line: the counts `docs/src/cli.md` lists, tab-separated.
+/// The audit's line: the counts `docs/cli.md` lists, tab-separated.
 fn printAuditRow(cli: *const Cli, name: []const u8, audit: Audit, report: *const ir.Report) !void {
     assert(name.len > 0);
     const out = cli.out;
@@ -553,7 +548,7 @@ fn printAuditRow(cli: *const Cli, name: []const u8, audit: Audit, report: *const
 }
 
 /// Counts the lines no rule read by their first word, at any depth.
-// tidy: allow-fn(recursion) as deep as blocks nest, which the reader caps at ir.max_depth
+// Recursion: as deep as blocks nest, which the reader caps at ir.max_depth
 fn opaqueKeys(
     arena: Allocator,
     stmts: []const ir.Stmt,

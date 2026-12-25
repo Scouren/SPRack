@@ -1,11 +1,6 @@
 //! Lines kept as they are: a raw block (`.control` ... `.endc`) as its
 //! text, an embedded file (`embed "name" <<<FILE` ... `>>>FILE`), and a
 //! statement of the dialect's own as its words.
-//!
-//! Contents:
-//! - `pub fn rawAt(self: *Reader, ti: usize, line_no: u32, out: anytype) Allocator.Error!bool`
-//! - `pub fn nativeOf(arena: Allocator, g: *const Grammar, text: []const u8, line_no: u32,
-//!   tail: []const u8) Allocator.Error!ir.Stmt`
 
 const std = @import("std");
 const grammar = @import("grammar");

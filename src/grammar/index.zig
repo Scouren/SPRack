@@ -1,15 +1,6 @@
 //! The read index of a grammar (which rules can read a line, from its first
 //! byte; which kinds are read and written) and the pass over the rules that
 //! marks `spread` endings.
-//!
-//! Contents:
-//! - `pub const ReadIndex = struct`: `KindSet`, `kindBit`
-//! - `pub fn anyWrites(rules: []const Rule, kind: Kind, slot: u8) bool`
-//! - `pub fn mentions(nodes: []const Node, slot: u8) bool`
-//! - `pub fn markEndings(c: *C, rules: []const Rule, spreads: []const Spread) Error![]const Rule`
-//! - `pub fn readIndex(c: *C, rules: []const Rule, blocks: []const Block,
-//!   raws: []const RawBlock) Error!ReadIndex`
-//! - `pub fn startsWith(rule: *const Rule, byte: u8) bool`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -69,7 +60,7 @@ pub fn anyWrites(rules: []const Rule, kind: Kind, slot: u8) bool {
 }
 
 /// Does the pattern `nodes` say `slot`, anywhere in it?
-// tidy: allow(recursion) bounded by the nesting of a pattern (the parser's max_depth)
+// Recursion: bounded by the nesting of a pattern (the parser's max_depth)
 pub fn mentions(nodes: []const Node, slot: u8) bool {
     for (nodes) |n| {
         if (n.slot == slot or mentions(n.kids, slot)) return true;

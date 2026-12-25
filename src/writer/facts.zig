@@ -2,15 +2,6 @@
 //! on: statements in → for each model, the fewest and the most terminals
 //! of the instances that name it (`when nodes>=n`), and the Verilog-A
 //! module a model card is of.
-//!
-//! Contents:
-//! - `pub const Terminals = struct`
-//! - `pub const TerminalMap`
-//! - `pub fn collectTerminals(a: Allocator, stmts: []const ir.Stmt, out: *TerminalMap,
-//!   src: ?[]const u8) Allocator.Error!void`
-//! - `pub fn terminalCount(st: *const ir.Stmt) u32`
-//! - `pub fn collectModules(arena: Allocator, stmts: []const ir.Stmt,
-//!   out: *std.StringHashMapUnmanaged([]const u8)) Allocator.Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -32,7 +23,7 @@ pub const TerminalMap = std.HashMapUnmanaged(
 
 /// For every model an instance of `stmts` names, the fewest and the most
 /// terminals of those instances (`when nodes>=n`).
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectTerminals(
     a: Allocator,
     stmts: []const ir.Stmt,
@@ -73,7 +64,7 @@ pub fn terminalCount(st: *const ir.Stmt) u32 {
 
 /// For every model card of `stmts` that is of a Verilog-A module (a type
 /// and no family), the module's name.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectModules(
     arena: Allocator,
     stmts: []const ir.Stmt,

@@ -2,19 +2,6 @@
 //! backtracking, and what the match captured folded into a statement.
 //! The values a token is read as are `values.zig`; captures that take
 //! several tokens (lists, bags, the rest of a line) are `capture.zig`.
-//!
-//! Contents:
-//! - `pub const Capture = struct`
-//! - `pub const Cont = struct`
-//! - `pub const Declared`
-//! - `pub const Matcher = struct`, with `pub fn run`, `pub fn toks`, `pub fn slot`,
-//!   `pub fn followLit`, `pub fn beforeEq`, `pub fn m`, `pub fn countOf`, `pub fn applyTo`,
-//!   `pub fn clash`, `pub fn build`; from `values.zig` `pub const own`, `pub const spelled`,
-//!   `pub const number`, `pub const toValue`, `pub const signalAt`, `pub const quotedExpr`,
-//!   `pub const anyValue`,
-//!   `pub const vector`, `pub const pairs`; from `capture.zig` `pub const parenRun`,
-//!   `pub const joinRaw`, `pub const joinTokens`, `pub const capOne`; from `bag.zig`
-//!   `pub const bagEntry`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -125,10 +112,10 @@ pub const Matcher = struct {
 
     inline fn litMatches(node: *const Node, t: Tok) bool {
         return switch (t.tag) {
-            .word => std.mem.eql(u8, t.text, node.text),
-            .lparen => std.mem.eql(u8, node.text, "("),
-            .rparen => std.mem.eql(u8, node.text, ")"),
-            .eq => std.mem.eql(u8, node.text, "="),
+            .word => schema.eq(t.text, node.text),
+            .lparen => schema.eq(node.text, "("),
+            .rparen => schema.eq(node.text, ")"),
+            .eq => schema.eq(node.text, "="),
             else => false,
         };
     }
@@ -157,16 +144,16 @@ pub const Matcher = struct {
     pub fn beforeEq(items: []const Node) bool {
         for (items) |*n| {
             switch (n.tag) {
-                .glue => if (std.mem.eql(u8, n.text, "=")) return true else continue,
+                .glue => if (schema.eq(n.text, "=")) return true else continue,
                 .drop => continue,
-                .lit => return std.mem.eql(u8, n.text, "="),
+                .lit => return schema.eq(n.text, "="),
                 else => return false,
             }
         }
         return false;
     }
 
-    // tidy: allow(recursion) bounded by the nesting of a pattern (the grammar parser's max_depth)
+    // Recursion: bounded by the nesting of a pattern (the grammar parser's max_depth)
     fn startsWithLit(items: []const Node, t: Tok) bool {
         for (items) |*n| {
             switch (n.tag) {
@@ -187,7 +174,7 @@ pub const Matcher = struct {
     /// Match `items` and then what `k` goes on with, from token `ti` to the
     /// `nl` that ends the statement. True leaves the captures in `log` and
     /// that `nl` in `end`; false leaves `log` as it was.
-    // tidy: allow(recursion) bounded by max_stack, the stack a match may use (checked first)
+    // Recursion: bounded by max_stack, the stack a match may use (checked first)
     pub fn m(self: *Matcher, items: []const Node, ti: usize, k: ?*const Cont) Allocator.Error!bool {
         if (self.stack_top -% @frameAddress() > max_stack) return false;
         // Entered only through `run`, which marks where the match began.
@@ -246,9 +233,9 @@ pub const Matcher = struct {
         k: ?*const Cont,
     ) Allocator.Error!bool {
         // The lexer already dropped commas, and parentheses too in SPICE dialects.
-        const dropped = std.mem.eql(u8, node.text, ",") or
+        const dropped = schema.eq(node.text, ",") or
             (self.g.lex.parens_are_space and
-                (std.mem.eql(u8, node.text, "(") or std.mem.eql(u8, node.text, ")")));
+                (schema.eq(node.text, "(") or schema.eq(node.text, ")")));
         if (dropped and node.text[0] == '(') self.paren_open = ti;
         if (dropped and node.text[0] == ')' and ti > self.paren_open + 1) {
             // Where parentheses are blanks the lexer still noted where

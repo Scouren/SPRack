@@ -1,14 +1,9 @@
 //! The bag of a pattern: `key=value` entries, calls (`v(out)=1`), bare
 //! pairs and flags in any order, each bound to the slot the grammar names
 //! for it or kept as a parameter.
-//!
-//! Contents:
-//! - `pub fn bag(self: *Matcher, node: *const Node, rest: []const Node, ti: usize,
-//!   k: ?*const Cont) Allocator.Error!bool`
-//! - `pub fn bagEntry(self: *Matcher, node: *const Node, key: []const u8, key_raw: []const u8,
-//!   vt: Tok) Allocator.Error!bool`
 
 const std = @import("std");
+const schema = @import("schema");
 const grammar = @import("grammar");
 const ir = @import("ir");
 const lexer = @import("lexer");
@@ -59,7 +54,7 @@ pub fn bagEntry(
             rest_slot = e.slot;
             continue;
         }
-        if (e.form == .call or !std.mem.eql(u8, e.key, key)) continue;
+        if (e.form == .call or !schema.eq(e.key, key)) continue;
         if (e.also) {
             if (try saidAgain(self, e, vt)) return true;
             continue;
@@ -157,7 +152,7 @@ fn callEntry(self: *Matcher, node: *const Node, j: usize) Allocator.Error!?usize
     const kt = self.toks()[j];
     assert(kt.f.call);
     const entry = for (node.bag) |e| {
-        if (e.form == .call and std.mem.eql(u8, e.key, kt.text)) break e;
+        if (e.form == .call and schema.eq(e.key, kt.text)) break e;
     } else return null;
     const tokens = !self.g.lex.parens_are_space;
     var a = j + 1;
@@ -217,7 +212,7 @@ fn saidAgain(self: *Matcher, e: grammar.BagEntry, vt: Tok) Allocator.Error!bool 
 fn entryValue(self: *Matcher, e: grammar.BagEntry, vt: Tok) Allocator.Error!bool {
     assert(!e.also);
     switch (e.form) {
-        .fixed => return std.mem.eql(u8, vt.raw, e.fixed),
+        .fixed => return schema.eq(vt.raw, e.fixed),
         .plain => {
             const v = (try self.toValue(self.slot(e.slot).ty, vt)) orelse return false;
             try self.log.append(self.arena, .{ .slot = e.slot, .val = v });

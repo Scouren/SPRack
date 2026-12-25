@@ -5,10 +5,6 @@
 //! statement there that names it as a node, a signal or an initial value.
 //! A new name that another net of the scope already has gets `_` after it
 //! until it is new. An info note a net.
-//!
-//! Contents:
-//! - `pub fn holds(g: *const Grammar, st: *const ir.Stmt) bool`
-//! - `pub fn apply(w: *Writer, stmts: []const ir.Stmt) Writer.Error![]const ir.Stmt`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -30,7 +26,7 @@ const Seen = std.StringHashMapUnmanaged(void);
 /// Does `st`, a top-level statement, name a net the target respells (in
 /// it, or in a block it holds that is no subcircuit)? The top level is
 /// then a scope that must be read whole.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn holds(g: *const Grammar, st: *const ir.Stmt) bool {
     for (st.body) |*child| if (child.kind != .subckt and holds(g, child)) return true;
     const r = ruleOf(g, st.kind) orelse return false;
@@ -52,7 +48,7 @@ pub fn apply(w: *Writer, stmts: []const ir.Stmt) Error![]const ir.Stmt {
 
 /// The statements of one scope with its nets respelled. `head`, a copy of
 /// the subcircuit they are the body of, has its ports respelled too.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn scope(w: *Writer, head: ?*ir.Stmt, stmts: []const ir.Stmt) Error![]ir.Stmt {
     const a = w.arena;
     var seen: Seen = .empty;
@@ -68,7 +64,7 @@ fn scope(w: *Writer, head: ?*ir.Stmt, stmts: []const ir.Stmt) Error![]ir.Stmt {
 
 /// `st`, a copy, with the nets of `map` renamed; a subcircuit is a scope
 /// of its own.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn renameIn(w: *Writer, st: *ir.Stmt, map: *const Map) Error!void {
     const a = w.arena;
     try st.own(a);
@@ -92,7 +88,7 @@ fn collect(a: Allocator, st: *const ir.Stmt, seen: *Seen) Allocator.Error!void {
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn collectAll(a: Allocator, stmts: []const ir.Stmt, seen: *Seen) Allocator.Error!void {
     for (stmts) |*st| {
         if (st.kind == .subckt) continue;
@@ -103,7 +99,7 @@ fn collectAll(a: Allocator, stmts: []const ir.Stmt, seen: *Seen) Allocator.Error
 
 /// The nets of the scope a statement of a respelled kind names with a
 /// character it may not hold, and their new names, each said.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn find(w: *Writer, stmts: []const ir.Stmt, seen: *Seen, map: *Map) Error!void {
     const a = w.arena;
     // Every new name is a net of the scope from then on.

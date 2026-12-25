@@ -3,15 +3,6 @@
 //! the instance are written as the plugin has them, with what it has no
 //! place for left out and said; without a plugin given to the translation,
 //! the error says how to get one.
-//!
-//! Contents:
-//! - `pub const WithModule = union(enum)`
-//! - `pub fn pluginText(w: *const Writer, a: Allocator, comptime which: enum`
-//! - `pub fn needsPlugin(w: *const Writer, module: []const u8) bool`
-//! - `pub fn providedFile(w: *const Writer, name: []const u8) ?[]const u8`
-//! - `pub fn pluginDrops(w: *Writer, a: Allocator, st: *const ir.Stmt, module: []const u8,
-//!   card: bool) Allocator.Error!?ir.Stmt`
-//! - `pub fn withModule(w: *Writer, st: *const ir.Stmt) Error!WithModule`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -22,6 +13,8 @@ const tables = @import("tables.zig");
 const statement = @import("statement.zig");
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
+const Grammar = grammar.Grammar;
+const Stmt = ir.Stmt;
 const Value = ir.Value;
 const Writer = statement.Writer;
 const Error = Writer.Error;
@@ -94,6 +87,42 @@ pub fn pluginDrops(
     return out;
 }
 
+/// The statements, with a model card for each Verilog-A module an instance
+/// names itself (`N1 a b va_res`, HSPICE's `X1 a b va_res`), where the target
+/// has every instance name a card (`modulecard`). A netlist that includes a
+/// file no environment knows is left alone: the name may be in it.
+pub fn withCards(
+    a: Allocator,
+    g: *const Grammar,
+    nl: *const ir.Netlist,
+    report: *ir.Report,
+) Allocator.Error![]Stmt {
+    if (g.module_card.len == 0 or std.mem.eql(u8, g.name, nl.dialect)) return nl.stmts;
+    var after: usize = 0;
+    for (nl.stmts, 1..) |*st, i| {
+        if ((st.kind == .include or st.kind == .lib) and nl.env == null) return nl.stmts;
+        if (st.kind == .hdl) after = i;
+    }
+    if (after == 0) return nl.stmts;
+    assert(after <= nl.stmts.len);
+    var known: std.StringHashMapUnmanaged(ir.Kind) = .empty;
+    var subckts: ir.CaselessSet = .empty;
+    try ir.collectModels(a, nl.stmts, &known, &subckts, null);
+    if (nl.env) |e| {
+        var it = e.models.iterator();
+        while (it.next()) |m| try known.put(a, m.key_ptr.*, m.value_ptr.*);
+        var si = e.subckts.keyIterator();
+        while (si.next()) |k| try subckts.put(a, k.*, {});
+    }
+    var cards: std.ArrayList(Stmt) = .empty;
+    const stmts = try named(a, nl.stmts, &known, &subckts, &cards);
+    for (cards.items) |*card| report.add(.info, .synthesized, card.line, "'{s}' is given a " ++
+        "model card of the Verilog-A module it is taken for: {s}", .{
+        card.get("name").atom, g.module_card,
+    });
+    return std.mem.concat(a, Stmt, &.{ stmts[0..after], cards.items, stmts[after..] });
+}
+
 /// A Verilog-A instance where the target takes its module as a plugin
 /// and names it on the instance (`plugin`): the instance with the
 /// module of its model card, if a plugin of it was given to the
@@ -146,6 +175,36 @@ pub fn withModule(w: *Writer, st: *const ir.Stmt) Error!WithModule {
 }
 
 // ---- private ----
+
+/// `stmts` with each instance of a name nothing defines as a device of it,
+/// and a card for each such name in `cards`.
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+fn named(
+    a: Allocator,
+    stmts: []const Stmt,
+    known: *std.StringHashMapUnmanaged(ir.Kind),
+    subckts: *const ir.CaselessSet,
+    cards: *std.ArrayList(Stmt),
+) Allocator.Error![]Stmt {
+    const out = try a.dupe(Stmt, stmts);
+    for (out) |*st| {
+        if (st.body.len > 0) st.body = try named(a, st.body, known, subckts, cards);
+        if (st.kind != .instance and st.kind != .device) continue;
+        const master = st.get("master");
+        if (master != .atom or subckts.contains(master.atom)) continue;
+        assert(master.atom.len > 0);
+        const gop = try known.getOrPut(a, master.atom);
+        if (!gop.found_existing) {
+            gop.value_ptr.* = .device;
+            var card = try ir.newStmt(a, .model, st.line);
+            try card.set(a, schema.slot(.model, "name"), master);
+            try card.set(a, schema.slot(.model, "type"), master);
+            try cards.append(a, card);
+        }
+        if (gop.value_ptr.* == .device) st.kind = .device;
+    }
+    return out;
+}
 
 /// Is `v` the value a plugin behaves as having for `drop`'s parameter?
 fn neutral(drop: grammar.Plugin.Drop, v: Value) bool {

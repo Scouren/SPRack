@@ -1,17 +1,5 @@
 //! Project, pass two: each file read knowing the rest, and written into
 //! the copy or listed in the catalogue.
-//!
-//! Contents:
-//! - `pub fn outPath(r: *const Run, a: Allocator, root_dir: []const u8,
-//!   path: []const u8) Allocator.Error![]const u8`
-//! - `pub fn translateFile(r: *const Run, input: File, text: []const u8, report: *ir.Report,
-//!   lines: *Lines, done: *Done) (Allocator.Error || Writer.Error)!void`
-//! - `pub fn translateInto(r: *const Run, file: File,
-//!   done: *Done) (Allocator.Error || Writer.Error)!void`
-//! - `pub fn translateAll(r: *Run) (Allocator.Error || Writer.Error)!void`
-//! - `pub fn process(r: *Run) (Allocator.Error || Writer.Error)!void`
-//! - for `Ahead`, the slot of a file translated has `pub fn init`, `pub fn reset`,
-//!   `pub fn deinit`
 
 const std = @import("std");
 const ir = @import("ir");
@@ -94,9 +82,7 @@ pub fn outPath(
 ) Allocator.Error![]const u8 {
     const rel = try relative(a, root_dir, path);
     const out_path = try std.fmt.allocPrint(a, "{s}/{s}", .{ r.opts.out_dir, rel });
-    // tidy: allow(swallowed-error) a directory that cannot be made is said by the write into
-    // it, which fails.
-    std.Io.Dir.cwd().createDirPath(r.io, dirOf(out_path)) catch {};
+    std.Io.Dir.cwd().createDirPath(r.io, dirOf(out_path)) catch {}; // the write into it says so
     return out_path;
 }
 
@@ -183,9 +169,7 @@ pub fn translateAll(r: *Run) (Allocator.Error || Writer.Error)!void {
         if (!done.read) continue;
         r.sum.files += 1;
         try r.absorb(&done.fresh);
-        // tidy: allow(swallowed-error) a log line that cannot be written is let go: the
-        // counts and the copy do not depend on the log.
-        if (r.opts.log) |w| w.writeAll(done.log) catch {};
+        if (r.opts.log) |w| w.writeAll(done.log) catch {}; // the counts do not need the log
         r.sum.errors += done.errors;
         r.sum.warnings += done.warnings;
     }
@@ -235,9 +219,7 @@ fn rootAndSources(r: *Run, present: []const []const u8) Allocator.Error![]const 
             .{ r.opts.out_dir, try relative(r.arena, root_dir, sv[0]) },
         );
         const cwd = std.Io.Dir.cwd();
-        // tidy: allow(swallowed-error) a directory that cannot be made is said by the write
-        // into it, which fails.
-        cwd.createDirPath(r.io, dirOf(out_path)) catch {};
+        cwd.createDirPath(r.io, dirOf(out_path)) catch {}; // the write into it says so
         cwd.writeFile(r.io, .{ .sub_path = out_path, .data = sv[1] }) catch {
             r.logLine(
                 out_path,

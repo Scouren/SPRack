@@ -5,41 +5,6 @@
 //!
 //! Each function is a pass of the writer (`root.zig` runs them in order):
 //! statements in, statements or report entries out.
-//!
-//! Contents:
-//! - `pub const Pass = struct`
-//! - `pub const CaselessMap`
-//! - `pub const Analysis = struct`
-//! - `pub const CaseMaps = struct`, with `pub fn deinit(m: *CaseMaps) void`
-//! - `pub fn renameMasters(w: Pass, stmts: []ir.Stmt, renames: *const CaselessMap,
-//!   told: *ir.CaselessSet) Allocator.Error![]ir.Stmt`
-//! - `pub fn collectReserved(arena: Allocator, g: *const Grammar, stmts: []const ir.Stmt,
-//!   out: *ir.CaselessSet, src: ?[]const u8) Allocator.Error!void`
-//! - `pub fn renameParams(w: Pass, stmts: []ir.Stmt, renames: *const CaselessMap,
-//!   told: *ir.CaselessSet) Allocator.Error![]ir.Stmt`
-//! - `pub fn collectMasters(arena: Allocator, stmts: []const ir.Stmt, models: *ir.CaselessSet,
-//!   subckts: *ir.CaselessSet, src: ?[]const u8) Allocator.Error!void`
-//! - `pub fn renamesOf(arena: Allocator, models_in: *const ir.CaselessSet,
-//!   subckts_in: *const ir.CaselessSet, env: ?*const ir.Env) Allocator.Error!CaselessMap`
-//! - `pub fn reservedRenames(arena: Allocator, g: *const Grammar, defined: *const ir.CaselessSet,
-//!   env: ?*const ir.Env) Allocator.Error!CaselessMap`
-//! - `pub fn uniqueParamsIn(stmts: []const ir.Stmt, seen: *ir.CaselessSet, keep: ?ir.Keep,
-//!   report: *ir.Report, g: *const Grammar) Allocator.Error!void`
-//! - `pub fn uniqueAnalyses(a: Allocator, g: *const Grammar, found: []const Analysis,
-//!   report: *ir.Report) Allocator.Error!void`
-//! - `pub fn collectAnalyses(a: Allocator, g: *const Grammar, stmts: []const ir.Stmt,
-//!   found: *std.ArrayList(Analysis)) Allocator.Error!void`
-//! - `pub fn uniqueParams(stmts: []const ir.Stmt, report: *ir.Report,
-//!   g: *const Grammar) Allocator.Error!void`
-//! - `pub fn clashes(w: Pass, stmts: []const ir.Stmt, models: *ir.CaselessSet,
-//!   subckts: *ir.CaselessSet, told: *ir.CaselessSet) Allocator.Error!void`
-//! - `pub fn collectDeclared(arena: Allocator, stmts: []const ir.Stmt,
-//!   out: *std.StringHashMapUnmanaged(void)) Allocator.Error!void`
-//! - `pub fn checkCase(stmts: []const ir.Stmt, seen: *CaseMaps, report: *ir.Report,
-//!   target: []const u8, keep: ?ir.Keep) Allocator.Error!void`
-//! - `pub fn collectFuncs(arena: Allocator, stmts: []const ir.Stmt,
-//!   out: *expr.Funcs) Allocator.Error!void`
-//! - `pub fn collectInstances(stmts: []const ir.Stmt, out: *ir.CaselessSet) Allocator.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -47,10 +12,10 @@ const schema = @import("schema");
 const ir = @import("ir");
 const expr = @import("expr");
 const stats = @import("stats");
+const renames_file = @import("renames.zig");
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 const Grammar = grammar.Grammar;
-const Kind = schema.Kind;
 const Value = ir.Value;
 
 /// What a pass that renames works with: where the statements it copies and
@@ -66,12 +31,7 @@ pub const Pass = struct {
 };
 
 /// A map from names, ignoring case.
-pub const CaselessMap = std.HashMapUnmanaged(
-    []const u8,
-    []const u8,
-    ir.Caseless,
-    std.hash_map.default_max_load_percentage,
-);
+pub const CaselessMap = renames_file.CaselessMap;
 
 pub const Analysis = struct { kind: ir.Kind, line: u32 };
 
@@ -92,14 +52,10 @@ pub const CaseMaps = struct {
     }
 };
 
-/// What in a value `renamedValue` takes for a parameter: `keys`, the keys
-/// of a parameter list; `words`, bare words.
-const Names = struct { keys: bool, words: bool };
-
 /// The model cards `renames` names, and the devices that use them as a
 /// model (by their SPICE letter), under their new names; subcircuit
 /// instances keep theirs. Each name is reported once.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn renameMasters(
     w: Pass,
     stmts: []ir.Stmt,
@@ -163,7 +119,7 @@ pub fn renameMasters(
 /// The parameter names `stmts` define that start with a name the dialect
 /// keeps for itself (`reserved`): those `reservedRenames` renames, and the
 /// names a new one could clash with. With `src`, a name not in it is copied.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectReserved(
     arena: Allocator,
     g: *const Grammar,
@@ -184,7 +140,7 @@ pub fn collectReserved(
 /// The parameters `renames` names under their new names: where they are
 /// defined (`.param`, a subcircuit's header), given to a subcircuit, and
 /// used in an expression. Each is reported once.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn renameParams(
     w: Pass,
     stmts: []ir.Stmt,
@@ -207,13 +163,13 @@ pub fn renameParams(
         for (schema.info(st.kind).slots, 0..) |sl, si| {
             // Slots that name a parameter: a function's arguments, what a
             // sweep sweeps, a data table's columns, what an alter sets.
-            const words = (st.kind == .func and std.mem.eql(u8, sl.name, "args")) or
+            const words = (st.kind == .func and schema.eq(sl.name, "args")) or
                 ((st.kind == .dc or st.kind == .step) and
-                    (std.mem.eql(u8, sl.name, "param") or std.mem.eql(u8, sl.name, "param2"))) or
-                (st.kind == .data and std.mem.eql(u8, sl.name, "cols")) or
+                    (schema.eq(sl.name, "param") or schema.eq(sl.name, "param2"))) or
+                (st.kind == .data and schema.eq(sl.name, "cols")) or
                 (st.kind == .alter and
-                    (std.mem.eql(u8, sl.name, "param") or std.mem.eql(u8, sl.name, "keys")));
-            const v = try renamedValue(
+                    (schema.eq(sl.name, "param") or schema.eq(sl.name, "keys")));
+            const v = try renames_file.value(
                 w.arena,
                 st.at(@intCast(si)),
                 renames,
@@ -252,7 +208,7 @@ pub fn renameParams(
 }
 
 /// With `src`, a name not in it is copied (the statements go away).
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectMasters(
     arena: Allocator,
     stmts: []const ir.Stmt,
@@ -338,7 +294,7 @@ pub fn reservedRenames(
 
 /// `seen`: the names the scope defined before `stmts`; with `keep`, each
 /// new one is kept, as `stmts` go away before the scope ends.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn uniqueParamsIn(
     stmts: []const ir.Stmt,
     seen: *ir.CaselessSet,
@@ -414,7 +370,7 @@ pub fn uniqueAnalyses(
 
 /// `unique analysis`: the statements of `stmts` that count as an analysis
 /// in `g`, outside subcircuits, in the order written.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectAnalyses(
     a: Allocator,
     g: *const Grammar,
@@ -442,7 +398,7 @@ pub fn uniqueParams(
     try uniqueParamsIn(stmts, &seen, null, report, g);
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn clashes(
     w: Pass,
     stmts: []const ir.Stmt,
@@ -470,7 +426,7 @@ pub fn clashes(
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectDeclared(
     arena: Allocator,
     stmts: []const ir.Stmt,
@@ -483,13 +439,36 @@ pub fn collectDeclared(
     }
 }
 
+/// The nodes and devices of the top level with a dot in their name (an
+/// extracted netlist's `net.1`): in a signal, a name and no path.
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+pub fn collectDotted(
+    k: ir.Keep,
+    stmts: []const ir.Stmt,
+    out: *ir.CaselessSet,
+) Allocator.Error!void {
+    for (stmts) |*s| {
+        if (s.kind == .subckt) continue;
+        try collectDotted(k, s.body, out);
+        if (schema.info(s.kind).class != .device) continue;
+        for (schema.info(s.kind).slots, 0..) |sl, i| {
+            if (sl.ty != .node and sl.ty != .name) continue;
+            const v = s.at(i);
+            const items: []const ir.Value = if (v == .list) v.list else &.{v};
+            for (items) |it| if (it == .atom and std.mem.indexOfScalar(u8, it.atom, '.') != null) {
+                if (!out.contains(it.atom)) try out.put(k.perm, try k.text(it.atom), {});
+            };
+        }
+    }
+}
+
 /// Names that differ only by case collide in a dialect that ignores case.
 /// Nodes, instances, definitions and parameters are separate name spaces
 /// (`schema.Space`): a source `Vdd` on a node `vdd` is no collision. A
 /// subcircuit's ports, nodes and instances are its own scope; definitions
 /// and parameters are shared by all scopes.
 /// With `keep`, names are kept: the statements go away first.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn checkCase(
     stmts: []const ir.Stmt,
     seen: *CaseMaps,
@@ -526,7 +505,7 @@ pub fn checkCase(
             for (items) |v| {
                 if (v != .atom) continue;
                 const gop = try map.getOrPut(ir.big, v.atom);
-                if (gop.found_existing and !std.mem.eql(u8, gop.key_ptr.*, v.atom)) {
+                if (gop.found_existing and !schema.eq(gop.key_ptr.*, v.atom)) {
                     report.add(.@"error", .invalid, s.line, "'{s}' and '{s}' are different " ++
                         "names in the source but the same name in {s}, which ignores case", .{
                         gop.key_ptr.*, v.atom, target,
@@ -543,77 +522,24 @@ pub fn checkCase(
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectFuncs(
     arena: Allocator,
     stmts: []const ir.Stmt,
-    out: *expr.Funcs,
+    out: *ir.Funcs,
 ) Allocator.Error!void {
     for (stmts) |*s| {
         if (s.kind == .func and s.get("name") == .atom)
-            try out.put(arena, try std.ascii.allocLowerString(arena, s.get("name").atom), {});
+            try ir.putFunc(arena, s, out);
         try collectFuncs(arena, s.body, out);
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectInstances(stmts: []const ir.Stmt, out: *ir.CaselessSet) Allocator.Error!void {
     for (stmts) |*s| {
         if (schema.info(s.kind).class == .device and s.get("name") == .atom)
             try out.put(ir.big, s.get("name").atom, {});
         try collectInstances(s.body, out);
-    }
-}
-
-// ---- private ----
-
-/// `v` for `renameParams`, or null when nothing in it is renamed.
-// tidy: allow(recursion) bounded by the nesting of a value's lists, ir.max_depth
-fn renamedValue(
-    arena: Allocator,
-    v: Value,
-    renames: *const CaselessMap,
-    names: Names,
-    hit: *std.ArrayList([]const u8),
-) Allocator.Error!?Value {
-    switch (v) {
-        .expr => |e| {
-            const t = try expr.rename(arena, e, renames, hit);
-            return if (t.ptr == e.ptr) null else .{ .expr = t };
-        },
-        .atom => |a| {
-            const to = renames.get(a) orelse return null;
-            if (!names.words) return null;
-            try hit.append(arena, a);
-            return .{ .atom = to };
-        },
-        .list => |l| {
-            var out: ?[]Value = null;
-            for (l, 0..) |x, i| if (try renamedValue(arena, x, renames, names, hit)) |n| {
-                if (out == null) out = try arena.dupe(Value, l);
-                out.?[i] = n;
-            };
-            return if (out) |o| .{ .list = o } else null;
-        },
-        .params => |ps| {
-            var out: ?[]ir.Param = null;
-            for (ps, 0..) |p, i| {
-                var n = p;
-                if (names.keys) if (renames.get(p.key)) |to| {
-                    try hit.append(arena, p.key);
-                    n.key = to;
-                };
-                const none: Names = .{ .keys = false, .words = false };
-                if (try renamedValue(arena, p.val, renames, none, hit)) |val| n.val = val;
-                if (n.key.ptr == p.key.ptr and n.val.eql(p.val)) continue;
-                if (out == null) out = try arena.dupe(ir.Param, ps);
-                out.?[i] = n;
-            }
-            const o = out orelse return null;
-            // A renamed list has a parameter for each of the original's.
-            assert(o.len == ps.len);
-            return .{ .params = o };
-        },
-        else => return null,
     }
 }

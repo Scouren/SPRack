@@ -3,10 +3,6 @@
 //! table), its parameters under the target's names (`cardparams.zig`),
 //! and what the target's model refuses or computes otherwise, said.
 //! Binned cards are `bins.zig`'s.
-//!
-//! Contents:
-//! - `pub fn unmapModel(w: *Writer, a: Allocator, st: *const ir.Stmt)
-//!   (Error || error{Skip})!?ir.Stmt`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -58,7 +54,13 @@ pub fn unmapModel(w: *Writer, a: Allocator, st: *const ir.Stmt) (Error || error{
         .{ .params = th.params }
     else
         .none);
-    if (!same and st.get("params") == .params) try noteCopied(w, st, fam.atom);
+    // With no parameter too: the defaults are the implementation's, but for
+    // a passive's, which has none that matter.
+    const passive = switch (schema.familyKind(fam.atom) orelse .device) {
+        .resistor, .capacitor, .inductor => true,
+        else => false,
+    };
+    if (!same and (!passive or st.get("params") == .params)) try noteCopied(w, st, fam.atom);
     return out;
 }
 
@@ -368,6 +370,8 @@ fn dropRefused(
     ps: *std.ArrayList(ir.Param),
 ) Error!void {
     assert(!std.mem.eql(u8, w.sourceOf(st), w.g.name));
+    // The lines are of the dialect's own model, not of one given in its place.
+    if (w.g.ownModel(fam) and plugins.providedFile(w, fam) != null) return;
     const name = st.get("name").atom;
     for (w.g.noparams) |*np| {
         if (!std.mem.eql(u8, np.family, fam)) continue;

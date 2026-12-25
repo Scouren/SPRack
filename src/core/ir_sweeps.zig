@@ -1,11 +1,5 @@
 //! Sweeps in canonical form: what a `dc` or `step` sweeps, and which
 //! analyses a `step` takes.
-//!
-//! Contents:
-//! - `pub fn principalParam(kind: Kind) ?[]const u8`
-//! - `pub fn resolveSweeps(arena: Allocator, nl: *Netlist) Allocator.Error!void`
-//! - `pub fn hasSweep(stmts: []const Stmt) bool`
-//! - `pub fn gatherSteps(arena: Allocator, stmts: []Stmt) Allocator.Error![]Stmt`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -78,7 +72,28 @@ pub fn resolveSweeps(arena: Allocator, nl: *Netlist) Allocator.Error!void {
     try foldSteps(arena, nl.stmts);
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+/// A DC sweep given by its number of points, by its step instead, where its
+/// ends are numbers. `st` owns its values.
+pub fn bySteps(a: Allocator, st: *Stmt) Allocator.Error!void {
+    if (st.kind != .dc) return;
+    inline for (.{ "", "2" }) |axis| try stepOf(a, st, axis);
+}
+
+/// The statements with every such sweep `bySteps`, bodies too: how two
+/// netlists that say one sweep two ways are compared.
+// Recursion: bounded by the nesting of blocks, max_depth
+pub fn allBySteps(a: Allocator, stmts: []const Stmt) Allocator.Error![]Stmt {
+    const out = try a.dupe(Stmt, stmts);
+    for (out) |*st| {
+        if (st.body.len > 0) st.body = try allBySteps(a, st.body);
+        if (st.kind != .dc) continue;
+        try st.own(a);
+        try bySteps(a, st);
+    }
+    return out;
+}
+
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn hasSweep(stmts: []const Stmt) bool {
     for (stmts) |*s| if (s.kind == .dc or s.kind == .step or hasSweep(s.body)) return true;
     return false;
@@ -122,9 +137,30 @@ pub fn gatherSteps(arena: Allocator, stmts: []Stmt) Allocator.Error![]Stmt {
 
 // ---- private ----
 
+/// `points` of a linear sweep as its step, where its ends are numbers.
+fn stepOf(a: Allocator, st: *Stmt, comptime axis: []const u8) Allocator.Error!void {
+    const points = st.get("points" ++ axis);
+    const start = st.get("start" ++ axis);
+    const stop = st.get("stop" ++ axis);
+    const sweep = st.get("sweep" ++ axis);
+    if (points != .num or start != .num or stop != .num) return;
+    if (sweep != .atom or !std.mem.eql(u8, sweep.atom, "lin")) return;
+    const steps = points.num.toFloat() - 1;
+    if (steps < 1) return;
+    const step = (stop.num.toFloat() - start.num.toFloat()) / steps;
+    // To 12 digits: what a division leaves behind is no part of the step.
+    const text = try std.fmt.allocPrint(a, "{e:.11}", .{step});
+    const e = std.mem.indexOfScalar(u8, text, 'e').?;
+    const digits = std.mem.trimEnd(u8, std.mem.trimEnd(u8, text[0..e], "0"), ".");
+    const exp = std.fmt.parseInt(i32, text[e + 1 ..], 10) catch return;
+    try st.set(a, schema.slot(.dc, "step" ++ axis), .{ .num = .init(digits, exp) });
+    try st.set(a, schema.slot(.dc, "points" ++ axis), .none);
+    try st.set(a, schema.slot(.dc, "sweep" ++ axis), .none);
+}
+
 /// A step around one DC sweep of a single loop, by start, stop and step
 /// or points, is that sweep's outer loop (Spectre writes a nested DC sweep so).
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn foldSteps(arena: Allocator, stmts: []Stmt) Allocator.Error!void {
     for (stmts) |*s| {
         try foldSteps(arena, s.body);
@@ -149,7 +185,7 @@ fn foldSteps(arena: Allocator, stmts: []Stmt) Allocator.Error!void {
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn sweepNames(
     arena: Allocator,
     stmts: []const Stmt,
@@ -168,7 +204,7 @@ fn sweepNames(
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn fixSweeps(
     arena: Allocator,
     stmts: []Stmt,

@@ -1,0 +1,11 @@
+{
+  "name": "mine",
+  "dialect": "ngspice",
+  "layouts": [{"probe": "models.lib"}],
+  "corners": {
+    "tt": [["models.lib", "tt"]],
+    "ff": [["models.lib", "ff"]]
+  },
+  "core": {"nmos": "mine_nfet", "pmos": "mine_pfet", "l": "0.18u"},
+  "devices": [{"match": "^mine_[np]fet$", "vdd": 1.8}]
+}

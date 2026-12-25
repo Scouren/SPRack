@@ -3,9 +3,6 @@
 //! file, a command of another control language, a conditional block where
 //! there are none), then a block by its grammar block or as a header and
 //! its body; a statement without a body goes to `leaf.zig`.
-//!
-//! Contents:
-//! - `pub fn stmt(w: *Writer, st: *const ir.Stmt) Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -17,7 +14,9 @@ const spread = @import("spread.zig");
 const output = @import("output.zig");
 const unwritten = @import("unwritten.zig");
 const bins = @import("bins.zig");
+const initial = @import("initial.zig");
 const instparams = @import("instparams.zig");
+const multiplier = @import("multiplier.zig");
 const plugins = @import("plugins.zig");
 const variants = @import("variants.zig");
 const expr = @import("expr");
@@ -34,7 +33,7 @@ const Caveat = struct { slot: []const u8, value: []const u8, why: []const u8 };
 
 /// Write `st` and what it holds: the kinds written another way first,
 /// then a block, then a statement without a body (`leaf.leaf`).
-// tidy: allow(recursion) bounded by the nesting of blocks (ir.max_depth), a few calls a level
+// Recursion: bounded by the nesting of blocks (ir.max_depth), a few calls a level
 pub fn stmt(w: *Writer, st: *const ir.Stmt) Error!void {
     // `variants.split` writes its subcircuits, and `spread.spread` its
     // ending, through here.
@@ -50,6 +49,7 @@ pub fn stmt(w: *Writer, st: *const ir.Stmt) Error!void {
         if (c.kind != .simctl and c.kind != .comment) break true;
     } else false) return scriptAsDeck(w, st);
     if (st.kind == .native) return native(w, st);
+    if (st.kind == .func and !w.g.canWrite(.func)) return inlinedFunc(w, st);
     if (st.kind == .device and st.get("module") == .none) switch (try plugins.withModule(w, st)) {
         .keep => {},
         .done => return,
@@ -64,8 +64,12 @@ pub fn stmt(w: *Writer, st: *const ir.Stmt) Error!void {
     if (st.kind == .simctl and w.othersCommand(st)) return foreignCommand(w, st);
     // A statement the target says only for an analysis: once for each.
     if (try spread.each(w, st)) return;
+    if (try bins.chosen(w, st)) return;
+    try bins.wrapped(w, st);
     if (try instparams.hoistParams(w, st)) |h| return stmt(w, &h);
     if (try compiledForm(w, st)) |c| return stmt(w, &c);
+    if (try multiplier.source(w, st)) |c| return stmt(w, &c);
+    if (try initial.apply(w, st)) |c| return stmt(w, &c);
     // A conditional block where there are none, but a choice inside an
     // expression: the same statements in every branch are written once,
     // their values as choices (`cond.zig`).
@@ -193,6 +197,15 @@ fn inertStatement(w: *Writer, st: *const ir.Stmt, why: []const u8) Error!void {
     w.report.add(.info, .loss, st.line, "{s}: not written: {s}", .{
         @tagName(st.kind), try emit.reasonFor(w.arena, why, w.g.name),
     });
+}
+
+/// A function of the netlist where there are none: each call of it has its
+/// body in place (`expr.Adapt`), or is an error of its own.
+fn inlinedFunc(w: *Writer, st: *const ir.Stmt) Error!void {
+    assert(st.kind == .func);
+    const name = if (st.get("name") == .atom) st.get("name").atom else "";
+    w.report.add(.info, .oneway, st.line, "func '{s}': {s}; its body is written where it is " ++
+        "called", .{ name, w.g.absentReason(.func) orelse "there are no such functions here" });
 }
 
 /// A statement only one dialect has: as its words there, an
@@ -343,7 +356,7 @@ fn split(w: *Writer, st: *const ir.Stmt) Error!bool {
     switch (try cond.split(
         w.arena,
         st,
-        expr.choiceForm(w.g),
+        expr.hasChoice(w.g),
         &w.declared,
         try variants.knownSplits(w, w.arena),
     )) {
@@ -367,7 +380,7 @@ fn split(w: *Writer, st: *const ir.Stmt) Error!bool {
 fn condBlock(w: *Writer, st: *const ir.Stmt) Error!void {
     assert(st.kind == .cond_if);
     var also: []const u8 = "";
-    if (expr.choiceForm(w.g)) |form| switch (try cond.merge(w.arena, st, form)) {
+    if (expr.hasChoice(w.g)) switch (try cond.merge(w.arena, st)) {
         .merged => |stmts| {
             w.report.add(
                 .info,

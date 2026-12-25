@@ -14,20 +14,6 @@
 //! the one the defaults select under the subcircuit's name, the others as
 //! `<name>__<n>`, and an instance is the one its parameters select
 //! (`choose`), in `split.zig`.
-//!
-//! Contents:
-//! - `pub const Variant`
-//! - `pub const Variants`
-//! - `pub const Split`
-//! - `pub const max_variants`
-//! - `pub const chosen`
-//! - `pub const Known`
-//! - `pub const split`
-//! - `pub const choose`
-//! - `pub const Result = union(enum)`
-//! - `pub fn paramsOf(v: ir.Value) []const ir.Param`
-//! - `pub fn merge(arena: Allocator, st: *const ir.Stmt,
-//!   form: expr.ChoiceForm) Allocator.Error!Result`
 
 const std = @import("std");
 const ir = @import("ir");
@@ -56,7 +42,6 @@ const Branch = struct { cond: ir.Value, stmts: []ir.Stmt, at: usize = 0 };
 
 const Merge = struct {
     arena: Allocator,
-    form: expr.ChoiceForm,
     branches: []Branch,
     why: []const u8 = "",
 
@@ -74,14 +59,7 @@ const Merge = struct {
             b -= 1;
             const c = try expr.canonText(m.arena, m.branches[b].cond);
             const v = try expr.canonText(m.arena, vals[b]);
-            text = switch (m.form) {
-                .ternary => try std.fmt.allocPrint(
-                    m.arena,
-                    "({s}) ? ({s}) : ({s})",
-                    .{ c, v, text },
-                ),
-                .call => try std.fmt.allocPrint(m.arena, "if({s}, {s}, {s})", .{ c, v, text }),
-            };
+            text = try std.fmt.allocPrint(m.arena, "({s}) ? ({s}) : ({s})", .{ c, v, text });
         }
         return .{ .expr = text };
     }
@@ -261,9 +239,9 @@ pub fn paramsOf(v: ir.Value) []const ir.Param {
 }
 
 /// The statements that say the `cond_if` block `st` without a block, each
-/// value that differs between the branches written as a choice in `form`.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
-pub fn merge(arena: Allocator, st: *const ir.Stmt, form: expr.ChoiceForm) Allocator.Error!Result {
+/// value that differs between the branches written as a choice.
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
+pub fn merge(arena: Allocator, st: *const ir.Stmt) Allocator.Error!Result {
     std.debug.assert(st.kind == .cond_if);
     var branches: std.ArrayList(Branch) = .empty;
     var cur: std.ArrayList(ir.Stmt) = .empty;
@@ -279,7 +257,7 @@ pub fn merge(arena: Allocator, st: *const ir.Stmt, form: expr.ChoiceForm) Alloca
             if (c.kind == .cond_elif and cond == .none)
                 return .{ .refused = "a branch has no condition" };
         },
-        .cond_if => switch (try merge(arena, c, form)) {
+        .cond_if => switch (try merge(arena, c)) {
             .merged => |in| try cur.appendSlice(arena, in),
             .refused => |why| return .{
                 .refused = try std.fmt.allocPrint(
@@ -305,7 +283,7 @@ pub fn merge(arena: Allocator, st: *const ir.Stmt, form: expr.ChoiceForm) Alloca
     };
     if (cond != .none) return .{ .refused = "it has no else branch" };
     try branches.append(arena, .{ .cond = cond, .stmts = cur.items });
-    var m: Merge = .{ .arena = arena, .form = form, .branches = branches.items };
+    var m: Merge = .{ .arena = arena, .branches = branches.items };
     var out: std.ArrayList(ir.Stmt) = .empty;
     if (!try m.all(&out)) return .{ .refused = m.why };
     return .{ .merged = out.items };

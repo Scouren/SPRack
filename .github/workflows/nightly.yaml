@@ -1,4 +1,4 @@
-name: Nightly corpus audit
+name: Nightly
 
 on:
   schedule:
@@ -11,10 +11,8 @@ permissions:
   issues: write
 
 jobs:
-  audit:
+  nightly:
     runs-on: ubuntu-latest
-    # The PDK devices step took 3 h 47 min on 16 cores (sky130 in ngspice, 258
-    # devices); the whole job took 5 to 8 min before it. 360 is the most a hosted runner allows.
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,22 +21,20 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@9383ce2bf08796b65508822f5982f49151badc4e # main
 
 
-      # The audit needs only the corpus, not the simulators the verify shell builds.
-      # The baseline was taken from ngspice and HSPICE sources; .sim decks are read as VACASK.
-      - name: Corpus audit
+      # Each deck of the conformance suite as a Python script, and the circuit
+      # it builds run in ngspice, Xyce and VACASK: a difference the report did
+      # not warn of fails.
+      - name: The suite, in the simulators
         run: |
-          export SPRACK_SUITE=$(nix eval --raw .#devShells.x86_64-linux.verify.SPRACK_SUITE)
-          nix develop .#ci --command sh -c '
-            zig build -Doptimize=ReleaseSafe &&
-            python3 -I tools/corpus_audit.py zig-out/bin/sprack "$SPRACK_SUITE/tests" out.tsv ngspice,hspice &&
-            python3 -I tools/corpus_summary.py out.tsv &&
-            python3 -I tools/corpus_compare.py tools/corpus-baseline.tsv out.tsv'
+          nix develop .#verify --command sh -c '
+            zig build -Doptimize=ReleaseSafe && zig build py -Doptimize=ReleaseSafe &&
+            python3 tests/suite.py audit && python3 tests/suite.py run --scripts scripts' > suite.txt || { tail -40 suite.txt; exit 1; }
+          tail -20 suite.txt
 
-      # Translates each deck to VACASK and runs upstream vacask on it. The
-      # verify shell builds VACASK and its OSDI models from source.
-      - name: VACASK load check
+      # Every device of the open PDKs, the same bias in each simulator.
+      - name: PDK devices
         if: always()
-        run: nix develop .#verify --command tools/vacask-loadcheck/check.sh
+        run: nix develop .#verify --command sh -c 'zig build py -Doptimize=ReleaseSafe && python3 tests/pdks.py'
 
       # Ten minutes of coverage-guided fuzzing over the four targets (netlist
       # text, JSON, grammar files, include trees), and the 20,000 damaged
@@ -60,24 +56,13 @@ jobs:
             [ ! -e .zig-cache/f/crash ] || { echo "a fuzz test failed: input in .zig-cache/f/crash"; exit 1; }
             [ $rc -eq 0 ] || [ $rc -eq 124 ]'
 
-      # Every catalogue device of the five PDKs in ngspice (none for the two
-      # HSPICE PDKs) against its Xyce and VACASK translation (issue 61); a
-      # changed verdict fails. sky130 and IHP from the installed trees.
-      - name: PDK devices
-        if: always()
-        run: |
-          export SPRACK_TEST_PDKS=$(nix build .#test-pdks --no-link --print-out-paths)
-          nix develop .#verify --command sh -c '
-            zig build py &&
-            python3 -I tools/pdk_devices.py --out pdk-devices.tsv --baseline tools/pdk-devices-baseline.tsv'
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: corpus-audit
+          name: nightly
           path: |
-            out.tsv*
-            pdk-devices.tsv
+            suite.txt
+            scripts/
             .zig-cache/f/crash
 
       # A failed night is said where people look (issue 67): one open issue,

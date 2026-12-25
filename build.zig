@@ -1,5 +1,5 @@
 const std = @import("std");
-const lint = @import("lint/lint.zig");
+const cli = @import("tests/cli.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -58,9 +58,18 @@ pub fn build(b: *std.Build) void {
     const sprack = modules.get("sprack").?;
     b.modules.put(b.graph.arena, "sprack", sprack) catch @panic("OOM");
 
-    // No binary and no test run from a tree that breaks a rule it already
-    // kept (lint/lint.zig lists the files held to them).
-    const lint_step = lint.addTo(b);
+    // No binary and no test runs from a tree that breaks a rule of tools/lint.py.
+    const lint_step = b.step("lint", "Check the formatting and the rules of tools/lint.py");
+    const formatted = [_]std.Build.LazyPath{
+        b.path("build.zig"), b.path("src"), b.path("tools"), b.path("tests"),
+    };
+    lint_step.dependOn(&b.addFmt(.{ .paths = &formatted, .check = true }).step);
+    const rules = b.addSystemCommand(&.{ "python3", "-I" });
+    rules.addFileArg(b.path("tools/lint.py"));
+    rules.addArgs(&.{ "grammars", "src", "tools" });
+    rules.setCwd(b.path("."));
+    rules.has_side_effects = true; // the sources are not declared inputs: check on every build
+    lint_step.dependOn(&rules.step);
     b.getInstallStep().dependOn(lint_step);
     test_step.dependOn(lint_step);
 
@@ -180,43 +189,36 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run the sprack command line tool").dependOn(&run.step);
 
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = lib.root_module })).step);
-    // Line coverage of src/ by the Zig tests (issue 65): the test binary
-    // built with the LLVM backend (kcov reads its DWARF line table), run
-    // under kcov, the report in zig-out/coverage. Needs kcov on PATH (the
-    // flake's ci shell has it).
-    const cov_tests = b.addTest(.{ .root_module = sprack, .use_llvm = true });
-    const kcov = b.addSystemCommand(&.{ "kcov", "--include-path=src" });
-    const report = kcov.addOutputDirectoryArg("coverage");
-    kcov.addArtifactArg(cov_tests);
-    kcov.has_side_effects = true;
-    const install_report = b.addInstallDirectory(
-        .{ .source_dir = report, .install_dir = .prefix, .install_subdir = "coverage" },
-    );
-    b.step(
-        "coverage",
-        "Run the Zig tests under kcov: line coverage of src/ into zig-out/coverage",
-    ).dependOn(&install_report.step);
+    const engine = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/engine.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "sprack", .module = sprack }},
+    }) }));
+    engine.setCwd(b.path("."));
+    engine.has_side_effects = true; // it reads grammars/ and the PDKs
+    test_step.dependOn(&engine.step);
     const cli_step = b.step(
         "test-cli",
         "Run the sprack command on small inputs: what it prints and how it exits",
     );
-    cliTests(.{ .b = b, .step = cli_step, .exe = exe });
+    cli.add(.{ .b = b, .step = cli_step, .exe = exe });
     test_step.dependOn(cli_step);
 }
 
 const ModuleSpec = struct { name: []const u8, path: []const u8, imports: []const []const u8 };
 
-/// The modules of `src/` above `schema`, `grammar` and `registry` (which
+/// The modules of `src/` above `schema`, `tree`, `grammar` and `registry` (which
 /// `build` makes itself), leaves first. A module may import only modules
 /// listed above it.
 const module_specs = [_]ModuleSpec{
-    .{ .name = "ir", .path = "src/core/ir.zig", .imports = &.{"schema"} },
+    .{ .name = "ir", .path = "src/core/ir.zig", .imports = &.{ "schema", "tree" } },
     .{ .name = "dialects", .path = "src/core/dialects.zig", .imports = &.{ "grammar", "registry" } },
-    .{ .name = "lexer", .path = "src/reader/lexer.zig", .imports = &.{ "grammar", "ir" } },
+    .{ .name = "lexer", .path = "src/reader/lexer.zig", .imports = &.{ "schema", "grammar", "ir" } },
     .{
         .name = "expr",
         .path = "src/core/expr.zig",
-        .imports = &.{ "schema", "grammar", "ir", "lexer" },
+        .imports = &.{ "schema", "tree", "grammar", "ir", "lexer" },
     },
     .{ .name = "cond", .path = "src/passes/cond.zig", .imports = &.{ "schema", "ir", "expr" } },
     .{ .name = "alter", .path = "src/passes/alter.zig", .imports = &.{ "schema", "grammar", "ir" } },
@@ -232,6 +234,7 @@ const module_specs = [_]ModuleSpec{
         .path = "src/writer/root.zig",
         .imports = &.{
             "schema",
+            "tree",
             "grammar",
             "ir",
             "dialects",
@@ -248,6 +251,11 @@ const module_specs = [_]ModuleSpec{
         .name = "stream",
         .path = "src/translate/stream.zig",
         .imports = &.{ "schema", "grammar", "ir", "reader", "writer", "stats", "topology" },
+    },
+    .{
+        .name = "results",
+        .path = "src/translate/results.zig",
+        .imports = &.{ "grammar", "reader" },
     },
     .{
         .name = "json",
@@ -284,6 +292,7 @@ const module_specs = [_]ModuleSpec{
             "writer",
             "stream",
             "json",
+            "results",
             "project",
         },
     },
@@ -310,6 +319,7 @@ fn moduleGraph(
     // a test binary of its own, compiled against only what it imports.
     var modules: std.StringArrayHashMapUnmanaged(*std.Build.Module) = .empty;
     modules.put(b.allocator, "schema", grammar.import_table.get("schema").?) catch @panic("OOM");
+    modules.put(b.allocator, "tree", grammar.import_table.get("tree").?) catch @panic("OOM");
     modules.put(b.allocator, "grammar", grammar) catch @panic("OOM");
     modules.put(b.allocator, "registry", registry) catch @panic("OOM");
     for (module_specs) |spec| {
@@ -337,322 +347,19 @@ fn grammarModule(
     const schema = b.createModule(
         .{ .root_source_file = b.path("src/core/schema.zig"), .target = target, .optimize = optimize },
     );
-    return b.createModule(.{
-        .root_source_file = b.path("src/grammar/root.zig"),
+    const tree = b.createModule(.{
+        .root_source_file = b.path("src/core/tree.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "schema", .module = schema }},
     });
-}
-
-/// One run of the built command per case. Standard output and standard
-/// error are checked for what they must contain, the exit status exactly:
-/// 0 nothing lost, 1 the report has an error, 2 the command line is wrong.
-const Cli = struct {
-    b: *std.Build,
-    step: *std.Build.Step,
-    exe: *std.Build.Step.Compile,
-
-    /// `stdin` is "" for a case that exits before it reads its input (a
-    /// wrong flag, a grammar it cannot read): bytes written to a process
-    /// that is gone end the step in BrokenPipe now and then (#76).
-    fn run(c: Cli, args: []const []const u8, stdin: []const u8, code: u8) *std.Build.Step.Run {
-        const r = c.b.addRunArtifact(c.exe);
-        r.addArgs(args);
-        r.setStdIn(.{ .bytes = stdin });
-        r.expectExitCode(code);
-        c.step.dependOn(&r.step);
-        return r;
-    }
-
-    fn file(c: Cli, lp: std.Build.LazyPath, matches: []const []const u8) void {
-        c.step.dependOn(&c.b.addCheckFile(lp, .{ .expected_matches = matches }).step);
-    }
-};
-
-fn cliTests(c: Cli) void {
-    const b = c.b;
-    const deck = "t\nR1 a 0 1k\n.tran 1n 1u\n.end\n";
-    const spectre = "// t\nsimulator lang=spectre insensitive=yes\nglobal 0\nR1 (a 0) " ++
-        "resistor r=1k\ntran1 tran step=1n stop=1u\n";
-
-    // What needs no input.
-    c.run(&.{}, "", 2).expectStdErrMatch(
-        "usage:\n  sprack translate --from <dialect> --to <dialect> [file] [-o out]",
-    );
-    c.run(&.{"dialects"}, "", 0).expectStdOutEqual(
-        "cdl\ncktimg\nespice\nhspice\nltspice\nngspice\nspectre\nvacask\nverilog\nxyce\n",
-    );
-    c.run(&.{"info"}, "", 0).expectStdOutMatch(
-        "{\"dialects\":[\"cdl\",\"cktimg\",\"espice\",\"hspice\",\"ltspice\",\"ngspice\",\"spectre\",\"vacask\",\"verilog\",\"xyce\"],\"variants\":[\"cktimg\",\"espice\"],\"kinds\":{\"resistor\":{\"class\":\"device\"",
-    );
-    const caps = c.run(&.{"caps"}, "", 0);
-    caps.expectStdOutMatch(
-        "            cdl      cktimg   espice   hspice   ltspice  ngspice  spectre  vacask   verilog  " ++
-            "xyce     \nresistor    yes      yes      yes      yes      yes      yes      yes      " ++
-            "yes      none     yes      \n",
-    );
-    caps.expectStdOutMatch("\nnone: the simulator has no such thing; an error that says why.\n");
-
-    // translate: standard input to standard output, the report to standard error.
-    const ok = c.run(&.{ "translate", "--from", "ngspice", "--to", "spectre" }, deck, 0);
-    ok.expectStdOutEqual(spectre);
-    ok.expectStdErrEqual("");
-    // An error in the report: the output is still written, and the status is 1.
-    const lost = c.run(
-        &.{ "translate", "--from", "ngspice", "--to", "xyce" },
-        "t\n.pz a 0 b 0 vol pz\n.end\n",
-        1,
-    );
-    lost.expectStdOutEqual("t\n* [sprack] not written: analysis 'pz' has no xyce form\n.end\n");
-    lost.expectStdErrEqual(
-        "error[unsupported]: line 2: analysis 'pz' cannot be written for xyce: Xyce has no " ++
-            "pole-zero analysis. Dialects that define it: hspice, ngspice, spectre\n",
-    );
-    // A warning alone is status 0.
-    c.run(
-        &.{ "translate", "--from", "ngspice", "--to", "vacask" },
-        deck,
-        0,
-    ).expectStdErrMatch("warning[synthesized]: line 3: tran: vacask needs 'maxstep'");
-    // To a file, and from one.
-    const to_file = c.run(&.{ "translate", "--from", "ngspice", "--to", "spectre", "-o" }, deck, 0);
-    c.file(to_file.addOutputFileArg("out.scs"), &.{spectre});
-    to_file.expectStdOutEqual("");
-    const wf = b.addWriteFiles();
-    const from_file = c.run(&.{ "translate", "--to", "spectre", "--from", "ngspice" }, "", 0);
-    from_file.addFileArg(wf.add("deck.sp", deck));
-    from_file.expectStdOutEqual(spectre);
-    // A dialect given as its grammar file is that dialect.
-    const by_path = c.run(&.{ "translate", "--to", "spectre", "--from" }, deck, 0);
-    by_path.addFileArg(b.path("grammars/ngspice.spgrammar"));
-    by_path.expectStdOutEqual(spectre);
-    const bad_grammar = c.run(&.{ "translate", "--to", "spectre", "--from" }, "", 2);
-    bad_grammar.addFileArg(
-        wf.add("bad.spgrammar", "dialect bad\nlexer\nend\nrule op = \".op\" zz\n"),
-    );
-    bad_grammar.expectStdErrMatch("bad.spgrammar:4: unknown slot 'zz' for kind 'op'");
-
-    // read and write: the statements as JSON, and back.
-    const json = "{\"title\":\"t\",\"dialect\":\"ngspice\",\"stmts\":[{\"kind\":\"resistor\",\"line\":2,\"name\":\"R1\",\"pos\":\"a\",\"neg\":\"0\",\"r\":\"1e3\"},\n{\"kind\":\"tran\",\"line\":3,\"step\":\"1e-9\",\"stop\":\"1e-6\"}]}\n";
-    c.run(&.{ "read", "--from", "ngspice" }, deck, 0).expectStdOutEqual(json);
-    c.run(&.{ "write", "--to", "spectre" }, json, 0).expectStdOutEqual(spectre);
-    // JSON that is not a document: nothing was read, so nothing is written.
-    const cut = c.run(&.{ "write", "--to", "ngspice" }, "{\"stmts\":", 1);
-    cut.expectStdErrEqual("error[invalid]: not valid JSON: UnexpectedEndOfInput\n");
-    cut.expectStdOutEqual("");
-    const list = c.run(&.{ "write", "--to", "ngspice" }, "[]", 1);
-    list.expectStdErrEqual("error[invalid]: the top level must be an object with 'stmts'\n");
-    list.expectStdOutEqual("");
-    // A problem inside a document: what could be understood is written.
-    const inside = c.run(
-        &.{ "write", "--to", "ngspice" },
-        "{\"title\":\"t\",\"stmts\":[{\"kind\":\"zener\"}]}",
-        1,
-    );
-    inside.expectStdErrEqual("error[invalid]: line 1: unknown statement kind 'zener'\n");
-    inside.expectStdOutEqual("t\n.end\n");
-
-    // audit: one TSV line; the circuit reads back the same (column 4).
-    c.run(
-        &.{ "audit", "--from", "ngspice", "--to", "spectre" },
-        deck,
-        0,
-    ).expectStdOutEqual("-\t2\t0\t1\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t\n");
-    // A line no rule reads: counted, keyed by its first word, an error for another dialect.
-    c.run(
-        &.{ "audit", "--from", "ngspice", "--to", "xyce" },
-        "t\n.bogus 1\n.end\n",
-        0,
-    ).expectStdOutEqual("-\t1\t1\t0\t1\t1\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t.bogus:1\n");
-
-    // A wrong command line: status 2 and what is wrong, nothing translated.
-    c.run(
-        &.{ "translate", "--from", "ngspice" },
-        "",
-        2,
-    ).expectStdErrMatch("--to is required\nusage:");
-    c.run(&.{ "translate", "--to", "xyce" }, "", 2).expectStdErrMatch("--from is required\nusage:");
-    c.run(&.{ "translate", "--from", "pspice", "--to", "xyce" }, "", 2).expectStdErrEqual(
-        "unknown dialect 'pspice'. Built in: cdl cktimg espice hspice ltspice ngspice spectre vacask verilog xyce; " ++
-            "or a path to a .spgrammar file\n",
-    );
-    c.run(
-        &.{ "translate", "--frm", "ngspice" },
-        "",
-        2,
-    ).expectStdErrMatch("unknown option '--frm'\nusage:");
-    c.run(&.{"frobnicate"}, "", 2).expectStdErrMatch("unknown command 'frobnicate'\nusage:");
-    c.run(
-        &.{ "translate", "--from", "ngspice", "--to", "xyce", "/no/such.sp" },
-        "",
-        2,
-    ).expectStdErrEqual("cannot read /no/such.sp: FileNotFound\n");
-    c.run(
-        &.{ "translate", "--from", "/no/such.spgrammar", "--to", "xyce" },
-        "",
-        2,
-    ).expectStdErrEqual("cannot read /no/such.spgrammar: FileNotFound\n");
-    c.run(
-        &.{ "catalog", "--from", "ngspice", "-D", "PDK", "x.sp" },
-        "",
-        2,
-    ).expectStdErrEqual("--define takes NAME=VALUE\n");
-    c.run(
-        &.{ "project", "--from", "ngspice", "--to", "xyce", "x.sp" },
-        "",
-        2,
-    ).expectStdErrMatch("project needs --out <dir>\nusage:");
-    c.run(
-        &.{ "project", "--from", "ngspice", "--to", "xyce", "--out", "x" },
-        "",
-        2,
-    ).expectStdErrMatch("project needs at least one file\nusage:");
-
-    // project: a tree of files, its includes followed and rewritten.
-    const top = wf.add(
-        "tree/top.sp",
-        "top\n.include \"inc/sub.sp\"\n.lib \"$PDK/corners.lib\" tt\nX1 a 0 rdiv\n.op\n.end\n",
-    );
-    const sub = wf.add("tree/inc/sub.sp", ".subckt rdiv a b\nR1 a b 1k\n.ends rdiv\n");
-    _ = wf.add(
-        "tree/pdk/corners.lib",
-        ".lib tt\n.param rsh=10\n.endl tt\n.lib ff\n.param rsh=8\n.endl ff\n",
-    );
-    // (A path that starts with $PDK is the value's own path, from the
-    // directory sprack runs in: here the tree's.)
-    const tree = c.run(
-        &.{
-            "project",
-            "--from",
-            "ngspice",
-            "--to",
-            "spectre",
-            "--section",
-            "tt",
-            "-D",
-            "PDK=pdk",
-            "--out",
+    return b.createModule(.{
+        .root_source_file = b.path("src/grammar/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "schema", .module = schema },
+            .{ .name = "tree", .module = tree },
         },
-        "",
-        0,
-    );
-    tree.setCwd(wf.getDirectory().path(b, "tree"));
-    const out = tree.addOutputDirectoryArg("spectre-tree");
-    tree.addFileArg(top);
-    tree.expectStdErrMatch("pdk/corners.lib: info[cosmetic]: section 'ff' not followed");
-    tree.expectStdErrMatch("3 files, 0 errors, 0 warnings\n");
-    c.file(
-        out.path(b, "top.sp"),
-        &.{
-            "include \"inc/sub.sp\"\ninclude \"pdk/corners.lib\" section=tt\nX1 (a 0) rdiv\n",
-            "op1 dc\n",
-        },
-    );
-    c.file(out.path(b, "inc/sub.sp"), &.{"subckt rdiv (a b)\nR1 (a b) resistor r=1k\nends rdiv\n"});
-    c.file(out.path(b, "pdk/corners.lib"), &.{"section tt\nparameters rsh=10\nendsection tt\n"});
-    // An include that is not there: an error, the count says so, status 1.
-    const missing = c.run(&.{ "project", "--from", "ngspice", "--to", "xyce", "--out" }, "", 1);
-    _ = missing.addOutputDirectoryArg("xyce-tree");
-    missing.addFileArg(top);
-    missing.expectStdErrMatch(
-        "$PDK/corners.lib: error[invalid]: cannot open this file; it is included by the " ++
-            "project\n2 files, 1 error, 0 warnings, 1 included file not found\n",
-    );
-    // A section asked for that no file defines: an error too.
-    const nosec = c.run(
-        &.{
-            "project",
-            "--from",
-            "ngspice",
-            "--to",
-            "spectre",
-            "--section",
-            "typ",
-            "-D",
-            "PDK=pdk",
-            "--out",
-        },
-        "",
-        1,
-    );
-    nosec.setCwd(wf.getDirectory().path(b, "tree"));
-    _ = nosec.addOutputDirectoryArg("nosec-tree");
-    nosec.addFileArg(top);
-    nosec.expectStdErrMatch(
-        "top.sp: error[invalid]: section 'typ' is asked for, but no file read defines it\n",
-    );
-    nosec.expectStdErrMatch("3 files, 1 error, 0 warnings\n");
-    // --lib: the file named is a library itself, no title line (#67).
-    const lib = c.run(
-        &.{
-            "project",
-            "--from",
-            "ngspice",
-            "--to",
-            "spectre",
-            "--lib",
-            "--section",
-            "tt",
-            "--out",
-        },
-        "",
-        0,
-    );
-    const lib_out = lib.addOutputDirectoryArg("lib-out");
-    lib.addFileArg(
-        wf.add(
-            "libonly/corners.lib",
-            ".lib tt\n.param rsh=10\n.endl tt\n.lib ff\n.param rsh=8\n.endl ff\n",
-        ),
-    );
-    lib.expectStdErrMatch("section 'ff' not followed");
-    lib.expectStdErrMatch("1 file, 0 errors, 0 warnings\n");
-    c.file(lib_out.path(b, "corners.lib"), &.{"section tt\nparameters rsh=10\nendsection tt\n"});
-    // -D NAME=relative/path: one place, whichever file names it (#54).
-    const dtop = wf.add(
-        "dtree/top.sp",
-        "top\n.include \"$INC/sub.sp\"\n.include \"a/b/mid.sp\"\nX1 a 0 rdiv\n.op\n.end\n",
-    );
-    _ = wf.add("dtree/a/b/mid.sp", ".include \"$INC/sub.sp\"\n");
-    _ = wf.add("dtree/common/sub.sp", ".subckt rdiv a b\nR1 a b 1k\n.ends rdiv\n");
-    const dproj = c.run(
-        &.{ "project", "--from", "ngspice", "--to", "spectre", "-D", "INC=common", "--out" },
-        "",
-        0,
-    );
-    dproj.setCwd(wf.getDirectory().path(b, "dtree"));
-    _ = dproj.addOutputDirectoryArg("dtree-out");
-    dproj.addFileArg(dtop);
-    dproj.expectStdErrMatch("3 files, 0 errors, 0 warnings\n");
-    // audit: status 1 for a circuit that reads back otherwise in silence
-    // (a grammar that writes a resistor's nodes one way and reads them the
-    // other), 0 where the report says why, 2 for a wrong flag.
-    const swap = wf.add("swap.spgrammar", "dialect swap\nlexer\n  case insensitive\n  title " ++
-        "yes\n  comment line \"*\"\nend\n" ++
-        "write resistor = name~\"R\" pos neg r\nread resistor = name~\"R\" neg pos r\nrule op " ++
-        "= \".op\"\n");
-    const silent = c.run(
-        &.{ "audit", "--from", "ngspice", "--to" },
-        "t\nR1 a 0 1k\n.op\n.end\n",
-        1,
-    );
-    silent.addFileArg(swap);
-    silent.expectStdErrMatch(
-        "the circuit read back from swap is not the one read, and the report does not say why\n",
-    );
-    c.run(
-        &.{ "audit", "--from", "ngspice", "--to", "xyce", "--frm" },
-        "",
-        2,
-    ).expectStdErrMatch("unknown option '--frm'");
-    // catalog: what the files define, as JSON; the files named are libraries.
-    const cat = c.run(&.{ "catalog", "--from", "ngspice" }, "", 0);
-    cat.addFileArg(sub);
-    cat.expectStdOutMatch("{\"devices\":[\n{\"name\":\"rdiv\",\"file\":\"");
-    cat.expectStdOutMatch(
-        "\"section\":\"\",\"kind\":\"subckt\",\"ports\":[\"a\",\"b\"],\"params\":{},\"prim\":{\"name\":\"R1\",\"kind\":\"resistor\",\"master\":\"\",\"nodes\":[\"a\",\"b\"],\"cards\":[]}}\n]",
-    );
-    cat.expectStdOutMatch("\"errors\":0,\"warnings\":0,\"missing\":0}\n");
-    cat.expectStdErrEqual("1 file, 0 errors, 0 warnings\n");
+    });
 }

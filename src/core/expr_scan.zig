@@ -1,17 +1,6 @@
 //! Scanning expression text: where a name or a number ends, whether a call
 //! follows, a character outside parentheses and quotes, and a word's entry
 //! in a grammar's spelling lists.
-//!
-//! Contents:
-//! - `pub fn isWordChar(c: u8) bool`
-//! - `pub fn wordEnd(text: []const u8, from: usize) usize`
-//! - `pub fn canonOf(list: []const grammar.Spellings, word: []const u8) ?[]const u8`
-//! - `pub fn spellingOf(list: []const grammar.Spellings, canon: []const u8) ?[]const u8`
-//! - `pub fn nextIsCall(text: []const u8, from: usize) bool`
-//! - `pub fn numberEnd(src: []const u8, i: usize) usize`
-//! - `pub fn lowered(arena: Allocator, s: []const u8) Allocator.Error![]const u8`
-//! - `pub fn topLevel(text: []const u8, from: usize, c: u8) ?usize`
-//! - `pub fn matching(text: []const u8, open: usize) ?usize`
 
 const std = @import("std");
 const grammar = @import("grammar");

@@ -35,13 +35,25 @@ lexer
   quotes    '"' expr-in-values except rlgcfile tstonefile
   values    idents
   # The HSPICE User Guide's scale table: X is 1e6, A 1e-18, MIL 25.4e-6
-  # (docs/verification.md 4.38; documented, not run).
+  # (documented, not run).
   scale     meg=6 x=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
   oddscale  mil=25.4e-6
   units     ignore
   numbers   strict            # version=3.3.0 does not load
   end       ".end"
 end
+
+verilog-a source : .HDL takes a .va source
+verilog   none : HSPICE co-simulates no Verilog module in a netlist
+
+# HSPICE User Guide: Simulation and Analysis, E-2010.12, Table 26 and p.357:
+# a parameter of the netlist overrides a subcircuit's own of the same name,
+# the instance's value too, unless PARHIER is local. Documented, not
+# measured.
+lookup top own
+lookup own caller top by parhier=local
+inert options parhier : HSPICE's PARHIER says whose value a parameter of two levels has; what it says is written in the parameters themselves
+
 
 block subckt
   open   ".subckt" name ports* {...params} -inline -dirs
@@ -71,8 +83,8 @@ rule  model     = ".model" name type {...params}
 rule  hdl       = ".hdl" path
 
 rule  options   = ".temp" temp
-rule  options   = ".option" { reltol=reltol relv=reltol reli=reltol+ abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ gmindc=gmindc tnom=tnom scale=scale method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax search=search ...params? }
-read  options   = ".options" { reltol=reltol relv=reltol reli=reltol+ abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ gmindc=gmindc tnom=tnom scale=scale method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax search=search ...params? }
+rule  options   = ".option" { reltol=reltol relv=reltol reli=reltol+ abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ gmindc=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax search=search ...params? }
+read  options   = ".options" { reltol=reltol relv=reltol reli=reltol+ abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ gmindc=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax search=search ...params? }
 rule  print     = ( style:".print"=print | style:".plot"=plot | style:".probe"=probe ) [analysis] signals+
 # HSPICE's own .SAVE stores an operating point; recording signals is .PROBE.
 write save      = ".probe" signals+
@@ -92,7 +104,7 @@ read  mutual    = name~"K" l1 l2 { k=k! }
 # The waveform of a V or I source; vsource and isource share these slots.
 define wave = ( wave:"pulse" ~"(" val0 val1 [delay [rise [fall [width [period]]]]] ~")" | wave:"sin"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" | wave:"exp" ~"(" val0 val1 [td1 [tau1 [td2 [tau2]]]] ~")" | wave:"pwl" ~"(" pwl+ ~")" | wave:"sffm" ~"(" sinedc ampl [freq [mdi [fsig]]] ~")" | wave:"am" ~"(" ampl val0 fsig freq [delay] ~")" | wave:"pat" ~"(" val1 val0 delay rise fall width bits+ ~")" )
 # b4: `dc=` as a key, and `ac` with no magnitude, which is 1 (ngspice 45
-# reads `ac` and `dc 0 ac` so: docs/verification.md 4.38). Tried first: a
+# reads `ac` and `dc 0 ac` so). Tried first: a
 # bare name is a value here, so the rule below would take `ac` for the DC
 # value.
 read  vsource   = name~"V" pos neg [ ( { dc=dc! } | "dc" dc ) ] [ ( "ac" acmag [acphase] | acmag:"ac"=1 ) ] [ <wave> ] {r=repeat ...params}
@@ -163,7 +175,7 @@ rule  pss       = ".sn" { tone=fund! nharms=harms trinit=tstab ...params }
 read  pss       = ".sn" { tres=tres! period=period! trinit=tstab ...params }
 rule  sens      = ".sens" out
 rule  four      = ".four" freq signals+
-# The spectrum of a transient signal. Measured (docs/verification.md 4.32):
+# The spectrum of a transient signal. Measured:
 # each window below runs; another window, format or key is warned about
 # and the statement dropped, so the table below lists every key.
 rule  fft       = ".fft" out { start=start from=start stop=stop to=stop np=np window=window alfa=alfa format=format freq=freq fmin=fmin fmax=fmax ...params }
@@ -248,7 +260,7 @@ read  montecarlo = "monte" ~"=" runs
 spread optimize
 rule  optimize   = "sweep" "optimize" ~"=" param "results" ~"=" ( results )+~"," "model" ~"=" model
 # `result=` in the singular, as the suite's optimize/bisection_divider.sp has it;
-# not run in HSPICE (docs/verification.md 4.32).
+# not run in HSPICE.
 read  optimize   = "sweep" "optimize" ~"=" param "result" ~"=" ( results )+~"," "model" ~"=" model
 own model "opt" : HSPICE's optimizer is set by a .MODEL of type OPT; no other dialect has an optimizer statement for it to drive
 implied montecarlo variations = all
@@ -258,19 +270,25 @@ caveat montecarlo seed : HSPICE takes the Monte Carlo seed from .OPTION SEED, wh
 implied tf ref = 0
 implied noise ref = 0
 # What an EXP source means by a value left out, measured in HSPICE
-# Y-2026.03-SP2-1 (docs/verification.md 4.18): TD1 is 0, TAU1 half of what
+# Y-2026.03-SP2-1: TD1 is 0, TAU1 half of what
 # is left of the run after TD1, and without a TD2 the source does not fall
 # within the run; TAU2 is half of what is left after TD2. The print step
 # plays no part.
 implied vsource td1 = 0 wave=exp
 implied isource td1 = 0 wave=exp
+# Measured: a pulse without a width stays up, one of width 0 is over at once;
+# a sine without a frequency has one period in the run, one of 0 is flat.
+omitted vsource width wave=pulse : tran.stop
+omitted isource width wave=pulse : tran.stop
+omitted vsource freq wave=sine : 1 / tran.stop
+omitted isource freq wave=sine : 1 / tran.stop
 omitted vsource tau1 wave=exp : (tran.stop - td1) / 2
 omitted isource tau1 wave=exp : (tran.stop - td1) / 2
 omitted vsource td2 wave=exp : tran.stop
 omitted isource td2 wave=exp : tran.stop
 omitted vsource tau2 wave=exp : (tran.stop - td2) / 2 given td2
 omitted isource tau2 wave=exp : (tran.stop - td2) / 2 given td2
-# Measured in HSPICE Y-2026.03 (docs/verification.md 4.7). BDF is a method
+# Measured in HSPICE Y-2026.03. BDF is a method
 # of its own: an LC tank it damps far less than GEAR, so its canonical name
 # is bdf, which the other dialects write as their gear.
 enum options method : trap=trap gear=gear bdf=bdf
@@ -290,12 +308,28 @@ enum dc var : temp=temp
 # and with no .TEMP the circuit runs at TNOM (.OPTION TNOM=0 ran it at 0).
 implied options tnom = 25
 implied options temp = $tnom
+implied options gmin = 1e-12
+# Measured in Y-2026.03: a capacitor with ic=0.25 on a node the circuit puts
+# at 0.5 V is at 0.25 V in .op, before .ac, and at the start of a .tran with
+# and without UIC.
+initial ic always : HSPICE holds a node at its .IC at every operating point, in .op and .dc too
+initial always : HSPICE holds a device at its ic= at every operating point, in a .tran without UIC too
+# HSPICE Reference Manual: Commands and Control Options, E-2010.12
+# (.OPTION RELV, ABSTOL, CHGTOL, GMIN); VNTOL and TRTOL: Star-Hspice Manual
+# 1998, chapter 9. Documented, not measured. Its voltages are held 50 times
+# looser than SPICE's, its currents 1000 times.
+tolerances
+  reltol = 1e-3
+  abstol = 1e-9
+  vntol  = 50e-6
+  chgtol = 1e-15
+  trtol  = 7
+end
 
 no vswitch : HSPICE has no S switch element; a voltage-controlled resistor (G element, VCR) is the closest form
 no cswitch : HSPICE's W element is a transmission line; there is no current-controlled switch
 no disto   : HSPICE's .DISTO measures distortion power into a named load resistor; the SPICE form has no load resistor to name
 no xspice : XSPICE code models are ngspice's; this grammar has no form for them
-no verilog : HSPICE co-simulates no Verilog module in a netlist
 inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
 
 # Observed on decks written for it (Y-2026.03): an island reached only
@@ -305,7 +339,7 @@ inert ports : in {to} the top level of a netlist has no ports; they are those of
 # a voltage source and an inductor, or of inductors only stops the run.
 # The User Guide says the same: topology rules 1 and 2, the inductor/voltage
 # source loop error, and a node with no DC path tied to ground through
-# GDCPATH with a warning (docs/verification.md 4.38).
+# GDCPATH with a warning.
 requires dc-path   warning [op dc ac noise tf pz sens disto sp stb xf dcmatch hb pss pac pnoise pxf psp qpss phasenoise tran trannoise envelope] : HSPICE solves it but starts such nodes at 0 V, where ngspice divides the charge among the capacitors
 requires no-vloop  error   : HSPICE stops on it
 requires no-vlloop error   : HSPICE stops on it, where ngspice gets through with its transient operating point
@@ -313,8 +347,12 @@ requires no-lloop  error   : HSPICE stops on it, where ngspice and Xyce solve it
 
 caveat tran skip_dc : UIC skips the DC solve and starts from .IC and IC= values; other simulators seed the first time point differently
 # The step is capped by .OPTION DELMAX; a fourth .TRAN number below the stop
-# changes nothing (measured: docs/verification.md 4.18), so the cap is said
+# changes nothing (measured), so the cap is said
 # as the option. One option holds for every .TRAN of the netlist.
+# Left to itself its step is a tenth of the run in a smooth stretch: a PWL
+# current into an RC peaked at 0.13 V on 14 points, and at 0.21 V in ngspice.
+caveat tran step : HSPICE chooses its own steps, a tenth of the run where the waveform is smooth; give a maximum step where the shape between them matters
+takes dc src V* I* : HSPICE's .DC sweeps a source, a parameter or temp, and takes the name of another device for a parameter that nothing has
 move tran.maxstep -> options.delmax oneway
 caveat noise src : HSPICE runs noise as part of an AC analysis, so the AC analysis itself is run as well
 caveat hdl path=*.osdi : .HDL expects Verilog-A source, not a compiled OSDI file
@@ -356,6 +394,34 @@ signals
   p.vth  = "lv9(%1)"
   expr  = "par('%')"
 end
+
+# Measured, a sine, a pulse and a PWL each with a DC value and without one.
+wavedc start : a source with no DC value is its waveform's at time 0
+
+# Measured on Y-2026.03-SP2-1: a file an analysis; ASCII would cut names to 16
+# characters, and a capacitance in a .dc is evaluated with DCCAP alone.
+run hspice
+  version -vers
+  command -i {deck} -o {out}
+  log     {out}.lis
+  raw     dc={out}.sw0 tran={out}.tr0 ac={out}.ac0
+  format  post
+  option  post=1 post_version=2001 probe dccap=1
+  sweep   volts amps
+  case    lower
+  alias   cgg lx568 bsimcmg bsim6 bsimimg
+  vector  p.id    = "lx4(%1)"
+  vector  p.ids   = "lx4(%1)"
+  vector  p.i_d   = "lx4(%1)"
+  vector  p.gm    = "lx7(%1)"
+  vector  p.gds   = "lx8(%1)"
+  vector  p.gmbs  = "lx9(%1)"
+  vector  p.cgg   = "lx18(%1)"
+  vector  p.lx568 = "lx568(%1)"
+  vector  p.vth   = "lv9(%1)"
+  vector  i     = "i(%)"
+  vector  v     = "v(%)"
+end
 functions
   same abs min max sqrt exp pow pwr floor ceil int sgn sin cos tan asin acos atan sinh cosh tanh
   same agauss gauss aunif unif v i
@@ -365,11 +431,22 @@ functions
   sign2 = sign
 end
 
-differs pow  : the exponent is cut to an integer first, so pow(2,2.5) and 2**2.5 are 4
+# The exponent is cut to an integer first: pow(2,2.5) and 2**2.5 are 4. pwr() takes a real one, with the sign of the
+# base, which a power with a fraction for exponent has to be positive.
+means pow(x, y) = pow(x,int(y)) unless y integer
+means x ** y = pow(x,int(y)) unless y integer
+says pow(x, y) = pow(x, y) when y integer
+says x ** y = x ** y when y integer
+says pow(x, y) = pwr(x,y) when x positive
+says x ** y = pwr(x,y) when x positive
+says pow(x, y) = pwr(x,y) when y fraction
+says x ** y = pwr(x,y) when y fraction
+differs pow(x, y) unless y number : the exponent is cut to an integer first, so pow(2,2.5) and 2**2.5 are 4
+differs x ** y unless y number : the exponent is cut to an integer first, so pow(2,2.5) and 2**2.5 are 4
 differs nint : halves round away from zero (nint(2.5) is 3), not to even
 differs ln   : a negative argument gives -ln|x| instead of an error: log(-2) is -0.693
 differs log10 : a negative argument gives -log10|x| instead of an error: log10(-100) is -2
-# pwr keeps the sign of a negative base: pwr(-2,2) is -4 (docs/verification.md 4.3).
+# pwr keeps the sign of a negative base: pwr(-2,2) is -4.
 means pwr(x, y) = sign2(pow(abs(x),y),x)
 
 variables
@@ -382,6 +459,29 @@ operators
   ternary "?"
   not "!"
 end
+
+# A minus binds after the power, -2**2 is -4. How a power of a power
+# is taken was not measured: it is written in parentheses.
+precedence
+  pow right alone
+  sign not
+  mul div
+  add sub
+  lt gt le ge
+  eq ne
+  and
+  or
+  ternary right
+end
+
+says x % y = fmod(x,y)
+says x \ y = int(x/y)
+says sqr(x) = x*x
+says stp(x) = x>0 ? 1 : 0
+says uramp(x) = max(x,0)
+says limit(x, y, z) = min(max(x,y),z)
+says acosh(x) = ln(x+sqrt(x*x-1))
+says atanh(x) = 0.5*ln((1+x)/(1-x))
 
 models
   resistor   = r
@@ -451,7 +551,7 @@ rule  ctlsrc    = name~"G" pos neg form:"vccap" cpos#1 cneg#1 gain
 # them are translated; anything else is carried as text. A measurement that
 # names no analysis is of the last analysis in the netlist (the .MEASURE
 # reference: "HSPICE uses the last analysis mode that you requested";
-# docs/verification.md 4.38, documented, not run).
+# documented, not run).
 rule  measure   = ( ".meas" | ".measure" ) [analysis] name op:"trig"=trig trig { val=trigval td=trigtd rise=trign@trigedge:rise fall=trign@trigedge:fall cross=trign@trigedge:cross } "targ" targ { val=targval td=targtd rise=targn@targedge:rise fall=targn@targedge:fall cross=targn@targedge:cross }
 rule  measure   = ( ".meas" | ".measure" ) [analysis] name op:"find"=find out "when" when ~"=" whenval { td=whentd rise=whenn@whenedge:rise fall=whenn@whenedge:fall cross=whenn@whenedge:cross ...params }
 rule  measure   = ( ".meas" | ".measure" ) [analysis] name ( op:"find"=find | op:"deriv"=deriv | op:"derivative"=deriv ) out { at=at! ...params }
@@ -468,7 +568,7 @@ rule  measure   = ( ".meas" | ".measure" ) analysis name spec...
 caveat measure spec : carried as text: the probes, expressions and numbers in it were not translated
 # HSPICE's AM is sa*(oc + sin(2 pi fm t)) sin(2 pi fc t): no offset, and
 # oc is the modulation offset over the modulation amplitude. That is the
-# User Guide's formula (docs/verification.md 4.38; documented, not run).
+# User Guide's formula (documented, not run).
 convert vsource wave=am : val0 = val0 / ampl
 convert isource wave=am : val0 = val0 / ampl
 no relay  : HSPICE has no relay element; a voltage-controlled resistor (G element, VCR) is the closest form
@@ -533,7 +633,7 @@ rule  alter     = ".alter" [name]
 read  alter     = ".alter" ...
 
 # A model card's parameters that were measured, by ngspice name. A resistor's
-# DW and DLR, with RSH=1000 at five L and W (docs/verification.md 4.13):
+# DW and DLR, with RSH=1000 at five L and W:
 # ngspice's NARROW and SHORT, each taken off twice. NARROW and SHORT
 # themselves are ignored here with a warning. Where W - 2 DW is 0 the
 # resistance is a floor value with a warning, where ngspice is open.
@@ -542,10 +642,13 @@ modelparams resistor
   short  = dlr
 end
 computes resistor narrow short : R = RSH (L - 2 DLR) / (W - 2 DW)
-edge resistor narrow : where W - 2 DW is 0, HSPICE takes a floor resistance (1e5 A at 1 V) with a warning, where ngspice and Spectre leave the resistor open (docs/verification.md 4.13)
+# Run: of two bins that meet at 1u, a device of w=1.6u nf=2 gets the first; at
+# `.option wnflag=0` the second.
+bins finger
+edge resistor narrow : where W - 2 DW is 0, HSPICE takes a floor resistance (1e5 A at 1 V) with a warning, where ngspice and Spectre leave the resistor open
 # Statements of HSPICE's own that no kind holds: written elsewhere, each is
 # an `unsupported` with the reason. The other dialects' references were read
-# for each (docs/verification.md 4.32).
+# for each.
 own ".connect" : HSPICE's .CONNECT makes two nets one; SPRack has no kind for it, and in the other dialects the same circuit is one of the nodes renamed to the other (or a 0 V source between them)
 own "S*" : an HSPICE S element is an S-parameter block read from its .MODEL's TSTONEFILE; SPRack has no kind for it (Spectre's nport file= and Xyce's YLIN with a LIN model are the nearest forms)
 own ".dcsens" : HSPICE's .DCSENS (DC mismatch sensitivity) is not mapped: its reference makes it a finite difference over the .VARIATION block, not .SENS's normalized derivatives, and no other dialect's form of it is known
@@ -570,3 +673,105 @@ no script : HSPICE has no control script; its analyses and outputs are netlist l
 no csparam : only a control script reads a .csparam vector, and hspice has none
 no native : the statement is another dialect's own, which no kind holds; only that dialect writes it
 no embed : VACASK embeds a file (a post-processing script) in the netlist; this dialect has no such statement, so save the file next to the netlist
+
+
+# CDL: the netlist that layout-versus-schematic checks compare against, an
+# HSPICE netlist of connectivity only. It has subcircuits, instances with `/`
+# before the subcircuit's name, the primitive devices, parameters, globals
+# and includes. `$` starts a trailing comment, which is also where CDL keeps
+# its annotations (`$[model]`, `$X=...`); `*.PININFO`, `*.BIPOLAR` and the
+# other `*.` lines are comments to a simulator: all are carried over as
+# comments. Written from general knowledge of the format, with no LVS tool
+# run against it: the lines marked "assumed" are those that does not settle.
+format cdl
+
+lexer
+  case      insensitive
+  # The first line is the title, written as a comment (assumed: CDL files
+  # start with a `*` header, and LVS tools read nothing on that line).
+  title     yes "* "
+  comment   line "*"
+  annotation "*@"          # a line a tool reads (cktImg's `*@ order m1 m2`), whole, in its scope
+  comment   tail "$"                               # assumed: `$` ends the line's netlist and starts its annotations
+  continue  lead "+"
+  parens    space
+  expr      "'" "'"                              # assumed
+  values    idents
+  # assumed: the SPICE letters, and units after them ignored, as in the
+  # SPICE the CDL is written from; an LVS tool may read fewer (no a, no t).
+  scale     meg=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
+  units     ignore
+  end       ".end"
+end
+
+verilog-a none : CDL cannot load Verilog-A; a device is named by its model or subcircuit
+verilog   none : CDL has no digital Verilog modules
+
+enum subckt dirs : in=I out=O inout=B   # *.PININFO a:I y:O vdd:B
+block subckt
+  open   ".subckt" name ports* {...params} -inline [ / "*.PININFO" ( ports ~":" dirs )+ ]   # params on the header: assumed; the pins' directions on a line of their own
+  close  ".ends" [name]
+end
+
+rule  param     = ".param" {...params}
+rule  global    = ".global" nodes+
+rule  include   = ".include" path
+read  include   = ".inc" path
+
+rule  resistor  = name~"R" pos neg r {...params}
+rule  capacitor = name~"C" pos neg c {...params}
+rule  inductor  = name~"L" pos neg l {...params}
+# assumed: the area of a diode and a BJT as a bare value, as in SPICE.
+rule  diode     = name~"D" pos neg master [area] { area=area ...params? }
+rule  bjt       = name~"Q" c b e [s] master [area] { area=area ...params? }
+rule  mosfet    = name~"M" d g s b master {...params}
+rule  jfet      = name~"J" d g s master [area] {...params}
+# assumed: `/` before the master is written, and read with or without it.
+rule  instance  = name~"X" nodes+ "/" master {...params}
+read  instance  = name~"X" nodes+ master {...params}
+
+# A bench's sources are kept, as a schematic netlister writes them
+# (`V1 a 0 dc 1`), only their DC value: CDL describes connectivity for LVS,
+# and an LVS deck usually leaves sources out.
+rule  vsource   = name~"V" pos neg [ "dc" dc ]
+rule  isource   = name~"I" pos neg [ "dc" dc ]
+caveat vsource name : CDL describes connectivity for LVS: the source is kept with its DC value only, and an LVS deck usually leaves sources out
+caveat isource name : CDL describes connectivity for LVS: the source is kept with its DC value only, and an LVS deck usually leaves sources out
+inert vsource * : CDL describes connectivity, and only a source's DC value is kept
+inert isource * : CDL describes connectivity, and only a source's DC value is kept
+no model   : CDL names device models but does not define them; LVS takes them from the rule deck
+no *device : CDL describes connectivity for LVS, and has no such element
+no *analysis : CDL is a netlist, not a simulation deck; it has no analyses
+no cond_if : CDL has no conditional blocks
+no cond_elif : CDL has no conditional blocks
+no cond_else : CDL has no conditional blocks
+no lib : CDL has no library sections
+no libsection : CDL has no library sections
+no func : CDL has no user-defined functions
+no statistics : CDL has no statistics block; a parameter varies through agauss(), gauss(), aunif() or unif() in its definition
+no statgroup : CDL has no statistics block; a parameter varies through agauss(), gauss(), aunif() or unif() in its definition
+no vary : CDL has no statistics block; a parameter varies through agauss(), gauss(), aunif() or unif() in its definition
+no native : the statement is another dialect's own, which no kind holds; only that dialect writes it
+no *       : CDL is a netlist, not a simulation deck, and has no such statement
+inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
+
+# A library file has no wrapper around its sections; the name is carried
+# as a comment.
+block library
+  open   "*" "library" name
+  close  "*" "endlibrary"
+end
+caveat library name : CDL has no library wrapper around its sections; it is written as a comment
+caveat subckt inline : CDL has no inline subcircuits; the subcircuit is written as an ordinary one, so the devices in it are named one level deeper
+
+# assumed: the functions a parameter expression may use are SPICE's; what
+# an LVS tool evaluates in a parameter is not settled.
+functions
+  same abs min max sqrt exp pow pwr floor ceil int sgn sin cos tan asin acos atan sinh cosh tanh
+  ln    = log
+  log10 = log10
+end
+
+operators
+  pow "**" "^"                                   # assumed
+end

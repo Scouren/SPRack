@@ -4,21 +4,6 @@
 //! The text of one value is `emit_text.zig`, the keyed parameters of a
 //! pattern `emit_bag.zig`, what it had no place for `emit_losses.zig`;
 //! their functions are methods of `Emit` under the same names.
-//!
-//! Contents:
-//! - `pub const Caps = struct`: `WordCap`, `word`, `FamilyCap`, `family`
-//! - `pub const Emit = struct`
-//!   - the attempt: `Save`, `save`, `restore`, `seq`, `one`
-//!   - the slots: `slot`, `private`, `bound`, `given`, `isImplied`, `val`,
-//!     `present`, `isUsed`, `mark`, `counted`
-//!   - the tokens: `gap`, `tok`
-//!   - the pattern: `anyBound`, `passCount`, `hasSlots`
-//!   - from `emit_text.zig`: `valueText`, `meant`, `exprText`, `vectorText`,
-//!     `checkNumber`, `semantics`, `sourceGrammar`, `signalText`,
-//!     `slotText`, `describe`, `expandDefault`
-//!   - from `emit_losses.zig`: `lost`, `inert`, `lossCount`, `reportLosses`
-//! - `pub fn reasonFor(arena: Allocator, text: []const u8,
-//!   to: []const u8) Allocator.Error![]const u8`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -51,7 +36,7 @@ pub const Caps = struct {
     pub const WordCap = struct { name: []const u8, dialects: []const u8 };
 
     pub fn word(c: *const Caps, name: []const u8) []const u8 {
-        for (c.words) |f| if (std.mem.eql(u8, f.name, name)) return f.dialects;
+        for (c.words) |f| if (schema.eq(f.name, name)) return f.dialects;
         return "";
     }
 
@@ -59,14 +44,51 @@ pub const Caps = struct {
 
     pub fn family(c: *const Caps, fam: []const u8, pol: []const u8) []const u8 {
         for (c.families) |f| {
-            if (std.mem.eql(u8, f.family, fam) and std.mem.eql(u8, f.polarity, pol))
+            if (schema.eq(f.family, fam) and schema.eq(f.polarity, pol))
                 return f.dialects;
         }
         return "";
     }
 };
 
-// tidy: allow-fn(bool-heavy-struct) one Emit per statement attempt, never held in an array
+/// The lines `means` and `says` of the grammars that expressions were
+/// rewritten by: each said once a file, by `notes.meaningsNote`.
+pub const Meanings = struct {
+    /// Where what is kept between statements lives.
+    perm: Allocator,
+    seen: std.AutoArrayHashMapUnmanaged(*const grammar.Meaning, Tally) = .empty,
+
+    pub const Tally = struct {
+        line: u32,
+        n: usize,
+        /// The first expression, as the netlist has it.
+        text: []const u8,
+        source: []const u8,
+        note: expr.Note,
+    };
+
+    pub fn note(
+        m: *Meanings,
+        line: u32,
+        text: []const u8,
+        source: []const u8,
+        n: expr.Note,
+    ) Allocator.Error!void {
+        const entry = try m.seen.getOrPut(m.perm, n.rule.?);
+        if (entry.found_existing) {
+            entry.value_ptr.n += 1;
+            return;
+        }
+        entry.value_ptr.* = .{
+            .line = line,
+            .n = 1,
+            .text = try m.perm.dupe(u8, text),
+            .source = try m.perm.dupe(u8, source),
+            .note = n,
+        };
+    }
+};
+
 pub const Emit = struct {
     g: *const Grammar,
     arena: Allocator,
@@ -87,7 +109,11 @@ pub const Emit = struct {
     again: usize = 0,
     /// Why the last attempt could not write the statement.
     why: []const u8 = "",
-    funcs: ?*const expr.Funcs = null,
+    funcs: ?*const ir.Funcs = null,
+    /// The netlist's names with a dot in them that are no path.
+    flat: ?*const ir.CaselessSet = null,
+    /// Where what an expression was rewritten by is counted.
+    meanings: ?*Meanings = null,
     caps: ?*const Caps = null,
     ordinal: usize = 0,
     quiet: bool = false,
@@ -125,7 +151,7 @@ pub const Emit = struct {
         const class = schema.info(e.st.kind).class;
         if (class != .analysis and class != .control) return false;
         const name = e.slot(idx).name;
-        return std.mem.eql(u8, name, "params") or std.mem.eql(u8, name, "package");
+        return schema.eq(name, "params") or schema.eq(name, "package");
     }
 
     pub fn bound(e: *const Emit, idx: u8) bool {
@@ -152,11 +178,11 @@ pub const Emit = struct {
             if (im.kind != e.st.kind or im.slot != idx) continue;
             if (im.when_slot == grammar.no_slot) break im.text;
             const c = e.st.at(im.when_slot);
-            if (c == .atom and std.mem.eql(u8, c.atom, im.when_atom)) break im.text;
+            if (c == .atom and schema.eq(c.atom, im.when_atom)) break im.text;
         } else return false;
         return switch (e.st.at(idx)) {
-            .atom => |a| std.mem.eql(u8, a, text),
-            .num => |n| n.exp10 == 0 and std.mem.eql(u8, n.digits(), text),
+            .atom => |a| schema.eq(a, text),
+            .num => |n| n.exp10 == 0 and schema.eq(n.digits(), text),
             else => false,
         };
     }
@@ -186,7 +212,7 @@ pub const Emit = struct {
             return;
         }
         if (b.len == 0 or b[b.len - 1] == '\n' or b[b.len - 1] == '(') return;
-        if (std.mem.eql(u8, next, ")")) return;
+        if (schema.eq(next, ")")) return;
         try e.buf.append(e.arena, ' ');
     }
 
@@ -196,11 +222,9 @@ pub const Emit = struct {
     }
 
     pub const valueText = value_text.valueText;
-    pub const meant = value_text.meant;
     pub const exprText = value_text.exprText;
     pub const vectorText = value_text.vectorText;
     pub const checkNumber = value_text.checkNumber;
-    pub const semantics = value_text.semantics;
     pub const sourceGrammar = value_text.sourceGrammar;
     pub const signalText = value_text.signalText;
     pub const slotText = value_text.slotText;
@@ -250,7 +274,7 @@ pub const Emit = struct {
         }
     }
 
-    // tidy: allow(recursion) bounded by the nesting of a pattern (the parser's max_depth)
+    // Recursion: bounded by the nesting of a pattern (the parser's max_depth)
     pub fn hasSlots(items: []const Node) bool {
         for (items) |n| {
             switch (n.tag) {
@@ -285,7 +309,7 @@ pub const Emit = struct {
             .lit => try e.tok(n.text),
             .glue => {
                 try e.buf.appendSlice(e.arena, n.text);
-                e.tight = !std.mem.eql(u8, n.text, ")");
+                e.tight = !schema.eq(n.text, ")");
             },
             .nl => try e.buf.append(e.arena, '\n'),
             .drop => if (e.present(n.slot)) {
@@ -334,6 +358,7 @@ pub const Emit = struct {
     pub const inert = losses.inert;
     pub const lossCount = losses.lossCount;
     pub const reportLosses = losses.reportLosses;
+    pub const reportGiven = losses.reportGiven;
 
     fn taglit(e: *Emit, n: Node) Allocator.Error!bool {
         assert(n.tag == .taglit);
@@ -349,7 +374,7 @@ pub const Emit = struct {
             &e.g.lex,
             n.atom,
         )) |want| want.toFloat() == v.num.toFloat() else false;
-        if (!num_ok and (v != .atom or !std.mem.eql(u8, v.atom, n.atom))) {
+        if (!num_ok and (v != .atom or !schema.eq(v.atom, n.atom))) {
             if (v == .atom)
                 e.why = try e.arena.print("{s} = {s}", .{ e.slot(n.slot).name, v.atom });
             return false;
@@ -382,7 +407,7 @@ pub const Emit = struct {
         if (n.bare and v == .str and std.mem.indexOfAny(u8, v.str, " \t\"'") == null)
             text = v.str;
         // `name!`: in lower case, a rename where that changes it.
-        if (n.bare and std.mem.eql(u8, e.slot(n.slot).name, "name")) text = try e.lowered(text);
+        if (n.bare and schema.eq(e.slot(n.slot).name, "name")) text = try e.lowered(text);
         if (n.prefix.len > 0) text = try e.prefixed(n, text);
         try e.tok(text);
         e.mark(n.slot);
@@ -462,7 +487,7 @@ pub const Emit = struct {
         assert(n.prefix.len > 0);
         // A module's letter (Xyce `Y<module>`) is part of the form,
         // not a new name.
-        if (!std.mem.eql(u8, e.slot(n.slot).name, "name")) {
+        if (!schema.eq(e.slot(n.slot).name, "name")) {
             return e.arena.print(
                 "{c}{s}{s}",
                 .{ std.ascii.toUpper(n.prefix[0]), n.prefix[1..], text },
@@ -492,7 +517,7 @@ pub const Emit = struct {
     /// `text` in lower case (`name!`): a rename, said, where it had capitals.
     fn lowered(e: *Emit, text: []const u8) Allocator.Error![]const u8 {
         const low = try std.ascii.allocLowerString(e.arena, text);
-        if (std.mem.eql(u8, low, text)) return text;
+        if (schema.eq(low, text)) return text;
         e.renames += 1;
         if (!e.quiet)
             e.report.add(.info, .rename, e.st.line, "renamed '{s}' to '{s}': {s} finds it " ++

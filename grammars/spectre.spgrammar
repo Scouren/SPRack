@@ -34,10 +34,13 @@ lexer
   quotes     '"' string          # parameters t2="a*3" is a string (0 as a number); r="2*rv" is refused
   values     idents
   scale      M=6 T=12 G=9 k=3 K=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
-  readscale  _=0 %=-2 c=-2   # the User Guide's scale factors (13.1.1; docs/verification.md 4.39), not run
+  readscale  _=0 %=-2 c=-2   # the User Guide's scale factors (13.1.1), not run
   units      after-scale
   numbers    strict           # version=3.3.0 does not load
 end
+
+verilog-a source : ahdl_include takes a .va source
+verilog   none : Spectre runs digital Verilog only in a mixed-signal (AMS) run, which this grammar does not write
 
 # In every file, included ones too.
 header
@@ -70,6 +73,12 @@ names
   ident   "A-Za-z0-9_!" "A-Za-z0-9_!"
   escape  each "\"
 end
+
+# Spectre Circuit Simulator User Guide, Subcircuits: a subcircuit reads its
+# own parameters and those of the netlist around its definition. Documented,
+# not measured.
+lookup own top
+
 
 block subckt
   open   [ inline:"inline"=yes ] "subckt" name ["("] ports* [")"] -dirs
@@ -162,7 +171,7 @@ read  opaque    = _ ["("] _* [")"] ( "pss" | "pac" | "pnoise" | "pxf" | "psp" | 
 
 # With a model of its own the device keeps it; these forms are write-only
 # because any two-terminal instance would match them when reading. An
-# inductor's: docs/verification.md 9.6.
+# inductor's.
 write resistor  = name "(" pos neg ")" master { r=r ...params }
 write capacitor = name "(" pos neg ")" master { c=c ...params }
 write inductor  = name "(" pos neg ")" master { l=l ...params }
@@ -188,12 +197,23 @@ rule  cswitch   = name ["("] pos neg [")"] master { probe=vsrc! region=state }
 # Each form below was loaded in Spectre 25.10.
 rule  relay     = name ["("] pos neg cpos cneg [")"] "relay" {...params}
 # A port is a source with a series resistance and a port number.
-rule  vsource   = name ["("] pos neg [")"] "port" { num=portnum! r=z0 dc=dc mag=acmag phase=acphase type=wave val0=val0 val1=val1 delay=delay rise=rise fall=fall width=width period=period sinedc=sinedc ampl=ampl freq=freq damp=damp sinephase=sphase td1=td1 tau1=tau1 td2=td2 tau2=tau2 wave=[pwl] pacmag=pacmag fundname="fundname" ...params }
+# No `wave` list written: a SPICE port's would have to be halved, value by value.
+write vsource   = name ["("] pos neg [")"] "port" { num=portnum! r=z0 dc=dc mag=acmag phase=acphase type=wave val0=val0 val1=val1 delay=delay rise=rise fall=fall width=width period=period sinedc=sinedc ampl=ampl freq=freq damp=damp sinephase=sphase td1=td1 tau1=tau1 td2=td2 tau2=tau2 pacmag=pacmag fundname="fundname" ...params }
+read  vsource   = name ["("] pos neg [")"] "port" { num=portnum! r=z0 dc=dc mag=acmag phase=acphase type=wave val0=val0 val1=val1 delay=delay rise=rise fall=fall width=width period=period sinedc=sinedc ampl=ampl freq=freq damp=damp sinephase=sphase td1=td1 tau1=tau1 td2=td2 tau2=tau2 wave=[pwl] pacmag=pacmag fundname="fundname" ...params }
+# Its values are those across a load of r, half the open-circuit ones that a
+# SPICE port gives (measured: dc=1 at r=50 into 150 ohms is 1.5 V; mag, pulse
+# and sine the same).
+convert vsource z0 : dc = dc / 2
+convert vsource z0 : acmag = acmag / 2
+convert vsource z0 : val0 = val0 / 2
+convert vsource z0 : val1 = val1 / 2
+convert vsource z0 : sinedc = sinedc / 2
+convert vsource z0 : ampl = ampl / 2
 # A one-input polynomial is pvcvs or pvccs with the coefficients as a list.
-# The master says which; a SPICE source says it by its letter, so these
-# forms are written only.
-write ctlsrc    = name~"E" "(" pos neg cpos#1 cneg#1 ")" form:"pvcvs"=poly -dim { coeffs=[coeffs]! }
-write ctlsrc    = name~"G" "(" pos neg cpos#1 cneg#1 ")" form:"pvccs"=poly -dim { coeffs=[coeffs]! }
+# The master says which; a SPICE source says it by its letter, so one whose
+# name has another is read as an instance.
+rule  ctlsrc    = name~"E" "(" pos neg cpos#1 cneg#1 ")" form:"pvcvs"=poly -dim { coeffs=[coeffs]! }
+rule  ctlsrc    = name~"G" "(" pos neg cpos#1 cneg#1 ")" form:"pvccs"=poly -dim { coeffs=[coeffs]! }
 rule  instance  = name ["("] nodes+ [")"] master {...params}
 
 switch "simulator lang=spice" -> hspice
@@ -211,12 +231,11 @@ end
 caveat statgroup scope=*element : Spectre varies netlist parameters (vary), not every element of a type; an HSPICE element variation has no form here (#57)
 # A uniform distribution's N is its half width; an std given instead is
 # turned into N with a factor of sqrt(3) (the User Guide 13.1.1: unif(mean-N,
-# mean+N), std=N/sqrt(3); docs/verification.md 4.39).
+# mean+N), std=N/sqrt(3)).
 rule  vary      = "vary" param { dist=dist std=std N=range ...params }
 rule  correlate = "correlate" { param=[names]! cc=cc ...params }
 # Without variations=, Spectre varies the process block alone: a mismatch
-# block's parameters keep their nominal values (Spectre 25.10, 200 runs,
-# docs/verification.md 4.42). A run from another dialect, which varies both,
+# block's parameters keep their nominal values (Spectre 25.10, 200 runs). A run from another dialect, which varies both,
 # is written with variations=all.
 block montecarlo
   open   name?mc$# "montecarlo" { numruns=runs seed=seed variations=variations?all ...params } "{"
@@ -249,12 +268,11 @@ no disto   : Spectre has no SPICE-style .DISTO analysis; distortion is found wit
 # The User Guide (13.1.1) has no charge tolerance: no chgtol, and no charge
 # among the quantities whose abstol a quantity statement sets. Its LTE
 # tolerance is the Newton tolerance times lteratio (default 3.5), not yet
-# measured against SPICE's trtol (docs/verification.md 4.39).
+# measured against SPICE's trtol.
 no options trtol  : Spectre's truncation-error factor is lteratio, on a Newton tolerance of its own (default 3.5 where SPICE's trtol is 7); the two are not measured to give the same step
 no options chgtol : Spectre has no charge tolerance: its quantity statement sets abstol for current, voltage, flux, power, temperature and unitless quantities, not charge
 no measure : Spectre's own language has no measure statement; measurements are written in MDL or done in the waveform calculator
 no xspice : XSPICE code models are ngspice's; this grammar has no form for them
-no verilog : Spectre runs digital Verilog only in a mixed-signal (AMS) run, which this grammar does not write
 inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
 # analyses (b3)
 implied pnoise ref = 0
@@ -290,11 +308,15 @@ unique param  : Spectre stops on a redefinition where SPICE keeps the last value
 unique master : Spectre takes the subcircuit, where the SPICE device letter picks the model
 
 # What an EXP source means by a value left out, measured in Spectre 25.10
-# with a start of 0 (docs/verification.md 4.18): TD1 is 0, TAU1 and TAU2 a
+# with a start of 0: TD1 is 0, TAU1 and TAU2 a
 # hundredth of the stop time (not the step), and without a TD2 the source
 # does not fall within the run.
 implied vsource td1 = 0 wave=exp
 implied isource td1 = 0 wave=exp
+# Measured: a pulse without a width stays up, one of width 0 is over at once.
+# A sine without a frequency is flat, so there is no line for it.
+omitted vsource width wave=pulse : tran.stop
+omitted isource width wave=pulse : tran.stop
 omitted vsource tau1 wave=exp : tran.stop / 100
 omitted isource tau1 wave=exp : tran.stop / 100
 omitted vsource td2 wave=exp : tran.stop
@@ -327,6 +349,24 @@ signals
   v = "%"
 end
 
+# Measured, a sine, a pulse and a PWL each with a DC value and without one.
+wavedc start : a source with no dc is its waveform's at time 0
+
+# Measured on 25.1 ISR13: nutascii is one file of a plot an analysis; a name
+# the model lacks is a warning and is not in it. The axis of a dc sweep is
+# always dc, and an outer sweep makes a plot of each of its points.
+run spectre
+  version -V
+  command -format nutascii -raw {raw} +log {log} {deck}
+  raw     *=out.raw
+  sweep   dc
+  vector  i     = "%:p"
+  vector  p.id  = "%1:ids"
+  vector  p     = "%1:%2"
+  vector  v     = "%"
+end
+digitname letter : `1 (d g 0 0) nm` is a syntax error in Spectre 25.1
+
 functions
   same abs min max sqrt exp pow pwr floor ceil int nint sgn db sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh hypot fmod v i
   sign2 = sign
@@ -335,7 +375,7 @@ functions
 end
 
 differs pow : a negative base with a fractional exponent stops the run instead of giving a value
-# pwr keeps the sign of a negative base: pwr(-2,2) is -4 (docs/verification.md 4.3).
+# pwr keeps the sign of a negative base: pwr(-2,2) is -4.
 means pwr(x, y) = sign2(pow(abs(x),y),x)
 
 variables
@@ -352,8 +392,34 @@ operators
   xor "^"
   ternary "?"
   not "!"
+  band "&"
+  bor "|"
   ne " != "
 end
+
+# A minus binds after the power, -2**2 is -4. How a power of a power
+# is taken was not measured: it is written in parentheses.
+precedence
+  pow right alone
+  sign not
+  mul div
+  add sub
+  lt gt le ge
+  eq ne
+  band
+  xor
+  bor
+  and
+  or
+  ternary right
+end
+
+says x % y = fmod(x,y)
+says x \ y = int(x/y)
+says sqr(x) = x*x
+says stp(x) = x>0 ? 1 : 0
+says uramp(x) = max(x,0)
+says limit(x, y, z) = min(max(x,y),z)
 
 models
   resistor   = resistor
@@ -423,7 +489,7 @@ params resistor
   noisy = isnoisy
 end
 # No q: the Components Reference (23.1) lists no charge among the
-# capacitor's instance parameters (docs/verification.md 4.39).
+# capacitor's instance parameters.
 params capacitor
   same ic l m>0 scale tc1 tc2 w
   dtemp = dtemp trise
@@ -462,15 +528,28 @@ rerun alter
 # Measured with a 1k resistor of tc1=0.01: 27 each, and independent.
 implied options tnom = 27
 implied options temp = 27
+implied options gmin = 1e-12
+# Measured in 25.10: a capacitor's ic= starts a tran, plays no part in dc and
+# ac, and none in a tran with skipdc=yes, which starts at 0 V.
+initial ic tran : Spectre starts a transient from an ic statement, and a dc analysis takes none
+initial solved : Spectre starts a transient from the devices' ic= only where it solves the DC point first, not with skipdc=yes
+# Spectre Circuit Simulator Reference, options: with errpreset=moderate, the
+# default. Documented, not measured. It has no charge tolerance, and its
+# truncation-error factor is another quantity (`no options` above).
+tolerances
+  reltol = 1e-3
+  abstol = 1e-12
+  vntol  = 1e-6
+end
 # No step-cap option: HSPICE's DELMAX is the tran maximum step (ngspice.spgrammar).
 move options.delmax -> tran.maxstep oneway
 
 # A model card's parameters that were measured, by ngspice name. A resistor's
-# ETCH and ETCHL, with RSH=1000 at five L and W (docs/verification.md 4.13):
+# ETCH and ETCHL, with RSH=1000 at five L and W:
 # ngspice's NARROW and SHORT, each taken off twice. NARROW and SHORT
 # themselves are ignored here with a warning. An inductor's L, the inductance
 # of a line that gives none, which ngspice calls IND (IND itself is ignored
-# here with a warning), and its TC1 (docs/verification.md 9.6).
+# here with a warning), and its TC1.
 modelparams resistor
   narrow = etch
   short  = etchl
@@ -479,7 +558,11 @@ modelparams inductor
   same tc1
   ind = l
 end
-noparam inductor lscale error : Xyce's inductor card L multiplies the line's inductance (docs/verification.md 9.1); Spectre's card has no such multiplier, so the inductance is the line's alone
+# Run: of two bins that meet at 1u, a device of w=1.6u nf=2 gets the first,
+# whatever the options say of wnflag.
+bins finger : Spectre picks a bin by the width of one finger, W/NF, and has no option to pick it by the whole width
+inert options wnflag : Spectre picks a bin of a model by the width of one finger, whatever the options
+noparam inductor lscale error : Xyce's inductor card L multiplies the line's inductance; Spectre's card has no such multiplier, so the inductance is the line's alone
 computes resistor narrow short : R = RSH (L - 2 ETCHL) / (W - 2 ETCH)
 no pattern : Spectre names a bit pattern on the source itself (type=bit data=); HSPICE's .PAT has no form here
 no fft : Spectre has no FFT statement; a spectrum is post-processing of the transient result

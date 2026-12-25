@@ -1,8 +1,5 @@
 //! The `models ... end` section: each model family's spellings as a
 //! `.model` card of this dialect, `family [polarity] = spelling | spelling`.
-//!
-//! Contents:
-//! - `pub fn models(c: *C, g: *Grammar, lines: *Lines) Error!void`
 
 const std = @import("std");
 const schema = @import("schema");

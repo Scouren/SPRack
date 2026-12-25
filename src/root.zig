@@ -5,25 +5,6 @@
 //! one dialect, compiled when the binary is built into the tables a reader
 //! and a writer run on; a `.spgrammar` file named by path is compiled when
 //! asked for (`resolve`).
-//!
-//! Contents:
-//! - modules: `schema`, `ir`, `grammar`, `lexer`, `reader`, `writer`, `expr`,
-//!   `json`, `project`, `stats`, `alter`, `stream`
-//! - `pub const Grammar`, `pub const dialect_count`, `pub const grammars`
-//! - `pub const caps: writer.Caps`
-//! - `pub const LoadError`, `pub const TranslateError`
-//! - `pub const find`, `pub const internDialect`, `pub const dialectName`
-//! - `pub fn isGrammarPath(name: []const u8) bool`
-//! - `pub fn resolve(arena, io, name, diag) LoadError!*const Grammar`
-//! - `pub fn Dialect(comptime name: []const u8) type` with `spec`, `read`, `write`
-//! - `pub fn read(arena, g, src, report) Allocator.Error!ir.Netlist`
-//! - `pub fn write(arena, g, out, nl, report) !void`
-//! - `pub fn readIn(arena, g, src, report, env) Allocator.Error!ir.Netlist`
-//! - `pub fn writeIn(arena, g, out, nl, report, env) !void`
-//! - `pub fn sameTranslation(arena, g, src, back) Allocator.Error!bool`
-//! - `pub fn withoutInert(arena, g, nl) Allocator.Error!ir.Netlist`
-//! - `pub fn translate(arena, from, to, src, out, report) TranslateError!void`
-//! - `pub fn translateAlloc(arena, from, to, src, report) TranslateError![]const u8`
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -38,6 +19,7 @@ pub const reader = @import("reader");
 pub const writer = @import("writer");
 pub const expr = @import("expr");
 pub const json = @import("json");
+pub const results = @import("results");
 pub const project = @import("project");
 pub const stats = @import("stats");
 pub const alter = @import("alter");
@@ -47,9 +29,16 @@ pub const Grammar = grammar.Grammar;
 
 pub const dialect_count = dialects.count;
 
-/// One compiled grammar per `.spgrammar` file, in file name order: the
-/// table itself, so a grammar found by name is one of these by address.
+/// Every compiled grammar: the table itself, so a grammar found by name is
+/// one of these by address.
 pub const grammars: *const [dialect_count]Grammar = &dialects.grammars;
+
+/// Those of the simulators, one a `.spgrammar` file, in file name order: what
+/// a list of dialects names.
+pub const simulators: []const Grammar = dialects.grammars[0..dialects.simulators];
+
+/// The others: netlist formats (`format cdl`).
+pub const formats: []const Grammar = dialects.grammars[dialects.simulators..];
 
 /// Which dialects can write each kind, each model family and each word of
 /// an expression, worked out when compiling from the grammars themselves.
@@ -58,6 +47,15 @@ pub const caps: writer.Caps = .{
     .families = familyCaps(),
     .words = wordCaps(),
     .grammars = grammars,
+};
+
+/// The dialects and the formats by name, for the message that one is not.
+pub const known: []const u8 = blk: {
+    var text: []const u8 = "Built in:";
+    for (simulators) |g| text = text ++ " " ++ g.name;
+    text = text ++ "; the formats";
+    for (formats) |g| text = text ++ " " ++ g.name;
+    break :blk text;
 };
 
 pub const LoadError = error{ UnknownDialect, CannotRead, BadGrammar, TooManyDialects, OutOfMemory };
@@ -99,6 +97,7 @@ pub fn resolve(
     };
     const g = try arena.create(Grammar);
     g.* = try grammar.compile(arena, src, name, diag);
+    try grammar.complete(arena, g, name, diag);
     assert(g.name.len > 0);
     if (try internDialect(g.name) == null) {
         diag.msg = try std.fmt.allocPrint(
@@ -191,12 +190,19 @@ pub fn sameTranslation(
     // What the target says it does not keep (`inert kind slot`) is not
     // what it is asked to give back.
     const kept = try withoutInert(arena, g, src);
-    const d = try writer.defaultOptions(arena, g, &kept) orelse return ir.sameCircuit(&kept, back);
+    // The options stated for the source's simulator are not its netlist's.
+    var used: [schema.kind_count]bool = @splat(false);
+    writer.markUsed(kept.stmts, &used);
+    var list: std.ArrayList(ir.Stmt) = try .initCapacity(arena, kept.stmts.len + 2);
+    if (try writer.defaultOptions(arena, g, &kept)) |d| list.appendAssumeCapacity(d);
+    if (try writer.tolerances(arena, g, &kept, &used)) |t| list.appendAssumeCapacity(t);
+    list.appendSliceAssumeCapacity(kept.stmts);
     var with = kept;
-    with.stmts = try arena.alloc(ir.Stmt, src.stmts.len + 1);
-    with.stmts[0] = d;
-    @memcpy(with.stmts[1..], kept.stmts);
-    return ir.sameCircuit(&with, back);
+    const stmts = try writer.wavedc.meant(arena, g, src.dialect, list.items);
+    with.stmts = try ir.allBySteps(arena, stmts);
+    var kept_back = try withoutInert(arena, g, back);
+    kept_back.stmts = try ir.allBySteps(arena, kept_back.stmts);
+    return ir.sameCircuit(&with, &kept_back);
 }
 
 /// `nl` with the slots `g` says it does not keep (`inert kind slot : text`)
@@ -242,7 +248,7 @@ pub fn translateAlloc(
 
 // ---- private ----
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn clearInert(arena: Allocator, g: *const Grammar, stmts: []ir.Stmt) Allocator.Error![]ir.Stmt {
     if (g.inerts.len == 0) return stmts;
     const out = try arena.dupe(ir.Stmt, stmts);
@@ -253,6 +259,15 @@ fn clearInert(arena: Allocator, g: *const Grammar, stmts: []ir.Stmt) Allocator.E
             try st.own(arena);
             try st.set(arena, i, .none);
         }
+        // An option of the dialect's own (HSPICE's PARHIER).
+        if (st.kind != .options or st.get("params") != .params) continue;
+        var ps: std.ArrayList(ir.Param) = .empty;
+        const all = st.get("params").params;
+        for (all) |p| if (g.inertReason(.options, p.key) == null) try ps.append(arena, p);
+        if (ps.items.len == all.len) continue;
+        try st.own(arena);
+        const left: ir.Value = if (ps.items.len > 0) .{ .params = ps.items } else .none;
+        try st.set(arena, schema.slot(.options, "params"), left);
     }
     // One statement for each, as given.
     assert(out.len == stmts.len);
@@ -281,8 +296,8 @@ fn kindCaps() [schema.kind_count][]const u8 {
     var kinds: [schema.kind_count][]const u8 = undefined;
     for (schema.table, &kinds) |info, *names| {
         names.* = "";
-        for (grammars) |g| {
-            if (g.variant_of.len == 0 and g.canWrite(info.kind)) names.* = joined(names.*, g.name);
+        for (simulators) |g| {
+            if (g.canWrite(info.kind)) names.* = joined(names.*, g.name);
         }
     }
     return kinds;
@@ -295,8 +310,8 @@ fn familyCaps() []const writer.Caps.FamilyCap {
     for (schema.families) |f| {
         for ([_][]const u8{ "", "n", "p", "npn", "pnp" }) |polarity| {
             var names: []const u8 = "";
-            for (grammars) |g| {
-                if (g.variant_of.len == 0 and g.hasModel(f.name, polarity))
+            for (simulators) |g| {
+                if (g.hasModel(f.name, polarity))
                     names = joined(names, g.name);
             }
             if (names.len == 0) continue;
@@ -320,9 +335,7 @@ fn wordCaps() []const writer.Caps.WordCap {
     for (.{ "functions", "variables", "operators" }) |field| {
         for (@field(schema, field)) |name| {
             var names: []const u8 = "";
-            for (grammars) |g| {
-                // A variant is its base for another reader: not named apart.
-                if (g.variant_of.len > 0) continue;
+            for (simulators) |g| {
                 for (@field(g, field)) |e| {
                     if (std.mem.eql(u8, e.canon, name)) names = joined(names, g.name);
                 }
@@ -347,5 +360,4 @@ test {
     _ = stats;
     _ = alter;
     _ = stream;
-    _ = @import("tests.zig");
 }

@@ -10,25 +10,8 @@
 //! `types.zig` (the rows), `tables.zig` (`Grammar`), `index.zig` (the read
 //! index), `context.zig` (what the compiler shares), `parser.zig`
 //! (patterns), and one file a family of directives: `lexer.zig`,
-//! `sections.zig`, `rules.zig`, `models.zig`, `spellings.zig`, `facts.zig`,
-//! `formulas.zig`, `cards.zig`, `netlist.zig`, `rewrite.zig`.
-//!
-//! Contents:
-//! - `pub fn compile(gpa: Allocator, src: []const u8, file: []const u8, diag: *Diag) Error!Grammar`
-//! - from `tables.zig`: `Grammar`
-//! - from `context.zig`: `Diag`, `Error`
-//! - from `index.zig`: `ReadIndex`, `mentions`
-//! - from `types.zig`, the pattern: `Node`, `NodeTag`, `BagEntry`, `BagForm`,
-//!   `Rule`, `Dir`, `Block`, `no_slot`, `wild_slot`
-//! - from `types.zig`, the lexer: `LexCfg`, `Scale`, `OddScale`
-//! - from `types.zig`, the directives: `Absent`, `Caveat`, `Check`, `Computes`,
-//!   `Convert`, `Differs`, `Each`, `Edge`, `EnumMap`, `EnumPair`, `Fill`, `Implied`,
-//!   `Inert`, `Means`, `Merge`, `ModelEntry`, `ModelKv`, `ModelParamTable`,
-//!   `ModelSpelling`, `ModelWhen`, `Modules`, `Names`, `Respell`, `Move`, `Needs`, `NoFamily`,
-//!   `NoParam`, `Once`,
-//!   `Omitted`, `Own`, `ParamTable`, `Plugin`, `RawBlock`, `Require`,
-//!   `Reserved`, `Rewrite`, `SignalForm`, `Spellings`, `Spread`, `Switch`,
-//!   `Threshold`, `Topo`, `UniqueAnalysis`, `Wrap`, `paramsOpen`
+//! `sections.zig`, `rules.zig`, `models.zig`, `spellings.zig`, `meanings.zig`,
+//! `facts.zig`, `formulas.zig`, `cards.zig`, `netlist.zig`, `rewrite.zig`.
 
 const std = @import("std");
 const schema = @import("schema");
@@ -36,9 +19,12 @@ const Allocator = std.mem.Allocator;
 const cards = @import("cards.zig");
 const context = @import("context.zig");
 const facts = @import("facts.zig");
+const support = @import("support.zig");
+const run = @import("run.zig");
 const formulas = @import("formulas.zig");
 const index = @import("index.zig");
 const lexer = @import("lexer.zig");
+const meanings = @import("meanings.zig");
 const models = @import("models.zig");
 const netlist = @import("netlist.zig");
 const parser = @import("parser.zig");
@@ -86,7 +72,8 @@ pub const EnumPair = types.EnumPair;
 pub const Fill = types.Fill;
 pub const Implied = types.Implied;
 pub const Inert = types.Inert;
-pub const Means = types.Means;
+pub const Meaning = types.Meaning;
+pub const When = types.When;
 pub const Merge = types.Merge;
 pub const ModelEntry = types.ModelEntry;
 pub const ModelKv = types.ModelKv;
@@ -115,6 +102,11 @@ pub const Spread = types.Spread;
 pub const Each = types.Each;
 pub const Switch = types.Switch;
 pub const Threshold = types.Threshold;
+pub const Takes = types.Takes;
+pub const Tolerance = types.Tolerance;
+pub const Lookup = types.Lookup;
+pub const Initial = types.Initial;
+pub const Derived = types.Derived;
 pub const Topo = types.Topo;
 pub const UniqueAnalysis = types.UniqueAnalysis;
 pub const Wrap = types.Wrap;
@@ -144,6 +136,8 @@ const Head = enum {
     threshold,
     computes,
     edge,
+    unscaled,
+    bins,
     noparam,
     convert,
     invalid,
@@ -151,11 +145,26 @@ const Head = enum {
     omitted,
     libsections,
     variation,
-    variant,
     unique,
     hoist,
     models,
     implied,
+    tolerances,
+    takes,
+    modulecard,
+    run,
+    digitname,
+    stepcount,
+    wavedc,
+    nobins,
+    @"verilog-a",
+    verilog,
+    initial,
+    poly,
+    lookup,
+    multiplier,
+    states,
+    derived,
     @"enum",
     move,
     merge,
@@ -167,6 +176,8 @@ const Head = enum {
     modelparams,
     differs,
     means,
+    says,
+    precedence,
     @"switch",
     requires,
     reserved,
@@ -221,8 +232,12 @@ pub fn compile(gpa: Allocator, src: []const u8, file: []const u8, diag: *Diag) E
     var have_lexer = false;
     while (lines.next()) |line| {
         const head, const rest = splitHead(line);
-        if (std.mem.eql(u8, head, "dialect")) {
+        const format = std.mem.eql(u8, head, "format");
+        if (format or std.mem.eql(u8, head, "dialect")) {
+            // The next one of the file (`next`).
+            if (!std.mem.eql(u8, c.name, "?")) break;
             c.name = rest;
+            g.format = format;
         } else if (std.mem.eql(u8, head, "lexer")) {
             g.lex = try parseLexer(c, &lines);
             c.comments = g.lex.line_comments;
@@ -247,9 +262,40 @@ pub fn compile(gpa: Allocator, src: []const u8, file: []const u8, diag: *Diag) E
     if (g.modules != null) for ([_]schema.Kind{ .subckt, .instance, .verilog, .ports }) |k| {
         g.read_index.writes |= ReadIndex.kindBit(k);
     };
+    try support.settle(c, &g);
     // The index lists every rule once in `all`.
     std.debug.assert(g.read_index.all.len == g.rules.len);
     return g;
+}
+
+pub const complete = support.complete;
+pub const Run = types.Run;
+pub const StepCount = types.StepCount;
+pub const paths = @import("paths.zig");
+pub const WaveDc = types.WaveDc;
+
+/// The formats a file defines after its dialect: from its next `format`
+/// line on, as many blank lines before it as the file has, so that a
+/// message names the line of the file. Null when there is no other.
+pub fn next(gpa: Allocator, src: []const u8) Allocator.Error!?[]const u8 {
+    var lines = std.mem.splitScalar(u8, src, '\n');
+    var met = false;
+    var n: usize = 0;
+    while (lines.next()) |line| : (n += 1) {
+        const starts = std.mem.startsWith(u8, line, "dialect ") or
+            std.mem.startsWith(u8, line, "format ");
+        if (!starts) continue;
+        if (!met) {
+            met = true;
+            continue;
+        }
+        const from = @intFromPtr(line.ptr) - @intFromPtr(src.ptr);
+        const out = try gpa.alloc(u8, n + src.len - from);
+        @memset(out[0..n], '\n');
+        @memcpy(out[n..], src[from..]);
+        return out;
+    }
+    return null;
 }
 
 // ---- private ----
@@ -282,13 +328,29 @@ fn directive(
         .rule, .read, .write => try rules.rule(c, g, no, head, rest, defs.*),
         .define => try rules.define(c, no, rest, defs),
         .caveat => try facts.caveat(c, g, no, rest),
-        .inert => try facts.inert(c, g, no, rest),
+        .inert => if (!try support.restOf(c, g, no, true, rest)) try facts.inert(c, g, no, rest),
         .implied => try facts.implied(c, g, no, rest),
+        .tolerances => try facts.tolerances(c, g, lines),
+        .takes => try facts.takes(c, g, no, rest),
+        .bins => try cards.bins(c, g, no, rest),
+        .nobins => g.no_bins = std.mem.trimStart(u8, rest, ": "),
+        .modulecard => g.module_card = std.mem.trimStart(u8, rest, ": "),
+        .poly => try netlist.poly(c, g, no, rest),
+        .initial => try facts.initial(c, g, no, rest),
+        .lookup => try netlist.lookup(c, g, no, rest),
+        .multiplier => try netlist.multiplier(c, g, no, rest),
+        .states => try netlist.states(c, g, no, rest),
+        .derived => try netlist.derived(c, g, no, rest),
         .@"enum" => try facts.enumMap(c, g, no, rest),
         .respell => try facts.respell(c, g, no, rest),
         .move => try facts.move(c, g, no, rest),
         .merge => try facts.merge(c, g, no, rest),
-        .no => try facts.absent(c, g, no, rest),
+        .no => if (!try support.restOf(c, g, no, false, rest)) try facts.absent(c, g, no, rest),
+        .run => try run.run(c, g, lines, rest),
+        .digitname => try netlist.digitname(c, g, no, rest),
+        .stepcount => try formulas.stepcount(c, g, no, rest),
+        .wavedc => try facts.wavedc(c, g, no, rest),
+        .@"verilog-a", .verilog => try support.hdl(c, g, no, head, rest),
         .invalid => try facts.invalid(c, g, no, rest),
         .default => try facts.default(c, g, no, rest),
         .convert => try formulas.convert(c, g, no, rest),
@@ -296,10 +358,10 @@ fn directive(
         .threshold => try cards.threshold(c, g, no, rest),
         .computes => try cards.computes(c, g, no, rest),
         .edge => try cards.edge(c, g, no, rest),
+        .unscaled => try cards.unscaled(c, g, no, rest),
         .noparam => try cards.noparam(c, g, no, rest),
         .libsections => try netlist.libsections(c, g, no, rest),
         .variation => try netlist.variation(c, g, no, rest),
-        .variant => try netlist.variant(c, g, no, rest),
         .unique => try netlist.unique(c, g, no, rest),
         .hoist => try netlist.hoist(c, g, no, rest),
         .@"switch" => try netlist.switchTo(c, g, no, rest),
@@ -316,8 +378,10 @@ fn directive(
         .operators => try spellings.operators(c, g, lines),
         .params => try spellings.params(c, g, lines, rest),
         .modelparams => try spellings.modelparams(c, g, lines, rest),
-        .differs => try spellings.differs(c, g, no, rest),
-        .means => try spellings.means(c, g, no, rest),
+        .differs => try meanings.differs(c, g, no, rest),
+        .means => g.means = try meanings.meaning(c, g.means, no, head, rest),
+        .says => g.says = try meanings.meaning(c, g.says, no, head, rest),
+        .precedence => try meanings.precedence(c, g, lines),
         .rewrite => try rewrite.rewrite(c, g, lines, rest),
         .plugin => try rewrite.plugin(c, g, lines, rest),
     }

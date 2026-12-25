@@ -9,8 +9,7 @@
     # zls master tracks Zig master; built with the same Zig as the shell.
     zls.url = "github:zigtools/zls";
     zls.inputs.nixpkgs.follows = "nixpkgs";
-    # The audited corpus (tests/, see tools/corpus-baseline.tsv) and the
-    # reference simulators vacask and openvaf-r.
+    # The conformance suite (tests/suite.py) and openvaf-r.
     # git+https, not github: GitHub's tarball of one commit gave ESPice two NAR hashes.
     conformance.url = "git+https://github.com/Scouren/Conformance-Suite?ref=main&rev=4d565dd4e7ca6e7304a3619031df6c17846ae1f1";
     conformance.inputs.nixpkgs.follows = "nixpkgs";
@@ -122,7 +121,7 @@
           target:
           pkgs.stdenvNoCC.mkDerivation {
             pname = "sprack-python-${target}";
-            version = "0.1.0";
+            version = builtins.head (builtins.match ".*\\.version = \"([0-9.]+)\".*" (builtins.readFile ./build.zig.zon));
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
@@ -130,11 +129,10 @@
                 ./build.zig.zon
                 ./src
                 ./grammars
-                # build.zig imports the lint step and runs the grammar compiler;
-                # the lint step runs its Python checkers.
-                ./lint
+                # build.zig imports the first and runs the others.
+                ./tests/cli.zig
+                ./tools/lint.py
                 ./tools/grammar_gen.zig
-                ./tools/derive_grammar.py
                 (pkgs.lib.fileset.fileFilter (f: f.hasExt "py" || f.hasExt "json") ./python)
               ];
             };
@@ -201,6 +199,9 @@
           cmakeFlags = [
             "-DCMAKE_BUILD_TYPE=Release"
             "-DOPENVAF_DIR=${refPkgs.openvaf-r}/bin"
+            # Not the builder's CPU, openvaf-r's default: a cached build of
+            # AVX-512 modules stops with SIGILL on a CPU without it.
+            "-DOPENVAF_OPTIONS=--target_cpu=generic"
             "-DTOMLPP_DIR=${pkgs.tomlplusplus}"
             "-DSuiteSparse_DIR=${pkgs.suitesparse}"
           ];
@@ -219,9 +220,7 @@
             zig
             pkgs.python3
             pkgs.python3Packages.pip # pip wheel . (pyproject.toml)
-          ]
-          # zig build coverage (issue 65); kcov is packaged for Linux only.
-          ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.kcov;
+          ];
           shellHook = ''export ZIG_GLOBAL_CACHE_DIR="''${XDG_CACHE_HOME:-$HOME/.cache}/zig-${builtins.baseNameOf zig}"'';
         };
       in
@@ -275,33 +274,6 @@
             SPRACK_SUITE = conformance;
             inherit (ci) shellHook;
           };
-        }
-        # LTspice (unfree) runs under wine, which nixpkgs packages for
-        # x86_64-linux only: `nix develop .#ltspice -c tools/ltspice-batch.sh
-        # deck.net` leaves deck.log and deck.raw beside the deck. The first
-        # run unpacks LTspice's library into $LTSPICE_STATE (about a minute).
-        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
-          ltspice =
-            let
-              unfree = import nixpkgs {
-                inherit system;
-                config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "ltspice";
-              };
-            in
-            pkgs.mkShell {
-              inputsFrom = [ ci ];
-              # wine64 is the wine the ltspice package itself runs on.
-              packages = [
-                pkgs.wine64
-                pkgs.xvfb-run
-              ];
-              # The program itself, not the package's launcher: that one
-              # returns at once and puts -ini first, which turns -b off.
-              LTSPICE_EXE = "${unfree.ltspice}/libexec/ltspice/LTspice.exe";
-              shellHook = ci.shellHook + ''
-                export LTSPICE_STATE="''${XDG_CACHE_HOME:-$HOME/.cache}/sprack-ltspice"
-              '';
-            };
         };
       }
     );

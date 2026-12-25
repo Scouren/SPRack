@@ -6,13 +6,6 @@
 //! writes the `registry` module) and never change. The name table grows: a
 //! grammar loaded at run time or a name met in JSON takes the next index and
 //! keeps it for the life of the process.
-//!
-//! Contents:
-//! - `pub const count`
-//! - `pub const grammars: [count]Grammar`
-//! - `pub fn find(name: []const u8) ?*const Grammar`
-//! - `pub fn intern(name: []const u8) Allocator.Error!?u8`
-//! - `pub fn nameOf(index: u8) []const u8`
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -24,9 +17,15 @@ const Grammar = grammar.Grammar;
 
 pub const count = registry.grammars.len;
 
-/// One compiled grammar per `grammars/*.spgrammar` file, in file name order.
-/// A mistake in a file stops the build where the tables are made.
+/// The simulators' dialects, one a `grammars/*.spgrammar` file in file name
+/// order, then the formats those files define. A mistake in a file stops the
+/// build where the tables are made.
 pub const grammars: [count]Grammar = registry.grammars;
+
+/// How many of them are simulators'.
+pub const simulators: usize = for (grammars, 0..) |g, i| {
+    if (g.format) break i;
+} else count;
 
 /// Rows of `names`. Index 0 stands for "the netlist's own dialect", so a
 /// process can hold `names_max - 1` names.
@@ -67,7 +66,6 @@ pub fn intern(name: []const u8) Allocator.Error!?u8 {
     const len = names_len.load(.acquire);
     if (known(name, len)) |index| return index;
     if (len == names.len) return null;
-    // tidy: allow(global-allocator-in-library) the table outlives every caller's arena
     names[len] = try std.heap.page_allocator.dupe(u8, name);
     names_len.store(len + 1, .release);
     return @intCast(len);

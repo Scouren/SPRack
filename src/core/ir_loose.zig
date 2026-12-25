@@ -1,12 +1,9 @@
 //! Loose equality of two netlists: the same circuit and the same analyses,
 //! whatever their comments, labels, blanks and the order of their groups.
-//!
-//! Contents:
-//! - `pub fn looseListEql(a: []const Stmt, b: []const Stmt) bool`
-//! - `pub fn sameCircuit(a: *const Netlist, b: *const Netlist) bool`
 
 const std = @import("std");
 const schema = @import("schema");
+const tree = @import("tree");
 const ir = @import("ir.zig");
 const Kind = ir.Kind;
 const Netlist = ir.Netlist;
@@ -73,7 +70,7 @@ fn looseKind(k: Kind) Kind {
 }
 
 /// Blanks in an expression are not content either: a writer adds them where
-/// its dialect needs them (Spectre reads `a!=b` as the name `a!`).
+/// its dialect needs them.
 fn sameSquashed(a: []const u8, b: []const u8) bool {
     var i: usize = 0;
     var j: usize = 0;
@@ -88,9 +85,10 @@ fn sameSquashed(a: []const u8, b: []const u8) bool {
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of a value's lists, ir.max_depth
+// Recursion: bounded by the nesting of a value's lists, ir.max_depth
 fn looseValueEql(a: Value, b: Value) bool {
-    if (a == .expr and b == .expr) return sameSquashed(a.expr, b.expr);
+    if (a == .expr and b == .expr) return sameSquashed(a.expr, b.expr) or
+        tree.sameText(ir.big, a.expr, b.expr);
     if (a == .list and b == .list) {
         if (a.list.len != b.list.len) return false;
         for (a.list, b.list) |x, y| if (!looseValueEql(x, y)) return false;

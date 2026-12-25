@@ -1,26 +1,17 @@
 //! Signals: a dialect's spelling of `v(a,b)` or `i(vdd)` matched against
 //! the templates of its `signals` section, to and from the canonical form.
-//!
-//! Contents:
-//! - `pub fn signalCanon(arena: Allocator, g: *const Grammar,
-//!   text: []const u8) Allocator.Error!?[]const u8`
-//! - `pub fn signalParts(text: []const u8, args: *[3][]const u8) ?struct`
-//! - `pub const Hier = struct`
-//! - `pub fn hierOf(g: *const Grammar) Hier`
-//! - `pub fn signalSpace(form: []const u8, k: usize) ?Space`
-//! - `pub fn isVersion(s: []const u8) bool`
 
 const std = @import("std");
 const grammar = @import("grammar");
 const schema = @import("schema");
 const expr = @import("expr");
+const ir = @import("ir");
 const assert = std.debug.assert;
 const Allocator = std.mem.Allocator;
 const Grammar = grammar.Grammar;
 const Space = schema.Space;
 
-/// How a dialect joins a device's path through subcircuits.
-pub const Hier = struct { sep: []const u8 = ".", letter: bool = false };
+const paths = grammar.paths;
 
 /// The canonical spelling of a signal written in this dialect, or null if
 /// the dialect's `signals` section has no form for it.
@@ -38,9 +29,12 @@ pub fn signalCanon(
         assert(n <= args.len);
         // A terminal is one letter: `M1:ds` is a parameter where `M1:d` is a terminal.
         if (std.mem.eql(u8, sf.form, "ix") and args[1].len != 1) continue;
-        if (std.mem.eql(u8, sf.form, "ix") or std.mem.startsWith(u8, sf.form, "p"))
-            args[0] = try hierCanon(arena, g, args[0]);
+        // A parameter is a word: `net.1` is a node where `m1.gm` is a device's.
+        if (std.mem.eql(u8, sf.form, "p") and std.ascii.isDigit(args[1][0])) continue;
         if (std.mem.eql(u8, sf.form, "all")) return "all";
+        for (args[0..n], 0..) |*a, k| if (signalSpace(sf.form, k)) |space| {
+            a.* = try paths.canon(arena, g, a.*, space == .instance);
+        };
         // A terminal (`ID(M1)`'s D) is no name: one spelling, the folded one.
         if (!g.lex.case_sensitive) for (args[0..n], 0..) |*a, k| {
             if (signalSpace(sf.form, k) == null) a.* = try std.ascii.allocLowerString(arena, a.*);
@@ -61,6 +55,31 @@ pub fn signalCanon(
     return null;
 }
 
+/// A canonical signal as this dialect writes it, or null. `flat`: the names
+/// of the netlist that hold a dot and are no path.
+pub fn signalWrite(
+    arena: Allocator,
+    g: *const Grammar,
+    canon: []const u8,
+    flat: ?*const ir.CaselessSet,
+) Allocator.Error!?[]const u8 {
+    var args: [3][]const u8 = undefined;
+    const form, const n = signalParts(canon, &args) orelse return null;
+    assert(n <= args.len);
+    // `p.gm = "lx7(%)"`: a parameter this dialect names otherwise goes
+    // before the form of every parameter (`p`), with the device alone.
+    if (std.mem.eql(u8, form, "p") and n == 2) for (g.signals) |sf| {
+        const own = std.mem.startsWith(u8, sf.form, "p.");
+        if (own and std.ascii.eqlIgnoreCase(sf.form[2..], args[1]))
+            return fillSignal(arena, g, sf, &args, 1, flat);
+    };
+    for (g.signals) |sf| {
+        if (!std.mem.eql(u8, sf.form, form)) continue;
+        if (try fillSignal(arena, g, sf, &args, n, flat)) |t| return t;
+    }
+    return null;
+}
+
 /// Split canonical `name(a,b)` into its form and arguments.
 pub fn signalParts(text: []const u8, args: *[3][]const u8) ?struct { []const u8, usize } {
     if (std.mem.eql(u8, text, "all")) return .{ "all", 0 };
@@ -75,15 +94,6 @@ pub fn signalParts(text: []const u8, args: *[3][]const u8) ?struct { []const u8,
     }
     const name = text[0..open];
     return .{ if (std.mem.eql(u8, name, "v") and n == 2) "vdiff" else name, n };
-}
-
-/// How this dialect joins a device's path (`hier`, `hierl`), `.` by default.
-pub fn hierOf(g: *const Grammar) Hier {
-    for (g.signals) |sf| {
-        if (std.mem.eql(u8, sf.form, "hier")) return .{ .sep = sf.template };
-        if (std.mem.eql(u8, sf.form, "hierl")) return .{ .sep = sf.template, .letter = true };
-    }
-    return .{};
 }
 
 /// The space of the `k`th name of a signal of this form: the nodes of a
@@ -109,25 +119,48 @@ pub fn isVersion(s: []const u8) bool {
 
 // ---- private ----
 
-fn isHier(form: []const u8) bool {
-    return std.mem.eql(u8, form, "hier") or std.mem.eql(u8, form, "hierl");
+/// The form's template with its `%` filled by the first `n` names, or null
+/// where it holds another number.
+fn fillSignal(
+    arena: Allocator,
+    g: *const Grammar,
+    sf: grammar.SignalForm,
+    args: *const [3][]const u8,
+    n: usize,
+    flat: ?*const ir.CaselessSet,
+) Allocator.Error!?[]const u8 {
+    const template = sf.template;
+    assert(n <= args.len);
+    assert(template.len > 0);
+    var out: std.ArrayList(u8) = .empty;
+    var k: usize = 0;
+    var i: usize = 0;
+    while (i < template.len) : (i += 1) {
+        const c = template[i];
+        if (c != '%') {
+            try out.append(arena, c);
+            continue;
+        }
+        // `%2`: that name, not the next one.
+        var at = k;
+        if (i + 1 < template.len and template[i + 1] >= '1' and template[i + 1] <= '3') {
+            at = template[i + 1] - '1';
+            i += 1;
+        }
+        if (at < n) try out.appendSlice(arena, if (signalSpace(sf.form, at)) |space|
+            try paths.write(arena, g, args[at], space == .instance, if (flat) |f|
+                f.contains(args[at])
+            else
+                false)
+        else
+            args[at]);
+        k += 1;
+    }
+    return if (k == n) out.items else null;
 }
 
-/// A device path as this dialect spells it, as the canonical `x1.m1`: the
-/// separator is the dialect's, and with a letter the leaf's (`m.x1.m1`)
-/// goes first where the device is inside a subcircuit.
-fn hierCanon(arena: Allocator, g: *const Grammar, path: []const u8) Allocator.Error![]const u8 {
-    const h = hierOf(g);
-    var s = path;
-    if (h.letter) {
-        const last = std.mem.lastIndexOf(u8, s, h.sep) orelse return s;
-        const first = std.mem.indexOf(u8, s, h.sep).?;
-        const leaf = s[last + h.sep.len];
-        if (first == 1 and last > first and std.ascii.toLower(s[0]) == std.ascii.toLower(leaf))
-            s = s[first + h.sep.len ..];
-    }
-    if (std.mem.eql(u8, h.sep, ".")) return s;
-    return std.mem.replaceOwned(u8, arena, s, h.sep, ".");
+fn isHier(form: []const u8) bool {
+    return std.mem.eql(u8, form, "hier") or std.mem.eql(u8, form, "hierl");
 }
 
 /// Match `text` against a template such as `v(%,%)`; `%` stands for a name.

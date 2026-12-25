@@ -1,16 +1,5 @@
 //! Project, pass one: every file found by following includes, and what
 //! each declares learned.
-//!
-//! Contents:
-//! - `pub fn noteSearch(r: *Run, dir: []const u8, st: *const ir.Stmt) Allocator.Error!void`
-//! - `pub fn findIncludes(r: *Run, file: []const u8, stmts: []const ir.Stmt, scratch: Allocator,
-//!   top: bool) Allocator.Error!void`
-//! - `pub fn collectRefs(r: *Run, dir: []const u8, stmts: []const ir.Stmt, scratch: Allocator,
-//!   out: *std.ArrayList(Ref)) Allocator.Error!void`
-//! - `pub fn want(r: *Run, name: []const u8) Allocator.Error!void`
-//! - `pub fn discover(r: *Run) Allocator.Error!void`
-//! - for `Ahead`, the slot of a file read and parsed has `pub fn init`, `pub fn reset`,
-//!   `pub fn deinit`
 
 const std = @import("std");
 const ir = @import("ir");
@@ -71,7 +60,7 @@ pub fn noteSearch(r: *Run, dir: []const u8, st: *const ir.Stmt) Allocator.Error!
     try r.search.append(r.arena, sd);
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn findIncludes(
     r: *Run,
     file: []const u8,
@@ -117,7 +106,7 @@ pub fn findIncludes(
 }
 
 /// What a skipped section would reach, to follow if it is named later.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectRefs(
     r: *Run,
     dir: []const u8,
@@ -135,7 +124,7 @@ pub fn collectRefs(
 }
 
 /// A section named by a followed `.lib` line is followed wherever it is.
-// tidy: allow(recursion) bounded by the sections skipped: each is released once, before the
+// Recursion: bounded by the sections skipped: each is released once, before the
 // calls for what it reaches.
 pub fn want(r: *Run, name: []const u8) Allocator.Error!void {
     const w = if (r.wanted) |*w| w else return;

@@ -1,20 +1,7 @@
 //! Directives of what a dialect's simulator takes of a netlist as a whole:
-//! `libsections`, `variation`, `unique`, `hoist`, `switch`, `requires`,
-//! `reserved`, `spread`, `each` and `rerun`.
-//!
-//! Contents:
-//! - `pub fn libsections(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn variation(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn variant(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn unique(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn hoist(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn switchTo(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn requires(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn reserved(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn spread(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn each(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn rerun(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn apart(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
+//! `libsections`, `variation`, `unique`, `hoist`, `lookup`, `multiplier`,
+//! `states`, `derived`, `switch`, `requires`, `reserved`, `spread`, `each`
+//! and `rerun`.
 
 const std = @import("std");
 const schema = @import("schema");
@@ -35,6 +22,7 @@ const Each = types.Each;
 const Apart = types.Apart;
 const Switch = types.Switch;
 const Topo = types.Topo;
+const Lookup = types.Lookup;
 const UniqueAnalysis = types.UniqueAnalysis;
 
 /// `libsections opened : reason`.
@@ -44,15 +32,21 @@ pub fn libsections(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     g.libsections_opened = rest["opened : ".len..];
 }
 
-/// `apart first second : text`.
+/// `apart first second[.slot] : text`.
 pub fn apart(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     const colon = std.mem.indexOf(u8, rest, " : ") orelse
-        return c.fail(no, "apart is `apart kind kind : why`", .{});
+        return c.fail(no, "apart is `apart kind kind[.slot] : why`", .{});
     const a = try args(c, no, rest[0..colon]);
-    if (a.len != 2) return c.fail(no, "apart is `apart kind kind : why`", .{});
+    if (a.len != 2) return c.fail(no, "apart is `apart kind kind[.slot] : why`", .{});
+    const slotted = std.mem.indexOfScalar(u8, a[1], '.') != null;
+    const second, const slot: ?u8 = if (slotted)
+        try dotted(c, no, a[1])
+    else
+        .{ try kindOf(c, no, a[1]), null };
     g.aparts = try c.add(Apart, g.aparts, .{
         .first = try kindOf(c, no, a[0]),
-        .second = try kindOf(c, no, a[1]),
+        .second = second,
+        .slot = slot,
         .text = rest[colon + 3 ..],
     });
 }
@@ -62,13 +56,6 @@ pub fn variation(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     if (!std.mem.eql(u8, rest, "inline"))
         return c.fail(no, "variation is `variation inline`", .{});
     g.variation_inline = true;
-}
-
-/// `variant <dialect>`: this grammar is that dialect for another reader.
-pub fn variant(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
-    const a = try args(c, no, rest);
-    if (a.len != 1) return c.fail(no, "variant is `variant <dialect>`", .{});
-    g.variant_of = a[0];
 }
 
 /// `unique param|master|analysis kind... [beside kind] : reason`.
@@ -110,6 +97,84 @@ pub fn hoist(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     if (a.len < 3 or !std.mem.eql(u8, a[0], "param") or !std.mem.eql(u8, a[1], "from"))
         return c.fail(no, "hoist is `hoist param from dialect...`", .{});
     g.hoist_param = a[2..];
+}
+
+/// `lookup place ... [by option=value]`.
+pub fn lookup(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const a = try args(c, no, rest);
+    const by = a.len > 2 and std.mem.eql(u8, a[a.len - 2], "by");
+    // The first line is what the simulator does with no option.
+    if (by == (g.lookups.len == 0) or a.len == 0)
+        return c.fail(no, "lookup is `lookup own caller top`, then `... by option=value`", .{});
+    var out: Lookup = .{ .order = &.{} };
+    for (if (by) a[0 .. a.len - 2] else a) |w| {
+        const place = std.meta.stringToEnum(schema.Place, w) orelse
+            return c.fail(no, "a parameter is looked for in own, caller or top, not '{s}'", .{w});
+        out.order = try c.add(schema.Place, out.order, place);
+    }
+    if (by) {
+        const eq = std.mem.indexOfScalar(u8, a[a.len - 1], '=') orelse
+            return c.fail(no, "expected option=value, found '{s}'", .{a[a.len - 1]});
+        out.option = a[a.len - 1][0..eq];
+        out.value = a[a.len - 1][eq + 1 ..];
+    }
+    // A line with places alone is the first, one with an option never is.
+    std.debug.assert(by == (g.lookups.len > 0));
+    g.lookups = try c.add(Lookup, g.lookups, out);
+}
+
+/// `multiplier declared [kind ...] : reason`, `multiplier replaces : reason`.
+pub fn multiplier(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const usage = "multiplier is `multiplier declared [kind ...] : reason`, or `replaces : reason`";
+    const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(no, usage, .{});
+    const a = try args(c, no, rest[0..colon]);
+    const replaces = a.len == 1 and std.mem.eql(u8, a[0], "replaces");
+    if (a.len == 0 or (!replaces and !std.mem.eql(u8, a[0], "declared")))
+        return c.fail(no, usage, .{});
+    const why = rest[colon + 3 ..];
+    if (replaces) {
+        g.multiplier_replaces = why;
+        return;
+    }
+    g.multiplier_declared = why;
+    for (a[1..]) |k| g.multiplier_kinds = try c.add(Kind, g.multiplier_kinds, try kindOf(c, no, k));
+}
+
+/// `states default : reason`.
+pub fn states(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    if (!std.mem.startsWith(u8, rest, "default : "))
+        return c.fail(no, "states is `states default : reason`", .{});
+    g.states_default = rest["default : ".len..];
+}
+
+/// `digitname letter : why`.
+pub fn digitname(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    if (!std.mem.startsWith(u8, rest, "letter : "))
+        return c.fail(no, "digitname is `digitname letter : why`", .{});
+    g.digit_letter = rest["letter : ".len..];
+}
+
+/// `poly products`.
+pub fn poly(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    if (!std.mem.eql(u8, rest, "products")) return c.fail(no, "poly is `poly products`", .{});
+    g.poly_products = true;
+}
+
+/// `derived x = given : xSUFFIX = text`.
+pub fn derived(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const usage = "derived is `derived x = given : x__v = text`, text in this dialect";
+    const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(no, usage, .{});
+    const right = rest[colon + 3 ..];
+    const eq = std.mem.indexOf(u8, right, " = ") orelse return c.fail(no, usage, .{});
+    if (!std.mem.startsWith(u8, rest, "x = ") or !std.mem.startsWith(u8, right, "x") or eq < 2)
+        return c.fail(no, usage, .{});
+    // Between `x = ` and the colon, and after the `x` of the second name.
+    std.debug.assert(colon >= 4);
+    g.derived = .{
+        .given = std.mem.trim(u8, rest[4..colon], " \t"),
+        .suffix = right[1..eq],
+        .text = std.mem.trim(u8, right[eq + 3 ..], " \t"),
+    };
 }
 
 /// `switch "words" -> dialect`.

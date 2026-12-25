@@ -2,31 +2,6 @@
 //! consumed by every writer. The statement and its values are here; what
 //! is done with them is in the files below, re-exported under the same
 //! names.
-//!
-//! Contents:
-//! - `pub const Kind`
-//! - `pub const Number = struct`: `init`, `digits`, `toFloat`
-//! - `pub const Param = struct`
-//! - `pub const Value = union(enum)`: `isNone`, `eql`
-//! - `pub const Stmt = struct`: `at`, `get`, `values`, `set`, `pack`,
-//!   `unpack`, `store`, `own`, `eql`
-//! - `pub const max_input: usize`, `pub const max_depth: usize`
-//! - `pub var big: Allocator`
-//! - `pub const blank_line`
-//! - `pub const ReadOptions = struct`
-//! - `pub const Netlist = struct`: `eql`
-//! - `pub fn countStmts(stmts: []const Stmt, kind: ?Kind) usize`
-//! - `pub fn newStmt(arena: Allocator, kind: Kind, line: u32) Allocator.Error!Stmt`
-//! - from `ir_names.zig`: `keepText`, `Keep`, `cloneValue`, `cloneStmt`,
-//!   `putName`, `putValue`, `Caseless`, `CaselessSet`, `NameSet`
-//! - from `ir_report.zig`: `Severity`, `Code`, `Phase`, `Diag`, `Report`
-//! - from `ir_loose.zig`: `looseListEql`, `sameCircuit`
-//! - from `ir_env.zig`: `markFamilies`, `Env`, `holdsCond`
-//! - from `ir_models.zig`: `checkModelKinds`, `collectFamilies`, `checkKinds`,
-//!   `unlisted_builtin`, `markUnlistedBuiltins`, `resolveInstances`, `binBase`,
-//!   `collectModels`, `sameSlots`, `retag`, `demoteToInstance`
-//! - from `ir_sweeps.zig`: `principalParam`, `resolveSweeps`, `hasSweep`,
-//!   `gatherSteps`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -34,6 +9,7 @@ const Allocator = std.mem.Allocator;
 const ir_sweeps = @import("ir_sweeps.zig");
 const ir_models = @import("ir_models.zig");
 const ir_env = @import("ir_env.zig");
+const ir_scopes = @import("ir_scopes.zig");
 const ir_loose = @import("ir_loose.zig");
 const ir_report = @import("ir_report.zig");
 const ir_names = @import("ir_names.zig");
@@ -41,20 +17,37 @@ const ir_names = @import("ir_names.zig");
 pub const principalParam = ir_sweeps.principalParam;
 pub const resolveSweeps = ir_sweeps.resolveSweeps;
 pub const hasSweep = ir_sweeps.hasSweep;
+pub const bySteps = ir_sweeps.bySteps;
+pub const allBySteps = ir_sweeps.allBySteps;
 pub const gatherSteps = ir_sweeps.gatherSteps;
 pub const checkModelKinds = ir_models.checkModelKinds;
 pub const collectFamilies = ir_models.collectFamilies;
+pub const collectVersions = ir_models.collectVersions;
+pub const collectFingered = ir_models.collectFingered;
+pub const versionOf = ir_models.versionOf;
 pub const checkKinds = ir_models.checkKinds;
 pub const unlisted_builtin = ir_models.unlisted_builtin;
 pub const markUnlistedBuiltins = ir_models.markUnlistedBuiltins;
 pub const resolveInstances = ir_models.resolveInstances;
 pub const binBase = ir_models.binBase;
+pub const Bin = ir_models.Bin;
+pub const Bins = ir_models.Bins;
+pub const collectBins = ir_models.collectBins;
+pub const putBin = ir_models.putBin;
 pub const collectModels = ir_models.collectModels;
 pub const sameSlots = ir_models.sameSlots;
 pub const retag = ir_models.retag;
 pub const demoteToInstance = ir_models.demoteToInstance;
 pub const markFamilies = ir_env.markFamilies;
+pub const optionOf = ir_env.optionOf;
+pub const fingeredModel = ir_env.fingeredModel;
 pub const Env = ir_env.Env;
+pub const Sub = ir_scopes.Sub;
+pub const ValueMap = ir_scopes.ValueMap;
+pub const Scopes = ir_scopes.Scopes;
+pub const Func = ir_env.Func;
+pub const Funcs = ir_env.Funcs;
+pub const putFunc = ir_env.putFunc;
 pub const holdsCond = ir_env.holdsCond;
 pub const looseListEql = ir_loose.looseListEql;
 pub const sameCircuit = ir_loose.sameCircuit;
@@ -84,12 +77,26 @@ pub const Number = struct {
     len: u32,
     exp10: i32,
 
-    pub fn init(text: []const u8, exp10: i32) Number {
-        return .{ .ptr = text.ptr, .len = @intCast(text.len), .exp10 = exp10 };
+    pub fn init(as_written: []const u8, exp10: i32) Number {
+        const len: u32 = @intCast(as_written.len);
+        return .{ .ptr = as_written.ptr, .len = len, .exp10 = exp10 };
+    }
+
+    /// `x`, to the last digit it has.
+    pub fn of(arena: Allocator, x: f64) Allocator.Error!Number {
+        const e = try std.fmt.allocPrint(arena, "{e}", .{x});
+        const at = std.mem.indexOfScalar(u8, e, 'e') orelse return .init(e, 0); // inf, nan
+        return .init(e[0..at], std.fmt.parseInt(i32, e[at + 1 ..], 10) catch unreachable);
     }
 
     pub fn digits(n: Number) []const u8 {
         return n.ptr[0..n.len];
+    }
+
+    /// The number in canonical text: `1.5e-12`.
+    pub fn text(n: Number, arena: Allocator) Allocator.Error![]const u8 {
+        if (n.exp10 == 0) return n.digits();
+        return std.fmt.allocPrint(arena, "{s}e{d}", .{ n.digits(), n.exp10 });
     }
 
     pub fn toFloat(n: Number) f64 {
@@ -268,10 +275,8 @@ pub const max_depth: usize = 100;
 /// follow, so a page one thread gave back and another was given reads as
 /// a race between the two (111 such reports on sky130, none after).
 pub var big: Allocator = if (@import("builtin").sanitize_thread)
-    // tidy: allow(global-allocator-in-library) the one allocator for large tables, as above
     std.heap.c_allocator
 else
-    // tidy: allow(global-allocator-in-library) the one allocator for large tables, as above
     std.heap.page_allocator;
 
 /// Marks a `comment` statement that stands for a blank line.
@@ -321,7 +326,7 @@ comptime {
 
 var no_values: [0]Value = .{};
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn countStmts(stmts: []const Stmt, kind: ?Kind) usize {
     var n: usize = 0;
     for (stmts) |*s| {
@@ -345,6 +350,7 @@ test "number equality ignores spelling" {
 
 test {
     _ = ir_env;
+    _ = ir_scopes;
     _ = ir_loose;
     _ = ir_models;
     _ = ir_names;

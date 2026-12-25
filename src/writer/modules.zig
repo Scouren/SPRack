@@ -12,10 +12,6 @@
 //! of any other kind is written as the grammar says (`blocks.stmt`): a note
 //! where it changes nothing there (`inert`), an error where it has no form
 //! (`no`). An instance's parameters are not written, said once a kind.
-//!
-//! Contents:
-//! - `pub fn write(w: *Writer, m: *const Modules, title: []const u8,
-//!   stmts: []const ir.Stmt) Writer.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -88,7 +84,7 @@ fn topPorts(a: Allocator, stmts: []const ir.Stmt) Allocator.Error!struct {
     return .{ .ports = ports, .uses = uses };
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn collect(a: Allocator, stmts: []const ir.Stmt, defs: *std.ArrayList(Def)) Allocator.Error!void {
     for (stmts) |*st| {
         if (st.kind == .subckt) {
@@ -141,7 +137,7 @@ fn bitOf(dir: []const u8) u8 {
 /// `name` as it may be written: as the grammar's `names` section says.
 fn ident(x: *const M, name: []const u8) Allocator.Error![]const u8 {
     const n = &(x.w.g.names orelse return name);
-    return tables.escaped(x.a, n, name);
+    return n.escaped(x.a, name);
 }
 
 /// `template` with each `{key}` of `with` replaced by its text.
@@ -374,7 +370,7 @@ fn line(x: *M, template: []const u8, with: []const Pair) Error!void {
 }
 
 /// The text of each leaf module the netlist gives, once a module.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn leaves(x: *M, stmts: []const ir.Stmt, seen: *std.ArrayList([]const u8)) Error!void {
     for (stmts) |*st| {
         try leaves(x, st.body, seen);

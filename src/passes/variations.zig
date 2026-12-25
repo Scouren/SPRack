@@ -6,13 +6,6 @@
 //! top level and per instance inside a subcircuit, and the call is replaced
 //! by `nom + a/n * that parameter`. `lower` takes a whole netlist, `Stream`
 //! a few top-level statements at a time.
-//!
-//! Contents:
-//! - `pub const Stream = struct`, with `init(k, g, report)`,
-//!   `group(s, arena, stmts)` and `end(s, arena)`
-//! - `pub fn hasFunction(g: *const Grammar, canon: []const u8) bool`
-//! - `pub fn lower(arena: Allocator, g: *const Grammar, stmts: []const Stmt,
-//!   report: *ir.Report) Allocator.Error![]const Stmt`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -443,7 +436,7 @@ fn isRandomCall(text: []const u8) bool {
     return it.next() != null;
 }
 
-// tidy: allow(recursion) bounded by the nesting of lists, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of lists, which the reader caps at ir.max_depth
 fn valueUsesRandom(v: Value) bool {
     return switch (v) {
         .expr => |e| isRandomCall(e),
@@ -457,7 +450,7 @@ fn valueUsesRandom(v: Value) bool {
     };
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 fn usesRandom(stmts: []const Stmt) bool {
     for (stmts) |*s| {
         for (s.values()) |v| if (valueUsesRandom(v)) return true;

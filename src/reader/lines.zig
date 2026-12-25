@@ -1,11 +1,5 @@
 //! Lines: the logical lines of a netlist, made as they are asked for:
 //! continuations joined, comments cut, the title and end marker found.
-//!
-//! Contents:
-//! - `pub const Lines = struct`, with `pub fn init`, `pub fn deinit`, `pub fn restart`,
-//!   `pub fn textFor`, `pub fn get`, `pub fn has`, `pub fn release`, `pub fn recycle`
-//! - `pub fn startsWithAny(s: []const u8, markers: []const []const u8) ?usize`
-//! - `pub fn commentText(s: []const u8) []const u8`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -29,7 +23,6 @@ const tokenizeLine = tokens.tokenizeLine;
 /// goes to `keep` when one is given, which outlives the lines; else to one
 /// of two arenas in turn, which `recycle` resets once every line whose text
 /// it holds is released.
-// tidy: allow-fn(bool-heavy-struct) one a netlist being read, never in an array
 pub const Lines = struct {
     cfg: *const LexCfg,
     /// What each byte can open in a line's text, from `cfg`.

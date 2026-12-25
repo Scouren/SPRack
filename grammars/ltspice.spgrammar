@@ -1,12 +1,11 @@
 # LTspice
 #
 # Checked against LTspice 26.0.2 run in batch mode on decks written for the
-# check (docs/verification.md, section 8): every table below, the statements
-# under `no`, the source waveforms and the topologies under `requires`.
-# Not checked: the instance parameters of a MOSFET, which depend on its level
-# (8.15). The MOS levels other than 1, 2, 3, 8, 14, 49 and 54 are placed by
-# the parameter names they know (section 8.12), and are not in the models
-# table.
+# check: every table below, the statements under `no`, the source waveforms
+# and the topologies under `requires`. Not checked: the instance parameters of
+# a MOSFET, which depend on its level. The MOS levels other than 1, 2, 3, 8,
+# 14, 49 and 54 are placed by the parameter names they know, and are not in
+# the models table.
 #
 # Differences from ngspice captured here: `;` is the only trailing comment,
 # there is no atto suffix, sources write their waveform before the AC spec
@@ -35,6 +34,9 @@ lexer
   units     ignore
   end       ".end"
 end
+
+verilog-a none : LTspice cannot load Verilog-A
+verilog   none : LTspice has no digital Verilog co-simulation
 
 block subckt
   open   ".subckt" name ports* ( {...params} | "params:" {...params} ) -inline -dirs
@@ -140,14 +142,14 @@ caveat print style : LTspice reads the line and prints nothing; every node is in
 # same one again or another, is refused and nothing runs. One .op loads beside
 # one of them and is then not run: the operating point is in the .op.raw file
 # of an analysis that starts from one (not .dc, not a .tran with UIC). .four,
-# .meas, .step, .temp and .net do not count (docs/verification.md, 8.7).
+# .meas, .step, .temp and .net do not count.
 unique analysis dc ac tran noise tf beside op : LTspice refuses a deck with more than one analysis ("More than one analysis specified."), unless there are two and one is .op, which it then does not run on its own
 
 # What a source takes besides its values. A PWL is repeated by words of its
 # own (PWL REPEAT FOREVER (...) ENDREPEAT), the repeat from the first point
 # (SPICE `r=0`); one from a later point has no form. `r=` is refused on a
 # voltage source and is a load resistance on a current source, which then
-# does not repeat, and `td=` is refused on both (docs/verification.md 8.9).
+# does not repeat, and `td=` is refused on both.
 params vsource
   same rser cpar
 end
@@ -156,8 +158,7 @@ params isource
 end
 # Instance parameters each device takes, by canonical (ngspice) name: a
 # deck with one instance per name, each name LTspice does not take is
-# "Unknown parameter" at its line and the deck does not run (verification.md
-# 8.15). Rser, Lser, Rpar, Cpar, RLshunt, noiseless and a diode's n are
+# "Unknown parameter" at its line and the deck does not run. Rser, Lser, Rpar, Cpar, RLshunt, noiseless and a diode's n are
 # LTspice's own, a loss elsewhere. A MOSFET has no table: level 1 takes
 # temp and not nf, sa, sb, sd, delvto; level 14 the other way round.
 params resistor
@@ -187,6 +188,15 @@ implied tf ref = 0
 # Every run's log states both.
 implied options tnom = 27
 implied options temp = 27
+implied options gmin = 1e-12
+# LTspice's help, .OPTIONS: its trtol is 1 where SPICE's is 7.
+tolerances
+  reltol = 1e-3
+  abstol = 1e-12
+  vntol  = 1e-6
+  chgtol = 1e-14
+  trtol  = 1
+end
 # No step-cap option: HSPICE's DELMAX is the tran maximum step (ngspice.spgrammar).
 move options.delmax -> tran.maxstep oneway
 # A zero rise or fall time is a tenth of the pulse width here, the .tran step
@@ -221,13 +231,11 @@ no hb        : LTspice has no harmonic-balance analysis
 no pss       : LTspice has no periodic steady-state analysis; .tran's steady modifier only stops at steady state
 no sp        : LTspice has no .SP analysis; its .NET computes network parameters from an .AC analysis
 no stb       : LTspice has no loop-stability analysis
-no hdl       : LTspice cannot load Verilog-A
 no device    : LTspice cannot instantiate a Verilog-A module
 no cond_if   : LTspice has no conditional netlist blocks; use if() in an expression
 no cond_elif : LTspice has no conditional netlist blocks; use if() in an expression
 no cond_else : LTspice has no conditional netlist blocks; use if() in an expression
 no xspice : XSPICE code models are ngspice's; LTspice's A devices are its own digital primitives with fixed pins
-no verilog : LTspice has no digital Verilog co-simulation
 inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
 # analyses (b3)
 no pac        : LTspice has no periodic steady-state analysis
@@ -242,7 +250,7 @@ no phasenoise : LTspice has no oscillator phase-noise analysis
 no envelope   : LTspice has no envelope-following analysis
 no qpss       : LTspice has no quasi-periodic steady-state analysis
 
-# Topologies, as LTspice 26.0.2 treats them (docs/verification.md, 8.5).
+# Topologies, as LTspice 26.0.2 treats them.
 requires dc-path   warning [op dc ac noise tf pz sens disto sp stb xf dcmatch hb pss pac pnoise pxf psp qpss phasenoise tran trannoise envelope] : LTspice solves it with a warning that the node is floating and holds the node near 0 V, where ngspice divides the charge among the capacitors
 requires cutset    error   [op dc ac noise tf pz sens disto sp stb xf dcmatch hb pss pac pnoise pxf psp qpss phasenoise tran trannoise envelope] : LTspice logs an error and solves on: the source's current flows through gmin, 1 mA making 1e9 V
 requires no-vloop  error   : LTspice stops on voltage sources in parallel, equal or not
@@ -276,29 +284,50 @@ end
 
 functions
   same abs min max sqrt exp pow pwr floor ceil int sgn sin cos tan asin acos atan sinh cosh tanh
-  same limit atan2 hypot asinh acosh atanh uramp if v i
+  same limit atan2 hypot asinh acosh atanh uramp if v i table ddt
   ln    = ln log
   log10 = log10
   stp   = u stp
   nint  = round
 end
 differs nint : halves round away from zero (round(2.5) is 3), not to even
-differs pwr  : the sign of a negative base is dropped: pwr(-2,3) is 8
+# The sign of a negative base is dropped: pwr(-2,3) is 8.
 means pwr(x, y) = pow(abs(x),y)
-differs minuspow : a minus binds before the power: -2**2 is 4, not -4
-differs andor : LTspice has no && and ||; its & and | are the logical operators, of one precedence, taken from the left
+says pwr(x, y) = sgn(x)*pow(abs(x),y)
+says x \ y = int(x/y)
+says fmod(x, y) = x%y
+says sign2(x, y) = abs(x)*(1-2*(y<0))
+says db(x) = 20*log10(abs(x))
+says sqr(x) = x*x
 
 variables
   temper = temp
   same time
 end
 
+# `&` and `|` are the logical operators, there being no `&&` and `||`.
 operators
   pow "**"
   xor "^"
   not "!"
   mod "%"
+  and "&"
+  or "|"
 end
+
+# Measured (LTspice 26.0.2): a minus binds before
+# a power, -2**2 is 4; the logical operators are one level, taken from the
+# left, below the comparisons and the sums: `1 | 0 & 0` is 0.
+precedence
+  sign not
+  pow right
+  mul div mod
+  add sub
+  lt gt le ge
+  eq ne
+  and or xor
+end
+means x ^^ y = (x!=0)!=(y!=0)
 
 models
   diode      = d

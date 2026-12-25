@@ -1,10 +1,6 @@
 //! Directives that hold a formula over slots: `convert` (what a slot of
 //! this dialect is, as a function of canonical ones) and `omitted` (what
 //! the dialect means by a slot left out).
-//!
-//! Contents:
-//! - `pub fn convert(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn omitted(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -24,7 +20,7 @@ const Grammar = tables.Grammar;
 const Convert = types.Convert;
 const Omitted = types.Omitted;
 
-/// `convert kind [slot=atom | a==b] : a = b [op c]`.
+/// `convert kind [slot=atom | slot | a==b] : a = b [op c]`.
 pub fn convert(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(
         no,
@@ -43,6 +39,8 @@ pub fn convert(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
                 try slotNamed(c, no, kind, ks[1][0..at]),
                 try slotNamed(c, no, kind, ks[1][at + 2 ..]),
             };
+        } else if (std.mem.indexOfScalar(u8, ks[1], '=') == null) {
+            cv.when_slot = try slotNamed(c, no, kind, ks[1]);
         } else cv.when_slot, cv.when_atom = try condition(c, no, kind, ks[1]);
     }
     const e = try args(c, no, rest[colon + 3 ..]);
@@ -55,6 +53,24 @@ pub fn convert(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
         try convertWrap(c, no, &cv, e, ks[1], pair);
     } else try convertOp(c, no, &cv, e);
     g.converts = try c.add(Convert, g.converts, cv);
+}
+
+/// `stepcount kind start stop step points sweep : why`.
+pub fn stepcount(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const usage = "stepcount is `stepcount kind start stop step points sweep : why`";
+    const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(no, usage, .{});
+    const a = try args(c, no, rest[0..colon]);
+    if (a.len != 6) return c.fail(no, usage, .{});
+    const kind = try kindOf(c, no, a[0]);
+    g.step_counts = try c.add(types.StepCount, g.step_counts, .{
+        .kind = kind,
+        .start = try slotNamed(c, no, kind, a[1]),
+        .stop = try slotNamed(c, no, kind, a[2]),
+        .step = try slotNamed(c, no, kind, a[3]),
+        .points = try slotNamed(c, no, kind, a[4]),
+        .sweep = try slotNamed(c, no, kind, a[5]),
+        .why = rest[colon + 3 ..],
+    });
 }
 
 /// `omitted kind slot[=0] [slot=atom] : formula [given slot] [zero value]`.

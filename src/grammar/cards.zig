@@ -1,11 +1,6 @@
 //! Directives of how a dialect's model of a family computes, by the
-//! parameters of its card: `threshold`, `computes`, `edge` and `noparam`.
-//!
-//! Contents:
-//! - `pub fn threshold(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn computes(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn edge(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn noparam(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
+//! parameters of its card: `threshold`, `computes`, `edge`,
+//! `unscaled` and `noparam`.
 
 const std = @import("std");
 const schema = @import("schema");
@@ -20,6 +15,7 @@ const Computes = types.Computes;
 const Edge = types.Edge;
 const NoParam = types.NoParam;
 const Threshold = types.Threshold;
+const Unscaled = types.Unscaled;
 
 /// `threshold family : on off = mid half`.
 pub fn threshold(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
@@ -53,22 +49,80 @@ pub fn computes(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     );
 }
 
-/// `edge family key : text`.
+/// `edge family key [beside] : text`, and of a device's own parameters
+/// `edge family device key... [when version<n] : text`.
 pub fn edge(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(
         no,
-        "edge is `edge family key : text`",
+        "edge is `edge family key [beside] : text`",
         .{},
     );
-    const e = try args(c, no, rest[0..colon]);
-    if (e.len != 2) return c.fail(no, "edge needs a model family and a parameter", .{});
-    if (schema.familyKind(e[0]) == null)
+    var e = try args(c, no, rest[0..colon]);
+    if (e.len > 0 and schema.familyKind(e[0]) == null)
         return c.fail(no, "unknown model family '{s}'", .{e[0]});
-    g.edges = try c.add(
-        Edge,
-        g.edges,
-        .{ .family = e[0], .key = e[1], .text = rest[colon + 3 ..] },
-    );
+    var line: Edge = .{ .family = "", .key = "", .text = rest[colon + 3 ..] };
+    if (e.len > 2 and std.mem.eql(u8, e[1], "device")) {
+        line.device = true;
+        if (e.len > 4 and std.mem.eql(u8, e[e.len - 2], "when")) {
+            line.below = try versionBelow(c, no, e[e.len - 1]);
+            e = e[0 .. e.len - 2];
+        }
+        line.family = e[0];
+        for (e[2..]) |key| {
+            line.key = key;
+            g.edges = try c.add(Edge, g.edges, line);
+        }
+        return;
+    }
+    if (e.len != 2 and e.len != 3)
+        return c.fail(no, "edge needs a model family and a parameter, or two of a card", .{});
+    line.family = e[0];
+    line.key = e[1];
+    if (e.len == 3) line.beside = e[2];
+    g.edges = try c.add(Edge, g.edges, line);
+}
+
+/// `bins total|finger [named] [: text]`, the text what a device whose bin
+/// the source picks by the other width is told.
+pub fn bins(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const colon = std.mem.indexOf(u8, rest, " : ") orelse rest.len;
+    const e = try args(c, no, rest[0..colon]);
+    const named = e.len == 2 and std.mem.eql(u8, e[1], "named");
+    const finger = e.len > 0 and std.mem.eql(u8, e[0], "finger");
+    if (e.len == 0 or !(finger or std.mem.eql(u8, e[0], "total")) or (e.len > 1 and !named))
+        return c.fail(no, "bins is `bins total|finger [named] : text`", .{});
+    g.by_finger = finger;
+    g.bins_named = named;
+    g.bins_text = if (colon < rest.len) rest[colon + 3 ..] else "";
+}
+
+/// The number of `version<n`, the one condition a line may have.
+fn versionBelow(c: *C, no: u32, word: []const u8) Error!f64 {
+    const below = "version<";
+    if (std.mem.startsWith(u8, word, below)) {
+        if (std.fmt.parseFloat(f64, word[below.len..])) |n| return n else |_| {}
+    }
+    return c.fail(no, "expected `version<n`, not '{s}'", .{word});
+}
+
+/// `unscaled family key... [unless version<n]`, a key an area with `^2`.
+pub fn unscaled(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    var e = try args(c, no, rest);
+    if (e.len < 2 or schema.familyKind(e[0]) == null)
+        return c.fail(no, "unscaled is `unscaled family key... [unless version<n]`", .{});
+    var line: Unscaled = .{ .family = e[0], .keys = &.{} };
+    if (e.len > 3 and std.mem.eql(u8, e[e.len - 2], "unless")) {
+        line.from = try versionBelow(c, no, e[e.len - 1]);
+        e = e[0 .. e.len - 2];
+    }
+    for (e[1..]) |key| {
+        const area = std.mem.endsWith(u8, key, "^2");
+        line.keys = try c.add(Unscaled.Key, line.keys, .{
+            .name = if (area) key[0 .. key.len - 2] else key,
+            .power = if (area) 2 else 1,
+        });
+    }
+    g.unscaled = try c.add(Unscaled, g.unscaled, line);
 }
 
 /// `noparam family key[=value] warning|error : text`.

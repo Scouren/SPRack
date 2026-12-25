@@ -1,27 +1,17 @@
 //! Directives of what a slot of a kind means in a dialect, one line each:
-//! `caveat`, `inert`, `implied`, `enum`, `respell`, `move`, `merge`, `no`,
-//! `invalid` and `default`.
-//!
-//! Contents:
-//! - `pub fn caveat(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn inert(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn implied(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn enumMap(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn respell(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn move(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn merge(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn absent(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn invalid(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn default(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
+//! `caveat`, `inert`, `implied`, `initial`, `tolerances`, `takes`, `enum`, `respell`, `move`,
+//! `merge`, `no`, `invalid` and `default`.
 
 const std = @import("std");
 const assert = std.debug.assert;
 const schema = @import("schema");
+const Kind = schema.Kind;
 const context = @import("context.zig");
 const tables = @import("tables.zig");
 const types = @import("types.zig");
 const C = context.C;
 const Error = context.Error;
+const Lines = context.Lines;
 const args = context.args;
 const condition = context.condition;
 const dotted = context.dotted;
@@ -40,6 +30,8 @@ const Inert = types.Inert;
 const Merge = types.Merge;
 const Move = types.Move;
 const Respell = types.Respell;
+const Takes = types.Takes;
+const Tolerance = types.Tolerance;
 const NoFamily = types.NoFamily;
 const no_slot = types.no_slot;
 
@@ -112,6 +104,89 @@ pub fn implied(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     var im: Implied = .{ .kind = kind, .slot = slot, .text = a[3] };
     if (a.len == 5) im.when_slot, im.when_atom = try condition(c, no, kind, a[4]);
     g.implied = try c.add(Implied, g.implied, im);
+}
+
+/// `initial [ic] uic|solved|tran|always : why`: a device's own value, or
+/// with `ic` the one a node is given by the statement.
+pub fn initial(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const usage = "initial is `initial [ic] uic|solved|tran|always : why`";
+    const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(no, usage, .{});
+    const node = std.mem.startsWith(u8, rest, "ic ");
+    const word = rest[if (node) 3 else 0..colon];
+    const when = std.meta.stringToEnum(types.Initial.Runs, word) orelse
+        return c.fail(no, usage, .{});
+    const own: types.Initial = .{ .in_runs = when, .why = rest[colon + 3 ..] };
+    if (node) g.initial_node = own else g.initial = own;
+}
+
+/// `wavedc start|zero : why`, `wavedc ignored command args : why`.
+pub fn wavedc(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const usage = "wavedc is `wavedc start|zero : why` or `wavedc ignored command args : why`";
+    const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(no, usage, .{});
+    const a = try args(c, no, rest[0..colon]);
+    var w: types.WaveDc = .{ .how = .start, .why = rest[colon + 3 ..] };
+    if (a.len == 0) return c.fail(no, usage, .{});
+    w.how = std.meta.stringToEnum(@TypeOf(w.how), a[0]) orelse return c.fail(no, usage, .{});
+    if (a.len != @as(usize, if (w.how == .ignored) 3 else 1)) return c.fail(no, usage, .{});
+    if (w.how == .ignored) {
+        w.command = a[1];
+        w.args = a[2];
+    }
+    g.wave_dc = w;
+}
+
+/// `tolerances`, then `option = value [in analysis ...]` lines up to `end`.
+pub fn tolerances(c: *C, g: *Grammar, lines: *Lines) Error!void {
+    while (lines.next()) |line| {
+        if (std.mem.eql(u8, line, "end")) return;
+        const a = try args(c, lines.no, line);
+        const some = a.len > 4 and std.mem.eql(u8, a[3], "in");
+        if ((a.len != 3 and !some) or !std.mem.eql(u8, a[1], "="))
+            return c.fail(lines.no, "a tolerance is `option = value [in analysis ...]`", .{});
+        const slot = try slotNamed(c, lines.no, .options, a[0]);
+        assert(slot < schema.info(.options).slots.len);
+        // Compared as numbers when a netlist is written.
+        if (!context.isNumber(a[2]))
+            return c.fail(lines.no, "'{s}' is no number (write 1e-6)", .{a[2]});
+        var kinds: []const Kind = &.{};
+        if (some) for (a[4..]) |k| {
+            kinds = try c.add(Kind, kinds, try kindOf(c, lines.no, k));
+        };
+        g.tolerances = try c.add(
+            Tolerance,
+            g.tolerances,
+            .{ .slot = slot, .value = a[2], .kinds = kinds },
+        );
+    }
+    return c.fail(lines.no, "tolerances is missing 'end'", .{});
+}
+
+/// `takes kind slot [whole] [> N | >= N] : why`, or `takes kind slot V* I* : why`.
+pub fn takes(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const usage = "takes is `takes kind slot [whole] [> N | >= N] : why`, or `... V* I* : why`";
+    const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(no, usage, .{});
+    const a = try args(c, no, rest[0..colon]);
+    if (a.len < 3) return c.fail(no, usage, .{});
+    const kind, const slot = try kindSlot(c, no, a[0], a[1]);
+    var t: Takes = .{ .kind = kind, .slot = slot, .text = rest[colon + 3 ..] };
+    var said = a[2..];
+    if (std.mem.endsWith(u8, said[0], "*")) {
+        for (said) |w| if (!std.mem.endsWith(u8, w, "*")) return c.fail(no, usage, .{});
+        t.names = said;
+        g.takes = try c.add(Takes, g.takes, t);
+        return;
+    }
+    if (std.mem.eql(u8, said[0], "whole")) {
+        t.whole = true;
+        said = said[1..];
+    }
+    if (said.len == 2) {
+        t.above = std.mem.eql(u8, said[0], ">");
+        if (!t.above and !std.mem.eql(u8, said[0], ">=")) return c.fail(no, usage, .{});
+        t.from = std.fmt.parseFloat(f64, said[1]) catch return c.fail(no, usage, .{});
+    } else if (said.len != 0) return c.fail(no, usage, .{});
+    assert(t.whole or said.len == 2);
+    g.takes = try c.add(Takes, g.takes, t);
 }
 
 /// `enum kind slot : canonical=spelling ...`.

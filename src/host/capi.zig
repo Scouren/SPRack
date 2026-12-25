@@ -4,25 +4,12 @@
 //! Strings cross the boundary as pointer and length. A result is owned by
 //! its handle: what `sprack_result_text` and `sprack_result_report` return
 //! lives until `sprack_result_free`.
-//!
-//! Contents:
-//! - `pub const Result = struct`
-//! - `pub export fn sprack_abi_version() c_int`
-//! - `pub export fn sprack_dialect_count() usize`
-//! - `pub export fn sprack_dialect_name(index: usize, len: *usize) ?[*]const u8`
-//! - `pub export fn sprack_translate(from, from_len, to, to_len, src, src_len) ?*Result`
-//! - `pub export fn sprack_result_text(r: *const Result, len: *usize) [*]const u8`
-//! - `pub export fn sprack_result_report(r: *const Result, len: *usize) [*]const u8`
-//! - `pub export fn sprack_result_errors(r: *const Result) usize`
-//! - `pub export fn sprack_result_warnings(r: *const Result) usize`
-//! - `pub export fn sprack_result_free(r: ?*Result) void`
 
 const std = @import("std");
 const assert = std.debug.assert;
 const sprack = @import("sprack");
 
 /// Where handles and what they hold live: a C caller passes no allocator.
-// tidy: allow(global-allocator-in-library) the C ABI takes none; a handle frees its own
 const gpa = std.heap.page_allocator;
 
 /// One translation. `text` and `report` are allocated from `arena`.

@@ -40,16 +40,22 @@ from . import _core
 
 __all__ = [
     "Circuit", "PDK", "Report", "Entry", "Netlist", "SprackError", "Unsupported",
-    "DIALECTS", "KINDS", "dialects", "translate", "read", "to_python", "can_write", "why_not", "v", "i", "p",
-    "vector_name", "sweep_name", "Job", "run", "collect", "tool_version",
+    "DIALECTS", "FORMATS", "KINDS", "HDL", "dialects", "translate", "read", "to_python", "can_write", "why_not", "v", "i", "p",
+    "vector_name", "sweep_name", "Job", "Plot", "Results", "run", "collect", "read_results", "tool_version",
     "word", "quoted", "expr", "Hint", "Device", "Param",
 ]
 
 _INFO = json.loads(_core.info())
 #: The dialects compiled into the core.
 DIALECTS: tuple[str, ...] = tuple(_INFO["dialects"])
+#: Netlists other tools take, written and read under these names: no simulator runs them.
+FORMATS: tuple[str, ...] = tuple(_INFO["formats"])
 #: The canonical vocabulary: statement kind -> class, slots, who can write it.
 KINDS: dict[str, dict] = _INFO["kinds"]
+#: How each dialect takes the two hardware languages: "verilog-a" is "source",
+#: "compiled", "plugin" or "none", "verilog" is "modules" or "none". A circuit
+#: with both goes only where neither is "none".
+HDL: dict[str, dict[str, str]] = {d: _INFO["hdl"][d] for d in DIALECTS}
 #: Functions an expression may call, by canonical name.
 FUNCTIONS: tuple[str, ...] = tuple(_INFO["functions"])
 
@@ -128,10 +134,6 @@ class Unsupported(SprackError):
         super().__init__(f"{len(errs)} thing{'s' if len(errs) != 1 else ''} cannot be written for {dialect}:\n{shown}{more}")
 
 
-from . import jobs as _jobs  # noqa: E402
-from .jobs import Job, collect, run, tool_version  # noqa: E402  (after SprackError, which it raises)
-
-
 class Netlist(str):
     """A netlist as text, with the report of how it was produced."""
     report: Report
@@ -154,8 +156,8 @@ def _dialect(name: str | os.PathLike) -> str:
     if name.endswith(".spgrammar"):
         return os.path.abspath(name)
     low = name.lower()
-    if low not in DIALECTS:
-        raise ValueError(f"unknown dialect {name!r}; built in: {', '.join(DIALECTS)}; or a path to a .spgrammar file")
+    if low not in DIALECTS + FORMATS:
+        raise ValueError(f"unknown dialect {name!r}; built in: {', '.join(DIALECTS)}; the formats {', '.join(FORMATS)}; or a path to a .spgrammar file")
     return low
 
 
@@ -180,7 +182,7 @@ def why_not(kind: str, dialect: str) -> str | None:
     info = KINDS[kind]
     if d in info["writers"]:
         return None
-    who = ", ".join(w for w in info["writers"] if w not in _INFO["variants"]) or "none"
+    who = ", ".join(info["writers"]) or "none"
     return f"{info['absent'].get(d, f'{d}.spgrammar defines no rule for it')}. Dialects that define it: {who}"
 
 
@@ -226,87 +228,8 @@ def p(device: Any, param: str) -> str:
     return f"p({_name(device)},{param})"
 
 
-# The device parameters ngspice names `i(@dev[id])`: the terminal currents.
-_NG_CURRENTS = {"id", "ids", "ig", "ib", "is"}
-
-
-# HSPICE MOSFET output templates (MOSFET Output Templates in the manual; run on HSPICE Y-2026.03-SP2-1, level 54:
-# id, gm, gds and cgg equal ngspice's to 2e-7 of the largest value). cgg (lx18) is the intrinsic gate capacitance for
-# levels 54/57/59/60/66/70/71 (no overlap), so it is smaller than Spectre's cgg; a DC capacitance needs .option dccap=1.
-# BSIM-CMG (72), BSIM6 (77) and BSIM-IMG (78) have another table: their total gate capacitance is lx568 (`Circuit.vector_name`
-# and `Circuit.job` pick it from the model's family; verified on ASAP7 below).
-_HS_TEMPLATES = {"lx568": "lx568", "i_d": "lx4", "id": "lx4", "ids": "lx4", "gm": "lx7", "gds": "lx8", "gmbs": "lx9", "vth": "lv9", "cgg": "lx18"}
-
-
-def vector_name(signal: str, dialect: str) -> str:
-    """The name the simulator of `dialect` gives `signal` in its output (a
-    SPICE raw file, and for HSPICE its .sw0/.tr0 file), for `v(n)`, `i(x)`
-    and `p(path, param)` with the path as the circuit names it, `x1.m1`:
-
-    - ngspice: `v(d)`, `i(vd)`, `@m.x1.m1[gm]` and `i(@m.x1.m1[id])` (verified);
-    - Xyce, read with `.print dc format=raw file=...`: `V(D)`, `I(VD)`,
-      `N(X1:M1:GM)`, `ID(X1:M1)` (verified);
-    - VACASK: `d`, `vd:flow(br)`, `x1:m1.gm` (verified);
-    - Spectre, read from `-format nutascii`: `d`, `vd:p`, `x1.m1:gm`, `x1.m1:ids` (verified on Spectre 25.1
-      ISR13; a saved name the model lacks is only a warning and is absent from the file);
-    - HSPICE, as `collect` writes them from its binary POST file (verified on HSPICE Y-2026.03-SP2-1): `v(d)`,
-      `i(vd)`, `lx7(x1.m1)` in lower case, the closing parenthesis HSPICE leaves off put back.
-
-    A parameter keeps the name the model gives it (`id`, `ids`, `i_d`)."""
-    m = re.fullmatch(r"\s*(v|i|p)\(([^()]*)\)\s*", str(signal))
-    if not m:
-        raise ValueError(f"{signal!r} is not v(node), i(device) or p(device, param)")
-    form, args = m.group(1), [a.strip() for a in m.group(2).split(",")]
-    d = _dialect(dialect)
-    if (form == "p") != (len(args) == 2) or (form == "i" and len(args) != 1):
-        raise ValueError(f"{signal!r} is not v(node), i(device) or p(device, param)")
-    a0 = args[0]
-    segs = a0.split(".")
-    if d == "ngspice":
-        if form != "p":
-            return f"{form}({a0.lower()})"
-        path = ".".join([segs[-1][0], *segs] if len(segs) > 1 else segs).lower()
-        name = f"@{path}[{args[1].lower()}]"
-        return f"i({name})" if args[1].lower() in _NG_CURRENTS else name
-    if d == "xyce":
-        path = ":".join(segs).upper()
-        if form == "p":
-            return f"ID({path})" if args[1].lower() == "id" else f"N({path}:{args[1].upper()})"
-        return f"{form.upper()}({a0.upper()})"
-    if d == "vacask":
-        path = ":".join(segs)
-        return f"{path}.{args[1]}" if form == "p" else (a0 if form == "v" else f"{a0}:flow(br)")
-    if d == "spectre":
-        if form == "p":
-            return f"{'.'.join(segs)}:{'ids' if args[1].lower() == 'id' else args[1]}"
-        return a0 if form == "v" else f"{a0}:p"
-    if d == "hspice":
-        lx = _HS_TEMPLATES.get(args[1].lower()) if form == "p" else None
-        if form == "p" and lx is None:
-            raise ValueError(f"hspice has no name for {signal}")
-        return f"{lx}({a0})".lower() if form == "p" else f"{form}({a0})".lower()
-    raise ValueError(f"{d} writes no device parameters to its output ({why_not('save', d) or 'no form'})")
-
-
-def sweep_name(dialect: str, source: str = "Vd") -> str:
-    """The name of the swept axis of a dc sweep of `source` in the output of
-    `dialect`: ngspice `v(v-sweep)` (`i(i-sweep)` for a current source),
-    Xyce `sweep`, VACASK `sweep1` (the name SPRack gives its sweep); those are
-    verified, and Spectre `dc` (verified, Spectre 25.1 ISR13: always `dc`, and an outer sweep makes one plot of
-    the raw file per outer point). HSPICE names it after the source (not verified)."""
-    d = _dialect(dialect)
-    if d == "ngspice":
-        c = "i" if str(source)[:1] in "iI" else "v"
-        return f"{c}({c}-sweep)"
-    if d == "xyce":
-        return "sweep"
-    if d == "vacask":
-        return "sweep1"
-    if d == "spectre":
-        return "dc"
-    if d == "hspice":
-        return "amps" if str(source)[:1] in "iI" else "volts"
-    raise ValueError(f"{d} has no dc sweep axis to name here")
+from . import jobs as _jobs  # noqa: E402
+from .jobs import Job, Plot, Results, collect, read_results, run, sweep_name, tool_version, vector_name  # noqa: E402  (after what it uses)
 
 
 def word(text: str) -> dict:
@@ -477,12 +400,7 @@ def _stages(sts: list[dict]) -> set[str]:
 
 # --------------------------------------------------------------------- builder
 
-_LETTERS = {
-    "R": "resistor", "C": "capacitor", "L": "inductor", "K": "mutual", "V": "vsource", "I": "isource",
-    "B": "bsource", "E": "vcvs", "G": "vccs", "F": "cccs", "H": "ccvs", "D": "diode", "Q": "bjt",
-    "M": "mosfet", "J": "jfet", "Z": "mesfet", "S": "vswitch", "W": "cswitch", "T": "tline",
-    "N": "device", "X": "instance",
-}
+_LETTERS = {i["letter"].upper(): k for k, i in KINDS.items() if i["letter"]}
 
 # Positional arguments after the name. "*" stands for "the terminals, then the model".
 _POSITIONAL = {
@@ -650,7 +568,9 @@ class _Scope:
         f = sys._getframe(1)
         while f is not None and f.f_code.co_filename == __file__:
             f = f.f_back
-        out._line = f.f_lineno if f is not None else 0
+        # Kept as an offset: `f_lineno` reads the script's line table from its
+        # start, for every statement of a script of a hundred thousand.
+        out._at = (f.f_code, f.f_lasti) if f is not None else None
         out._scope = self
         self.statements.append(out)
         return out
@@ -684,11 +604,6 @@ class _Scope:
         slots = _slots(kind)
         st: dict[str, Any] = {"kind": kind}
         own = self._own(st, kw.pop("dialect", None))
-        if kind == "print" and not own and any(k not in slots for k in kw):
-            # A print's own parameters (format=raw, file=out.raw) are Xyce's: the
-            # statement is in its terms, and a word, not an expression.
-            own = self._own(st, "xyce")
-            kw = {k: word(v) if k not in slots and isinstance(v, str) else v for k, v in kw.items()}
         order = _POSITIONAL.get(kind, [n for n in slots if n not in ("name", "params")])
         rest = list(args)
         if "name" in slots and KINDS[kind]["class"] == "device":
@@ -817,6 +732,10 @@ class _Scope:
             return _named(lambda *a, **k: self.add(attr, *a, **k), attr, _usage(attr, attr))
         # A device of the PDK.
         pdk = self.__dict__.get("_pdk")
+        if pdk is not None and attr in ("nmos", "pmos") and attr in pdk.manifest.get("core", {}):
+            return _named(lambda name, d, g, s, b, w=None, l=None, **k: self._pdk_device(*pdk._sized(attr, w, l, k, name, (d, g, s, b))), attr,
+                          f"{attr}(name, d, g, s, b, w=, l=, **params)\n\nThe plain transistor of the PDK, {pdk.manifest['core'][attr]} of {pdk.name}, with w and l in metres "
+                          "whatever its own unit is; w is the total width of a FinFET, to the nearest fin. Without l, the shortest.")
         if pdk is not None:
             dev = pdk.device(attr)
             if dev is not None:
@@ -832,7 +751,7 @@ class _Scope:
         # What `__getattr__` answers to: every kind, every letter, every device of the PDK.
         kinds = {k + "_" if keyword.iskeyword(k) or k == "print" else k for k in KINDS if k not in ("opaque", "comment")}
         pdk = self.__dict__.get("_pdk")
-        return sorted(set(super().__dir__()) | kinds | set(_LETTERS) | (pdk._short() if pdk is not None else set()))
+        return sorted(set(super().__dir__()) | kinds | set(_LETTERS) | (pdk._short() | {"nmos", "pmos"} if pdk is not None else set()))
 
     def _pdk_device(self, dev: Device, name: Any, nodes: tuple, params: dict) -> dict:
         if dev.kind == "subckt":
@@ -856,7 +775,7 @@ class _Scope:
                     raise TypeError(f"{dev.name} is a {kind} of a {self._pdk.dialect} model card, which takes no parameter {key!r}; it takes: {', '.join(table)}")
         if "master" not in _slots(kind):
             # A source's kind alone has no model slot: only VACASK lets a source
-            # name a model, and that model takes no parameter (docs/verification.md, 9.4).
+            # name a model, and that model takes no parameter.
             raise TypeError(f"{dev.name} is a model card for kind {kind!r}, which takes no model: such a model holds no parameter, so add the device itself, c.{kind}(...)")
         # By keyword: positionally a resistor, capacitor or inductor takes its value there.
         return self.add(kind, str(name), *nodes, master=dev.name, **params)
@@ -1177,49 +1096,83 @@ class Circuit(_Scope):
         report = Report(own + lib_report)
         if strict and (own if strict == "circuit" else report).errors:
             raise Unsupported(d, report, text)
-        if strict == "circuit":
-            # What only other models of the library need is not this circuit's problem; a model it uses is.
-            used = {str(st["master"]).lower() for st in self.statements if st.get("master")}
-            hit = [e for e in lib_report.errors if any(m in e.message.lower() for m in used)]
-            if hit:
-                raise Unsupported(d, Report(hit), text)
         if self.pdk is not None:
             # What translating the PDK's own libraries could not say belongs
             # to this netlist's report too.
-            report.extend(self.pdk.library_errors(d))
+            lib_report = Report([*lib_report, *self.pdk.library_errors(d)])
+            report = Report(own + lib_report)
+        if strict == "circuit":
+            # What only other models of the library need is not this circuit's problem; a model it uses is.
+            used = self._masters()
+            hit = [e for e in lib_report.errors if any(f"'{m}'" in e.message.lower() for m in used)]
+            if hit:
+                raise Unsupported(d, Report(hit), text)
         return Netlist(text, report)
+
+    def _masters(self) -> set[str]:
+        """The models and subcircuits the circuit uses, and those the PDK's devices among them hold, in lower case."""
+        used: set[str] = set()
+
+        def walk(sts: list[dict]) -> None:
+            for st in sts:
+                name = str(st.get("master") or "").lower()
+                while name and name not in used:
+                    used.add(name)
+                    name = self.pdk._holds(name) if self.pdk is not None else ""
+                walk(st.get("body") or [])
+        walk(self.statements)
+        return used
+
+    def simulate(self, dialect: str = "ngspice", workdir: "str | None" = None, timeout: "float | None" = None, *,
+                 strict: bool = True) -> "Results":
+        """The circuit run by the program of `dialect`, and what it gave, under the names this circuit gives its nodes
+        and devices whichever simulator ran:
+
+            r = c.simulate("xyce")
+            r["tran"].axis, r["tran"]["v(out)"], r["op"][sprack.p("x1.m1", "gm")]
+
+        A simulator that takes one analysis a netlist is run once for each. The files are kept in `workdir` where one
+        is given. Raises what `job` does, and `SprackError` with what the program said where it fails.
+
+        `r.report` is what the translation had to say. A model the circuit uses that lost a parameter on the way is an
+        `Unsupported` error, since the result would not be the circuit's; `strict=False` runs it all the same."""
+        return _jobs.simulate(self, dialect, workdir, timeout, strict)
 
     def job(self, dialect: str, workdir: str) -> "Job":
         """A run of this circuit by the program of `dialect`, planned in `workdir`: the netlist is written there
         and the returned `Job` names the command and the files it produces (`outputs["raw"]`, `outputs["log"]`).
-        Run it with `sprack.run(job)` or yourself from `job.cwd` with `job.argv`.
+        Run it with `sprack.run(job)` or yourself from `job.cwd` with `job.argv`; `sprack.read_results` reads what it
+        wrote. `simulate` does all of it.
 
-        What the circuit saves is recorded in the raw file, under the names `vector_name(signal, dialect)` gives
-        (Xyce is told to write a raw file; its saves become one raw `.print` of the circuit's analysis).
-        ngspice, Xyce, VACASK (dc) and Spectre (nutascii raw file) are run and checked. HSPICE is written by
-        `netlist` but has no job: how it names its output is unverified. Raises `SprackError` for such a dialect, an unknown one,
-        a missing program ($SPRACK_NGSPICE, $SPRACK_XYCE, $SPRACK_VACASK, $SPRACK_SPECTRE, else PATH), and `Unsupported` for
-        anything the circuit or the models it uses cannot be written in that dialect (what only the PDK's other
-        models need is not an error)."""
+        What the circuit saves is recorded, or every node where it saves nothing. Raises `SprackError` for a dialect no
+        simulator is run for and for a missing program ($SPRACK_<PROGRAM>, else PATH), and `Unsupported` for anything
+        the circuit or the models it uses cannot be written in that dialect (what only the PDK's other models need is
+        not an error)."""
         return _jobs.make(self, dialect, workdir)
 
     def vector_name(self, signal: str, dialect: str) -> str:
-        """`vector_name`, for this circuit's devices: where a dialect's template numbers depend on the model (HSPICE's
-        cgg: lx18, or lx568 for a BSIM-CMG / BSIM6 / BSIM-IMG model), the model of the instance decides."""
+        """`vector_name`, for this circuit's devices: a simulator may name a parameter by the model of its device."""
         return vector_name(_jobs.model_signal(self, signal, dialect), dialect)
 
     def device_name(self, dialect: str, name: str) -> str:
-        """The name the netlist of `dialect` gives the device the circuit calls `name` (ngspice writes `n1` for
-        an OSDI device `1`, Xyce `m1`): what `vector_name` needs in a path."""
-        text = str(_jobs.netlist(self, self.statements, dialect, "circuit"))
+        """The name the netlist of `dialect` gives the device the circuit calls `name`: a dialect that tells devices by
+        their first letter puts it there."""
         best = None
-        for line in text.splitlines():
+        for line in str(self.netlist(dialect, strict="circuit")).splitlines():
             m = re.match(r"([A-Za-z]{0,2})" + re.escape(str(name)) + r"(?=[\s(])", line, re.I)
             if m and (best is None or len(m[1]) < len(best[1])):
                 best = m
         if best is None:
             raise SprackError(f"{dialect}: no device {name!r} in the netlist")
         return best[0]
+
+    def _netlist_of(self, stmts: list[dict], dialect: str, strict: "bool | str") -> Netlist:
+        """The netlist of this circuit as if it held `stmts`."""
+        own, self.statements = self.statements, stmts
+        try:
+            return self.netlist(dialect, strict=strict)
+        finally:
+            self.statements = own
 
     def write(self, path: str, dialect: str, *, strict: bool = True) -> Netlist:
         out = self.netlist(dialect, strict=strict)
@@ -1241,8 +1194,8 @@ class Circuit(_Scope):
 
     def draw(self, *, symbols: dict | None = None, start: dict | None = None, strict: bool = True,
              devices: dict | None = None) -> tuple[str, dict]:
-        """The circuit drawn as a schematic by cktImg: written in the `cktimg`
-        dialect (no analyses, hints as `*@` lines) and given to cktImg's
+        """The circuit drawn as a schematic by cktImg: its devices, subcircuits
+        and hints (`*@` lines), in ngspice's cards, are given to cktImg's
         `cktimg` package, in-process, with the PDK's devices (so a PDK
         transistor is drawn as a transistor, not a box) and the caller's
         `symbols` (see cktImg's CONTROLS.md, section 5). `start` is an earlier
@@ -1264,14 +1217,29 @@ class Circuit(_Scope):
             import cktimg
         except ImportError as e:
             raise SprackError(f"drawing needs the cktimg package (cktImg's python/ directory on sys.path): {e}") from e
-        # A PDK's library statements have no cktimg form; the dialect says so in
-        # the deck's comments, and a strict write would refuse them.
-        deck = self.netlist("cktimg", strict=strict and self.pdk is None)
+        deck = self._drawn(strict)
         try:
             known = {**(self.pdk.devices if self.pdk is not None else {}), **(devices or {})}
-            return cktimg.place(str(deck), "", devices=known or None, symbols=symbols, start=start)
+            return cktimg.place(deck, "", devices=known or None, symbols=symbols, start=start)
         except ValueError as e:
             raise SprackError(f"cktimg: {e}") from e
+
+    def _drawn(self, strict: bool) -> str:
+        """The netlist of a drawing: the devices, what holds them and the
+        hints. A source stays, an analysis changes nothing in it."""
+        def kept(sts: list[dict]) -> list[dict]:
+            drawn = ("subckt", "model", "param", "func", "global", "annotation")
+            return [{**st, "body": kept(st["body"])} if st.get("body") else st for st in sts
+                    if st["kind"] in drawn or KINDS.get(st["kind"], {}).get("class") == "device"]
+        doc = {"title": self.title, "dialect": self._source_dialect or "sprack", "folds_case": self.folds_case, "stmts": kept(self.statements)}
+        text, rep = _core.write("ngspice", json.dumps(doc), False)
+        def unread(sts: list[dict]) -> list[Entry]:
+            return [e for st in sts for e in ([Entry("error", "untranslated", int(st.get("line", 0) or 0), f"no rule understood this line, so it is not in the drawing: {st.get('raw', '')}")]
+                                              if st["kind"] == "opaque" else unread(st.get("body") or []))]
+        report = Report([*self._report, *unread(self.statements), *Report._from_json(rep)])
+        if strict and report.errors:
+            raise Unsupported("cktimg", report, text)
+        return "* " + text  # cktImg reads every line as a card, the title too
 
 # ------------------------------------------------------------------- as Python
 
@@ -1283,6 +1251,15 @@ _PLAIN = re.compile(r"-?\d+(?:\.\d+)?(?:e-?\d+)?")
 _TYPED = {"raw": "word", "str": "quoted", "expr": "expr"}
 #: Keywords of `V` and `I` that are not statement slots.
 _SOURCE_SUGAR = ("ac", "pwl", "sine", *_WAVES)
+
+
+def _number(x: Any) -> float | None:
+    """A Python number, or text that is one with or without an SI suffix, as a float; None for anything else."""
+    if isinstance(x, (int, float)) and not isinstance(x, bool):
+        return float(x)
+    if m := _SUFFIXED.fullmatch(str(x)):
+        return float(f"{m[1]}e{_SI_EXP[m[2]]}")
+    return float(x) if _PLAIN.fullmatch(str(x)) else None
 
 
 def _pv(v: Any, ty: str) -> Any:
@@ -1655,12 +1632,22 @@ def _changed(stmts: list[dict], change) -> list[dict]:
     return out
 
 
-def _lined(stmts: list[dict]) -> list[dict]:
+def _lined(stmts: list[dict], tables: "dict | None" = None) -> list[dict]:
     """The statements, each one built here saying the script line that added
-    it, as one read from a netlist says its own. Those it changes are copies."""
+    it, as one read from a netlist says its own. Those it changes are copies.
+    `tables`: the line of each instruction of the scripts met, by the id of
+    their code, which the statements keep alive."""
+    tables = {} if tables is None else tables
+
+    def line_of(code: Any, at: int) -> int:
+        if id(code) not in tables:
+            tables[id(code)] = [line or 0 for a, b, line in code.co_lines() for _ in range(a, b, 2)]
+        return tables[id(code)][at // 2]
+
     def change(st: dict) -> dict:
-        line, body = getattr(st, "_line", 0), st.get("body")
-        new = _lined(body) if body else body
+        at, body = getattr(st, "_at", None), st.get("body")
+        line = line_of(*at) if at else 0
+        new = _lined(body, tables) if body else body
         if line and "line" not in st:
             return {"kind": st["kind"], "line": line, **st, **({"body": new} if body else {})}
         return st if new is body else {**st, "body": new}
@@ -1713,30 +1700,6 @@ def _spell_refs(stmts: list[dict]) -> list[dict]:
     def _spell_refs_in(sts: list[dict]) -> list[dict]:
         return _changed(sts, change)
     return _spell_refs_in(stmts)
-
-
-def _vacask_fixups(stmts: list[dict], steps: bool = True) -> list[dict]:
-    """What running VACASK needs that writing it does not (`Circuit.job`, `device_name`; `netlist` stays a pure
-    translation, so `read(x).netlist(d)` is `translate(x)`). Its sweeps count steps without a rounding tolerance, so a
-    stop that rounds just below start + n*step loses the last point: `dc` stops a thousandth of a step further,
-    which keeps that point and adds none. Its instance names are identifiers, so a device given a bare number gets the
-    letter the other dialects put there (m for a transistor, x for a subcircuit instance). Spectre's instance names
-    are identifiers too (`1 (d g 0 0) nm` is a syntax error on Spectre 25.1), so it gets that part (`steps=False`)."""
-    out = []
-    for st in stmts:
-        if st.get("kind") == "dc" and steps:
-            st = dict(st)
-            for a, b, c in (("start", "stop", "step"), ("start2", "stop2", "step2")):
-                try:
-                    start, stop, step = float(st[a]), float(st[b]), float(st[c])
-                except (KeyError, ValueError, TypeError):
-                    continue
-                if step and (stop - start) / step > 0:
-                    st[b] = f"{stop + step * 1e-3:.12g}"
-        elif st.get("kind") in ("mosfet", "instance") and str(st.get("name", "x"))[:1].isdigit():
-            st = {**st, "name": ("m" if st["kind"] == "mosfet" else "x") + st["name"]}
-        out.append(st)
-    return out
 
 
 def _rename_masters(stmts: list[dict], renames: dict[str, str]) -> list[dict]:
@@ -1926,7 +1889,7 @@ def _translate_libraries(stmts: list[dict], default: str, target: str, report: R
         body = st.get("body")
         if body and (new := _translate_libraries(body, frm, target, report, renames, grammars)) is not body:
             st = {**st, "body": new}
-        if st.get("kind") not in ("lib", "include") or frm == name or not (frm in DIALECTS or frm in grammars):
+        if st.get("kind") not in ("lib", "include") or frm == name or not (frm in DIALECTS + FORMATS or frm in grammars):
             return st
         path = st.get("path")
         path = path.get("str") if isinstance(path, dict) else path
@@ -2264,7 +2227,14 @@ class PDK:
                     cards.append(d)
             low = {k.lower(): v for k, v in raw.items()}
             self._devices = {k: _device(self.manifest, self.prefix, low, d) for k, d in raw.items()}
+            self._inner = {k: str((d.get("prim") or {}).get("master", "")).lower() for k, d in low.items()}
         return self._devices
+
+    # ponytail: a wrapper's first primitive; the catalogue would have to list them all for one that holds several models.
+    def _holds(self, name: str) -> str:
+        """The model or the subcircuit the PDK's subcircuit `name` wraps, both in lower case; "" for a model."""
+        self.devices
+        return self._inner.get(name, "")
 
     def sources(self, dialect: str | None = None) -> list[tuple[str, str]]:
         """`(path, sha1)`, sorted, of every file the libraries read, includes too;
@@ -2295,6 +2265,39 @@ class PDK:
                 return devs[low[cand]]
         return None
 
+    @property
+    def vdd(self) -> float | None:
+        """The supply of the plain transistors (`c.nmos`, `c.pmos`), in volts."""
+        dev = self.device(self.manifest.get("core", {}).get("nmos", ""))
+        return dev.vdd if dev is not None else None
+
+    @property
+    def lmin(self) -> float | None:
+        """The shortest gate of the plain transistors, in metres."""
+        l = self.manifest.get("core", {}).get("l")
+        return None if l is None else _number(l)
+
+    def _sized(self, which: str, w: Any, l: Any, params: dict, name: Any, nodes: tuple) -> tuple:
+        """The arguments of `_Scope._pdk_device` for the core transistor `which`, its w and l given in metres."""
+        dev = self.device(self.manifest["core"][which])
+        sizes = {"l": self.manifest["core"].get("l") if l is None else l, "w": w}
+        if dev.fin_width and w is not None:
+            width = _number(w)
+            if width is None:
+                raise TypeError(f"{dev.name} is a FinFET: w is a number of metres, or give nfin=")
+            params.setdefault("nfin", max(1, round(width / dev.fin_width)))
+            del sizes["w"]
+        unit = _number(self.scale) if self.scale else 1.0
+        for key, x in sizes.items():
+            if x is None:
+                continue
+            at = next((k for k in dev.params if k.lower() == key), key)
+            size = _number(x)
+            if unit != 1.0:
+                x = f"({x})/{unit:g}" if size is None else f"{size / unit:.12g}"
+            params[at] = x
+        return dev, name, nodes, params
+
     def _suggest(self, name: str) -> str:
         import difflib
         short = [k[len(self.prefix):] if self.prefix and k.startswith(self.prefix) else k for k in self.devices]
@@ -2308,23 +2311,18 @@ class PDK:
 
     # -- the libraries, per dialect ------------------------------------
     def run_options(self, dialect: str) -> list[str]:
-        """What the simulator's command line needs for this PDK's decks.
+        """What the simulator's command line needs for this PDK's netlists.
 
-        Xyce takes a PDK's Verilog-A modules only as plugins named with
-        `-plugin` (issue 52): a manifest's `xyce_plugins` maps each module
-        to its plugin file (built with Xyce's buildxyceplugin), and those
-        that exist under the PDK are listed. Empty for any other dialect,
-        or where the PDK builds no plugin.
-        """
-        files = list(self._plugins(dialect).values())
-        return ["-plugin", ",".join(files)] if files else []
+        A simulator that takes a PDK's Verilog-A modules only as compiled plugins is given them on the command line:
+        a manifest's `plugins` maps each module to its file, by dialect, and those that exist under the PDK are
+        listed. Empty for any other dialect, or where the PDK builds no plugin."""
+        how = _INFO["run"].get(_dialect(dialect), {}).get("how", {}).get("plugin", [])
+        files = ",".join(self._plugins(dialect).values())
+        return [w.format(files=files) for w in how] if files else []
 
     def _plugins(self, dialect: str) -> dict[str, str]:
-        """The manifest's `xyce_plugins` whose file is there, module to path:
-        what the translation to Xyce writes as `Y<module>` lines."""
-        if _dialect(dialect) != "xyce":
-            return {}
-        found = {mod: os.path.normpath(os.path.join(self.root, self._fmt(f))) for mod, f in self.manifest.get("xyce_plugins", {}).items()}
+        """The manifest's `plugins` for `dialect` whose file is there, module to path."""
+        found = {mod: os.path.normpath(os.path.join(self.root, self._fmt(f))) for mod, f in self.manifest.get("plugins", {}).get(_dialect(dialect), {}).items()}
         return {mod: f for mod, f in found.items() if os.path.isfile(f)}
 
     def _provided(self, dialect: str) -> dict[str, str]:
@@ -2398,12 +2396,15 @@ class PDK:
         # says nothing is taken to be in the circuit's.
         name = _grammar_name(d)
         out: list[dict] = []
-        if d == self.dialect:
-            mapped = self.entries()
+        if d == self.dialect or HDL.get(d, {}).get("compiled"):
+            # The PDK's compiled modules, but for one given in the place of a model of the dialect.
+            given = set(self._provided(d).values())
             for item in self.manifest.get("load", []):
                 path = os.path.normpath(os.path.join(self.root, self._fmt(item)))
-                if os.path.isfile(path):
+                if os.path.isfile(path) and path not in given:
                     out.append({"kind": "hdl", "path": path, "dialect": name})
+        if d == self.dialect:
+            mapped = self.entries()
         else:
             tree = self.translate(d, strict=strict)
             src_root = self._roots[d][1]

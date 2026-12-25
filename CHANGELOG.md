@@ -1,8 +1,54 @@
 # Changelog
 
 What changed for someone translating netlists or using the Python package.
-Each entry names its issue; the measurements behind it are in
-`docs/verification.md`. Newest first within each section.
+Newest first within each section.
+
+## 0.9.0 (2026-12-24)
+
+### Changed: may need action
+
+- `sprack dialects` and `sprack.DIALECTS` are the six simulators. `cdl` and `verilog` are formats (`sprack.FORMATS`), written by name as before. The `espice` and `cktimg` dialects are gone; `Circuit.draw` needs neither.
+- A `.spgrammar` file must say `verilog-a` and `verilog`: whether the simulator takes the two languages.
+- `--xyce-plugin` is `--provide`.
+- `Circuit.job` and `Circuit.simulate` raise `Unsupported` where a model the circuit uses, also inside a PDK's device, lost a parameter in the translation.
+- `sprack.jobs` is written anew, with no simulator in it: how each is run is the `run` section of its grammar.
+- A tolerance the target cannot say is a warning, not an error.
+- `docs/` is one directory of six pages.
+
+### Added
+
+- `Circuit.simulate(simulator)` runs a circuit and gives its results under the circuit's names: `r["tran"]["v(out)"]`, `r["op"]["i(vdd)"]`, `plot.cross`, `plot.at`, `r.report`. `sprack.read_results` reads a result file.
+- `c.nmos`, `c.pmos`, `pdk.vdd` and `pdk.lmin`: the plain transistors of any PDK, their sizes in metres (`core` in a manifest).
+- `sprack.HDL`, and an error for a netlist with both Verilog-A and Verilog that names who takes the two together.
+- sky130A, GF180MCU and IHP SG13G2 run in VACASK: models with bins, a library's `scale`, names shared by a model and a subcircuit, the PDK's own compiled modules.
+- Examples: an inverter on any PDK in any simulator, and amplifiers measured and drawn by cktImg.
+- Grammar directives: `precedence`, `means`, `says`, `differs ... when`, `tolerances`, `lookup`, `states`, `derived`, `multiplier`, `initial`, `wavedc`, `stepcount`, `takes`, `bins`, `nobins`, `unscaled`, `modulecard`, `poly`, `run`, `format`, `digitname`, `no *`, `inert *`.
+- A netlist under 8 MB is read whole and once, 1.4 to 1.9 times as fast, for some twenty times its size in memory. `SPRACK_WHOLE=0` streams it.
+
+### Fixed
+
+Each of these gave another result, or a netlist the simulator refuses, with no warning:
+
+- A source with a waveform in `.op`, `.dc` and `.ac`: 0 in Xyce without a DC value, the waveform's start in VACASK whatever its DC value.
+- Names through subcircuits: `v(x1.n)` into Xyce and VACASK, `i(x1.v1)` into ngspice, in saves, measures and expressions; and names VACASK takes only between quotes (`a[0]`, `net-1`).
+- A parameter dropped from a PDK's model: IHP's low-voltage transistors were 12 % off in Xyce and VACASK.
+- A resistor or a capacitor whose value reads the circuit (`r='1k*(1+v(a,b))'`, GF180's and IHP's) stopped VACASK: it is a behavioural source there.
+- ngspice's `mulu0` on a transistor stopped Xyce: it is an error of the translation. VBIC with a thermal terminal gets VACASK's five-terminal module.
+- A parameter of a model card took the capitals of a subcircuit's parameter of the same name, which VACASK does not find.
+- `{"expr"}` in ngspice, which sky130's resistor cards use, was a string.
+- A parameter defined in one file of a library and used in another in other letters, into Spectre and VACASK.
+- Two differences no line can undo are warned of by the model's name: a diode's knee (`IKF`) in Xyce, and beside a sidewall current in VACASK; the area of a saturated bipolar in ngspice.
+- A transistor of several fingers got the model card of another width: ngspice and Xyce pick a bin by the whole width, HSPICE, Spectre and sky130's setup of ngspice by that of one finger. A sky130 `nfet_01v8_lvt` of w=6 and nf=2 had 37 % too little current. Where Xyce cannot be told, it is a warning.
+- The mobility part of the stress (`SA`, `SB`) and well (`SC`) effects, which ngspice's BSIM4 below 4.8 and VACASK's leave out, is warned of.
+- Sizes `.option scale` reaches in one simulator only (`sa`, `sb`, `sc` of a BSIM4, a capacitor's `w` and `l`, a BSIMSOI's in Xyce) were a million times off in sky130.
+- `pow()` in a resistor that reads the circuit, from ngspice, which drops the sign of its base there.
+- Parameters ngspice ignores on a resistor's card (`sw_et`, `p2` in sky130) stopped VACASK: they are left out, with a warning.
+- Expressions two simulators bind or compute differently: a power, a sign before it, integer division, `pwr`, `&&` beside `||`, functions of the netlist.
+- A parameter is looked for where the source's simulator looks (subcircuit, caller, netlist), and a multiplier on a subcircuit's instance multiplies what it did.
+- A pulse of width 0 and a sine without a frequency; a device's `ic=` in Xyce, HSPICE and Spectre; the values of a Spectre `port`; a polynomial's cross terms in Xyce.
+- Xyce stops on `METHOD` beside `.ac` and `.noise`: it is not written there.
+- A Verilog-A module named on an instance gets the model card VACASK, ngspice and Xyce want.
+- Building a circuit of n statements in a Python script took n^2 time: 200,000 devices take 1.7 s.
 
 ## 0.4.2 (2026-11-30)
 

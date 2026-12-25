@@ -19,6 +19,7 @@
   },
   "default_corner": "tt",
   "prefix": "",
+  "core": {"nmos": "nfet_03v3", "pmos": "pfet_03v3", "l": "0.28u"},
   "devices": [
     {"match": "^[np]fet_03v3", "vdd": 3.3, "tags": ["3v3"]},
     {"match": "^[np]fet_05v0", "vdd": 5.0, "tags": ["5v0", "thick_ox"]},

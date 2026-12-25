@@ -2,16 +2,6 @@
 //! starts at the next line: a comment, the end of the block it is in, a
 //! line of that block, a block with its whole body, a statement by the
 //! first rule that matches; else what `split.zig` and `kept.zig` make of it.
-//!
-//! Contents:
-//! - `pub const Reader = struct`, with `pub const Grow = struct` (`pub fn append`,
-//!   `pub fn toOwnedSlice`), `pub const Step = enum`,
-//!   and the methods `pub fn toks`, `pub fn skipLine`, `pub fn isBoilerplate`,
-//!   `pub fn lastClose`, `pub fn body`, `pub fn top`, `pub fn bodyInto`, `pub fn step`;
-//!   from `split.zig` `pub const splitAt`, `pub const ruleAt`, `pub const spreadAt`; from
-//!   `kept.zig` `pub const rawAt`; from `canon.zig` `pub const canonStmt`,
-//!   `pub const finishValue`, `pub const finish`, `pub const flagOddValues`,
-//!   `pub const collectDeclared`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -74,8 +64,8 @@ pub const Reader = struct {
     pub fn isBoilerplate(self: *Reader, text: []const u8) Allocator.Error!bool {
         if (self.boiler.len == 0 and self.folded_boiler.len == 0) return false;
         const n = try normalize(self.arena, self.g.lex.case_sensitive, text);
-        for (self.boiler) |b| if (std.mem.eql(u8, b, n)) return true;
-        for (self.folded_boiler) |b| if (std.mem.eql(u8, b, n)) {
+        for (self.boiler) |b| if (schema.eq(b, n)) return true;
+        for (self.folded_boiler) |b| if (schema.eq(b, n)) {
             self.folded = true;
             return true;
         };
@@ -97,8 +87,7 @@ pub const Reader = struct {
             if (t.len < word.len or (t.len > word.len and !std.ascii.isWhitespace(t[word.len])))
                 continue;
             const head = t[0..word.len];
-            if (if (self.g.lex.case_sensitive) std.mem.eql(
-                u8,
+            if (if (self.g.lex.case_sensitive) schema.eq(
                 head,
                 word,
             ) else std.ascii.eqlIgnoreCase(head, word)) last = no;
@@ -233,7 +222,7 @@ pub const Reader = struct {
         const first = self.toks()[ti];
         if (first.tag != .word or self.toks()[ti + 1].tag != .nl) return false;
         for (self.g.wraps) |w| {
-            if (std.mem.eql(u8, first.text, w.open) or std.mem.eql(u8, first.text, w.close))
+            if (schema.eq(first.text, w.open) or schema.eq(first.text, w.close))
                 return true;
         }
         return false;

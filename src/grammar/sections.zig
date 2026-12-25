@@ -1,16 +1,5 @@
 //! Directives of what a dialect writes around the statements, or keeps as
 //! it is: `preamble`, `header`, `needs`, `once`, `wrap`, `own` and `raw`.
-//!
-//! Contents:
-//! - `pub fn preamble(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
-//! - `pub fn header(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
-//! - `pub fn needs(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
-//! - `pub fn once(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
-//! - `pub fn modules(c: *C, g: *Grammar, lines: *Lines) Error!void`
-//! - `pub fn names(c: *C, g: *Grammar, lines: *Lines) Error!void`
-//! - `pub fn wrap(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn own(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn raw(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -138,8 +127,8 @@ pub fn modules(c: *C, g: *Grammar, lines: *Lines) Error!void {
 }
 
 /// `names`, then `ident "first" "rest"`, `escape whole "open" "close"` or
-/// `escape each "mark"`, and `keywords w ...` lines, up to `end`. An
-/// `escape each` mark is the lexer's too: read, it is dropped.
+/// `escape each "mark"`, and `keywords w ...` lines, up to `end`. The marks
+/// are the lexer's too: read, they are dropped.
 pub fn names(c: *C, g: *Grammar, lines: *Lines) Error!void {
     const start = lines.no;
     var n: Names = .{ .first = "", .rest = "", .open = "", .each = false };
@@ -151,7 +140,12 @@ pub fn names(c: *C, g: *Grammar, lines: *Lines) Error!void {
             while (it.next()) |w| n.keywords = try c.add([]const u8, n.keywords, w);
         } else if (std.mem.eql(u8, head, "ident")) {
             const w = try args(c, lines.no, rest);
-            if (w.len != 2) return c.fail(lines.no, "`ident` of names takes 2 texts", .{});
+            n.integers = w.len == 3 and std.mem.eql(u8, w[2], "integers");
+            if (w.len != 2 and !n.integers) return c.fail(
+                lines.no,
+                "`ident` of names takes 2 texts, then `integers` where a number is a name",
+                .{},
+            );
             n.first, n.rest = .{ w[0], w[1] };
         } else if (std.mem.eql(u8, head, "escape")) {
             const how, const marks = context.splitHead(rest);
@@ -168,7 +162,8 @@ pub fn names(c: *C, g: *Grammar, lines: *Lines) Error!void {
     std.debug.assert(lines.no > start);
     if (n.first.len == 0 or n.open.len == 0)
         return c.fail(start, "names needs an `ident` line and an `escape` line", .{});
-    if (n.each) g.lex.escape = n.open;
+    g.lex.escape = n.open;
+    g.lex.escape_close = n.close;
     g.names = n;
 }
 

@@ -2,15 +2,10 @@
 //! gives parameters to another file's subcircuit, the cards copied by name,
 //! the lines kept as text, the parameters refused and the subcircuits whose
 //! inner parameters were hoisted or kept.
-//!
-//! Contents:
-//! - `pub fn foreignNote(w: *Writer) void`
-//! - `pub fn keptNote(w: *Writer) void`
-//! - `pub fn copiedNote(w: *Writer) void`
-//! - `pub fn refusals(w: *Writer) void`
 
 const std = @import("std");
 const statement = @import("statement.zig");
+const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 const Writer = statement.Writer;
 
@@ -92,6 +87,45 @@ pub fn refusals(w: *Writer) void {
     }
     hoistedNote(w);
     unhoistedNote(w);
+}
+
+/// After the last statement: the subcircuits that hand their multiplier on.
+pub fn multiplierNote(w: *Writer) void {
+    if (w.multiplied == 0) return;
+    w.report.add(.info, .oneway, 0, "{d} subcircuit{s} in this file declare{s} the multiplier " ++
+        "m and give it to each device: {s}", .{
+        w.multiplied,
+        if (w.multiplied == 1) "" else "s",
+        if (w.multiplied == 1) "s" else "",
+        w.g.multiplier_declared,
+    });
+}
+
+/// After the last statement: what expressions were rewritten by, one entry
+/// a line of a grammar.
+pub fn meaningsNote(w: *Writer) Allocator.Error!void {
+    for (w.meanings.seen.values()) |t| {
+        assert(t.n >= 1);
+        assert(t.note.kind != .differs);
+        const what = if (t.n == 1)
+            try w.perm.print("expression '{s}'", .{t.text})
+        else
+            try w.perm.print("expression '{s}' and {d} more in this file", .{ t.text, t.n - 1 });
+        const name = w.g.name;
+        const rule = t.note.rule.?;
+        if (t.note.kind == .says) {
+            w.report.add(.info, .oneway, t.line, "{s}: {s} is written {s} for {s}; it reads " ++
+                "back in that form", .{ what, rule.lhs, rule.body, name });
+        } else if (t.note.kept) {
+            w.report.add(.info, .oneway, t.line, "{s}: {s} in {s} is {s}, and in {s} it is " ++
+                "not; written as that; it reads back in that form", .{
+                what, rule.lhs, t.source, rule.body, name,
+            });
+        } else w.report.add(.info, .oneway, t.line, "{s}: {s} has no {s}; written as what " ++
+            "{s} means by it, {s}; it reads back in that form", .{
+            what, name, rule.canon, t.source, rule.body,
+        });
+    }
 }
 
 // ---- private ----

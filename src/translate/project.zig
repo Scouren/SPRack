@@ -17,13 +17,6 @@
 //! errata, and reading a file through them), `ahead.zig` (files worked on
 //! at once), `discover.zig` (pass one), `copy.zig` (pass two), `includes.zig`
 //! (include lines of the copy) and `catalog.zig`.
-//!
-//! Contents:
-//! - `pub const Summary`, `pub const Options` (`run.zig`)
-//! - `pub const Erratum`, `pub const parseErrata` (`errata.zig`)
-//! - `pub const normalize`, `pub const resolve`, `pub const relative` (`paths.zig`)
-//! - `pub fn run(io: std.Io, gpa: Allocator,
-//!   opts: Options) (Allocator.Error || Writer.Error)!Summary`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -172,7 +165,7 @@ test "an include that is no regular file is refused, not read until memory runs 
 }
 
 test "one section for a target that opens every section: the others' includes are comments" {
-    // docs/verification.md 4.24: ngspice 45 stops at the missing ff.mod.
+    // ngspice 45 stops at the missing ff.mod.
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -468,5 +461,48 @@ test "files translated at once: the tree, the log and the names expanded are as 
         );
         try std.testing.expect(one.len > 0);
         try std.testing.expectEqualStrings(one, four);
+    }
+}
+
+test "what files share: a parameter's spelling, a constant several define, a library's scale" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const base = try std.fmt.allocPrint(a, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const files = [_][2][]const u8{
+        .{ "top.sp", "t\n.param mm_switch=0\n.include 'a.lib'\n.include 'b.lib'\nR1 n 0 {soa+1}\nV1 n 0 1\n.op\n.end\n" },
+        .{ "a.lib", ".param soa=0 only=2\n.option scale=1u\n.subckt q a b\nR1 a b {1+MM_SWITCH+soa}\n.ends\n" },
+        .{ "b.lib", ".param soa=0\n.model m r rsh={soa+Only}\n" },
+    };
+    for (files) |f| try tmp.dir.writeFile(io, .{ .sub_path = f[0], .data = f[1] });
+    const ngspice = dialects.find("ngspice").?.*;
+    const vacask = dialects.find("vacask").?.*;
+    var log: Writer.Allocating = .init(a);
+    const sum = try run(io, std.testing.allocator, .{
+        .from = &ngspice,
+        .to = &vacask,
+        .tops = &.{try std.fmt.allocPrint(a, "{s}/top.sp", .{base})},
+        .out_dir = try std.fmt.allocPrint(a, "{s}/out", .{base}),
+        .log = &log.writer,
+    });
+    errdefer std.debug.print("{s}\n", .{log.written()});
+    try std.testing.expectEqual(0, sum.errors);
+    const want = [_]struct { []const u8, []const []const u8 }{
+        .{ "out/top.sp", &.{ "parameters mm_switch=0\n", "r=0+1", "options scale=1u\n" } },
+        .{ "out/a.lib", &.{ "parameters only=2\n", "r=1+mm_switch+0" } },
+        .{ "out/b.lib", &.{"rsh=0+only"} },
+    };
+    for (want) |x| {
+        const text = try tmp.dir.readFileAlloc(io, x[0], a, .unlimited);
+        for (x[1]) |line| std.testing.expect(std.mem.indexOf(u8, text, line) != null) catch |e| {
+            std.debug.print("no {s} in {s}:\n{s}\n", .{ line, x[0], text });
+            return e;
+        };
+        // One control block is the netlist's.
+        if (!std.mem.eql(u8, x[0], "out/top.sp"))
+            try std.testing.expect(std.mem.indexOf(u8, text, "control") == null);
     }
 }

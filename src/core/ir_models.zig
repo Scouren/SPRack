@@ -1,27 +1,6 @@
 //! Devices and their models: the model a device names decides its kind, as
 //! read (`resolveInstances`) and as written (`demoteToInstance`), and a
 //! device whose model is of another kind is reported.
-//!
-//! Contents:
-//! - `pub const unlisted_builtin`
-//! - `pub fn checkModelKinds(arena: Allocator, nl: *const Netlist, report: *Report,
-//!   env: ?*const Env) Allocator.Error!void`
-//! - `pub fn collectFamilies(arena: Allocator, stmts: []const Stmt,
-//!   out: *std.StringHashMapUnmanaged([]const u8), src: ?[]const u8) Allocator.Error!void`
-//! - `pub fn checkKinds(stmts: []const Stmt, models: *const std.StringHashMapUnmanaged(Kind),
-//!   names: *const std.StringHashMapUnmanaged([]const u8), report: *Report) Allocator.Error!void`
-//! - `pub fn markUnlistedBuiltins(arena: Allocator, nl: *Netlist) Allocator.Error!void`
-//! - `pub fn resolveInstances(arena: Allocator, nl: *Netlist,
-//!   env: ?*const Env) Allocator.Error!void`
-//! - `pub fn binBase(name: []const u8) ?[]const u8`
-//! - `pub fn collectModels(arena: Allocator, stmts: []const Stmt,
-//!   out: *std.StringHashMapUnmanaged(Kind), subckts: *CaselessSet,
-//!   src: ?[]const u8) Allocator.Error!void`
-//! - `pub fn sameSlots(a: Kind, b: Kind) bool`
-//! - `pub fn retag(arena: Allocator, stmts: []Stmt,
-//!   models: *const std.StringHashMapUnmanaged(Kind),
-//!   subckts: *const CaselessSet) Allocator.Error!void`
-//! - `pub fn demoteToInstance(arena: Allocator, s: *const Stmt) Allocator.Error!?Stmt`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -66,8 +45,9 @@ pub fn checkModelKinds(
     try checkKinds(nl.stmts, &models, &names, report);
 }
 
-/// Model name to family. With `src`, a name not in it is copied.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+/// Model name to family, a binned model's without its numbers too. With
+/// `src`, a name not in it is copied.
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectFamilies(
     arena: Allocator,
     stmts: []const Stmt,
@@ -76,13 +56,64 @@ pub fn collectFamilies(
 ) Allocator.Error!void {
     for (stmts) |*s| {
         if (s.kind == .model and s.get("family") == .atom and s.get("name") == .atom) {
-            try putValue(out, arena, src, s.get("name").atom, s.get("family").atom);
+            const name = s.get("name").atom;
+            try putValue(out, arena, src, name, s.get("family").atom);
+            if (binBase(name)) |b| try putValue(out, arena, src, b, s.get("family").atom);
         }
         try collectFamilies(arena, s.body, out, src);
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+/// Model name to the version its card gives, as `collectFamilies`.
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+pub fn collectVersions(
+    arena: Allocator,
+    stmts: []const Stmt,
+    out: *std.StringHashMapUnmanaged(f64),
+    src: ?[]const u8,
+) Allocator.Error!void {
+    for (stmts) |*s| {
+        if (versionOf(s)) |v| {
+            const name = s.get("name").atom;
+            try putValue(out, arena, src, name, v);
+            if (binBase(name)) |b| try putValue(out, arena, src, b, v);
+        }
+        try collectVersions(arena, s.body, out, src);
+    }
+}
+
+/// Subcircuit name to `ir.fingeredModel`, as `collectFamilies`.
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+pub fn collectFingered(
+    arena: Allocator,
+    stmts: []const Stmt,
+    out: *std.StringHashMapUnmanaged([]const u8),
+) Allocator.Error!void {
+    for (stmts) |*s| {
+        if (s.get("name") == .atom) if (ir.fingeredModel(s)) |m|
+            try out.put(arena, try arena.dupe(u8, s.get("name").atom), try arena.dupe(u8, m));
+        try collectFingered(arena, s.body, out);
+    }
+}
+
+/// The version a model card gives, 4.6 of `4.6.1`; null for none, and for
+/// what is no card.
+pub fn versionOf(s: *const Stmt) ?f64 {
+    if (s.kind != .model or s.get("name") != .atom or s.get("params") != .params) return null;
+    for (s.get("params").params) |p| if (std.ascii.eqlIgnoreCase(p.key, "version")) {
+        const text = switch (p.val) {
+            .num => |n| return n.toFloat(),
+            .atom, .expr => |t| std.mem.trim(u8, t, " '\""),
+            else => return null,
+        };
+        const dot = std.mem.indexOfScalar(u8, text, '.') orelse text.len;
+        const end = std.mem.indexOfScalarPos(u8, text, @min(dot + 1, text.len), '.');
+        return std.fmt.parseFloat(f64, text[0 .. end orelse text.len]) catch null;
+    };
+    return null;
+}
+
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn checkKinds(
     stmts: []const Stmt,
     models: *const std.StringHashMapUnmanaged(Kind),
@@ -133,6 +164,49 @@ pub fn resolveInstances(arena: Allocator, nl: *Netlist, env: ?*const Env) Alloca
     try retag(arena, nl.stmts, &models, &subckts);
 }
 
+/// A card of a binned model: the lengths and the widths it is for, in
+/// metres, from the first of the two to below the second.
+pub const Bin = struct { name: []const u8, l: [2]f64, w: [2]f64 };
+
+/// The bins of each model, by its name without their numbers.
+pub const Bins = std.StringHashMapUnmanaged(std.ArrayList(Bin));
+
+/// The bins among `stmts` and what they hold, onto `out`. A card whose
+/// sizes are not numbers is none.
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+pub fn collectBins(arena: Allocator, stmts: []const Stmt, out: *Bins) Allocator.Error!void {
+    for (stmts) |*s| {
+        try collectBins(arena, s.body, out);
+        if (s.kind != .model or s.get("name") != .atom) continue;
+        const base = binBase(s.get("name").atom) orelse continue;
+        var size: [4]?f64 = @splat(null);
+        const keys = [_][]const u8{ "lmin", "lmax", "wmin", "wmax" };
+        if (s.get("params") == .params) for (s.get("params").params) |p| {
+            for (keys, &size) |k, *x| if (std.ascii.eqlIgnoreCase(p.key, k) and p.val == .num) {
+                x.* = p.val.num.toFloat();
+            };
+        };
+        try putBin(arena, out, base, .{
+            .name = s.get("name").atom,
+            .l = .{ size[0] orelse continue, size[1] orelse continue },
+            .w = .{ size[2] orelse continue, size[3] orelse continue },
+        });
+    }
+}
+
+/// Another section of a library may give the same bin again (a corner).
+pub fn putBin(arena: Allocator, out: *Bins, base: []const u8, bin: Bin) Allocator.Error!void {
+    const gop = try out.getOrPut(arena, base);
+    if (!gop.found_existing) {
+        gop.key_ptr.* = try arena.dupe(u8, base);
+        gop.value_ptr.* = .empty;
+    }
+    for (gop.value_ptr.items) |b| if (std.mem.eql(u8, b.name, bin.name)) return;
+    var own = bin;
+    own.name = try arena.dupe(u8, bin.name);
+    try gop.value_ptr.append(arena, own);
+}
+
 /// `nch` of the model name `nch.12`: SPICE bins a model by numbered
 /// cards, and an instance names the base.
 pub fn binBase(name: []const u8) ?[]const u8 {
@@ -143,7 +217,7 @@ pub fn binBase(name: []const u8) ?[]const u8 {
 }
 
 /// With `src`, a name not in it is copied (the statements go away).
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn collectModels(
     arena: Allocator,
     stmts: []const Stmt,
@@ -183,7 +257,7 @@ pub fn sameSlots(a: Kind, b: Kind) bool {
     return true;
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn retag(
     arena: Allocator,
     stmts: []Stmt,
@@ -323,7 +397,7 @@ fn namedToSlots(arena: Allocator, target: Kind, vals: []Value) Allocator.Error!v
         .none;
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn collectUnlisted(
     arena: Allocator,
     stmts: []Stmt,
@@ -339,7 +413,7 @@ fn collectUnlisted(
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn markUsers(
     arena: Allocator,
     stmts: []const Stmt,

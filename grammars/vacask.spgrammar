@@ -1,7 +1,7 @@
 # VACASK
 #
 # Checked against the VACASK manual and source at codeberg.org/arpadbuermen/VACASK
-# b2c15511 (docs/verification.md section 1): docs/*.md, the parser
+# b2c15511: docs/*.md, the parser
 # lib/dfllexer.l and lib/dflparser.y, the source device lib/devvisrc.cpp, the
 # built-in function table lib/context.cpp. Every rule here was load-checked
 # with vacask at that revision.
@@ -35,6 +35,9 @@ lexer
   oddscale   mil=25.4e-6
   units      after-scale
 end
+
+verilog-a source compiled : load takes a .va source, which it compiles with OpenVAF, or an OSDI file
+verilog   none : VACASK has no digital Verilog co-simulation; its devices are Verilog-A modules compiled with OpenVAF
 
 preamble
   ground 0
@@ -90,6 +93,7 @@ needs bjt
 end
 needs vbic
   load "vbic_1p3_4t.osdi"
+  load "vbic_1p3_5t.osdi"
 end
 needs jfet
   load "spice/jfet1.osdi"
@@ -118,10 +122,12 @@ end
 needs vdmos
   load "spice/vdmos.osdi"
 end
+# VACASK's own is PSP 103.4; a PDK's module, given with --provide, is taken
+# in its place (run: IHP's psp103.osdi, compiled for ngspice, loads).
 needs psp103
-  load "psp103v4.osdi"
+  load "{file|psp103v4.osdi}"
 end
-# VACASK ships no BSIM-CMG: the module given with --provide (4.43).
+# VACASK ships no BSIM-CMG: the module given with --provide.
 needs bsimcmg
   load "{file}"
 end
@@ -130,6 +136,28 @@ wrap "control" "endc" : options save op dc ac tran noise tf sp stb pss hb pac pn
 
 # A file carried inside the netlist (a Python post-processing script, say).
 raw "embed" ">>>FILE" as embed : VACASK embeds a file (a post-processing script) in the netlist; SPICE dialects have no such statement, so save the file next to the netlist
+
+# docs/input-identifiers.md, docs/cir-nodes.md; run: `1` is a node, `1a`,
+# `a.b`, `a[0]`, `net-1` and `a!` stop the parser and `'a[0]'` is a[0]. A
+# reserved word is a name anywhere but at the start of a line.
+names
+  ident    "A-Za-z_$" "A-Za-z0-9_$" integers
+  escape   whole "'" "'"
+  keywords include section endsection load model global ground subckt ends parameters control
+  keywords endc analysis sweep embed save
+end
+
+# docs/cir-hier.md, Scope: its own, then the netlist's. An instance sets
+# only a parameter whose default is a constant (docs/cir-subckt.md,
+# Dependent parameters); one with another default is a string an instance
+# puts a number in the place of (run: v(m) of a divider is the default's
+# with none given, the instance's with one, and follows the parameters the
+# default names).
+lookup own top
+# docs/cir-mfactor.md, Passing $mfactor through subcircuits.
+multiplier declared : in VACASK an m on an instance of a subcircuit multiplies nothing by itself
+derived x = "" : x__v = isstring(x) ? (value) : x
+
 
 # The terminal list is in parentheses, always (lib/dflparser.y:324,334).
 block subckt
@@ -163,7 +191,7 @@ rule  hdl       = "load" path
 # lib/options.cpp:245-260 and :317; there is no trtol (tran_lteratio is not the same quantity).
 # gshunt: "Shunt conductance from every potential node to ground"
 # (docs/cmd-options-temp.md:21); measured, 1 mA into 1k gives 0.5 V with
-# gshunt=1m and 1.0 V without (docs/verification.md 4.25).
+# gshunt=1m and 1.0 V without.
 rule  options   = "options" { reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc temp=temp tnom=tnom scale=scale chgtol=chgtol tran_method="method" tran_maxord=maxord gshunt=gshunt ...params }
 rule  save      = "save" signals+
 read  opaque    = ( "ground" | "save" ) ...
@@ -171,7 +199,7 @@ read  opaque    = ( "ground" | "save" ) ...
 # Control commands (docs/cmd-*.md) with no counterpart elsewhere: print
 # shows circuit state, postprocess runs a script, abort sets what stops the
 # run, elaborate builds the circuit.
-rule  simctl    = ( cmd:"print" | cmd:"postprocess" | cmd:"abort" | cmd:"elaborate" ) args...
+rule  simctl    = ( cmd:"alter" | cmd:"print" | cmd:"postprocess" | cmd:"abort" | cmd:"elaborate" ) args...
 
 rule  op        = "analysis" name?op$# "op" { nodeset={nodeset} ...params }
 # Nested sweep: the line written first is the outer loop (docs/cmd-sweep.md).
@@ -192,7 +220,7 @@ rule  noise     = "analysis" name?noise$# "noise" { out=[out ref] in="src" from=
 # the source SPICE names is among them.
 # A current as the output: out names the source's branch unknown, which
 # getDiffNodePair (lib/core.cpp:451) finds as a node; measured equal to
-# ngspice's .tf i(), sign included (docs/verification.md 4.29).
+# ngspice's .tf i(), sign included.
 rule  tf        = "analysis" name?tf$# "dcxf" -src { out="iout:flow(br)"! nodeset={nodeset} ...params }
 rule  tf        = "analysis" name?tf$# "dcxf" -src { out=[out ref] nodeset={nodeset} ...params }
 rule  hb        = "analysis" name?hb$# "hb" { freq=[freqs] nharm=[harms] nodeset={nodeset} ...params }
@@ -283,6 +311,10 @@ convert pss : fund = 1 / fund
 # A linear sweep's points counts intervals: points+1 frequencies
 # (docs/cmd-analysis-ac.md); SPICE counts the frequencies.
 convert ac sweep=lin : points = points - 1
+# It counts steps with no rounding tolerance: 0 to 0.7 by 0.1 stops at 0.6.
+# `points` of a linear sweep is the number of its intervals.
+stepcount dc start stop step points sweep : a sweep by its step can lose its last point
+stepcount dc start2 stop2 step2 points2 sweep2 : a sweep by its step can lose its last point
 convert dc sweep=lin : points = points - 1
 convert dc sweep2=lin : points2 = points2 - 1
 convert noise sweep=lin : points = points - 1
@@ -330,7 +362,8 @@ no func    : VACASK netlists have no user-defined functions
 # No measure command among docs/cmd-*.md.
 no measure : VACASK has no measure statement; results are post-processed in Python
 # docs/cmd-print.md: print shows expressions and circuit state.
-no print   : VACASK's print shows expressions and circuit state; analysis results go to raw files
+# The raw file holds every node voltage and source current by itself.
+inert print : {to} writes every node voltage and source current to its raw file; a .print only picks the columns of a listing
 # Analysis ids in include/an*.h: op ac noise dcxf hb dcinc acxf tran acstb pss pnoise acsp hbnoise pac hbac.
 no pz      : VACASK has no pole-zero analysis
 no disto   : VACASK has no .DISTO analysis; use hb
@@ -340,12 +373,15 @@ no sens    : VACASK has no sensitivity analysis
 no vswitch : VACASK has no switch device, built in or shipped; it has to be a user Verilog-A module (demo/sc/swtest.sim loads vsw.va)
 no cswitch : VACASK has no switch device, built in or shipped; it has to be a user Verilog-A module
 no xspice  : XSPICE code models are ngspice's; VACASK has no such element
-no verilog : VACASK has no digital Verilog co-simulation; its devices are Verilog-A modules compiled with OpenVAF
 inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
 
 # VACASK (b2c1551) names the module it synthesizes after the instance but
 # looks it up in lower case: an instance name with capitals is not found, so
 # the name is written in lower case (`name!`).
+modulecard : every instance names a model, never a module itself
+takes ac points >= 1 : VACASK stops on a sweep of fewer than one point
+takes ac fstart > 0 : VACASK stops on a frequency not above 0
+takes tran maxstep >= 0 : VACASK stops on a negative step
 caveat hdl path : VACASK loads compiled OSDI files, or compiles a .va file it is given
 caveat save signals : in VACASK's ac, noise, acxf and dcinc analyses v() saves the operating point; the small-signal value is dv() (docs/cmd-analysis-ac.md)
 # Observed on decks written for it: the operating point fails (homotopy
@@ -368,7 +404,7 @@ caveat sp sweep : acsp names its ports in ports=["vsrc", "rseries", ...]; SPICE'
 # A port is a structure here, not a value: a source, a series resistor of
 # the port impedance and a node between them, named in acsp's ports=.
 # Written so it would add an element and a node to the circuit; until a
-# two-port deck is measured against ngspice (docs/verification.md 4.34),
+# two-port deck is measured against ngspice,
 # the translation says how to rebuild it instead (#49).
 no vsource portnum : a VACASK acsp port is a voltage source and a series resistor of the port impedance, named as a pair in the analysis's ports=[...] in port order; rebuild it by hand: the source to a node of its own, a resistor of z0 from there to the port node, and the two names in ports=
 no vsource z0 : the port impedance is a series resistor beside the source in VACASK, named with it in acsp's ports=[...]; rebuild the port by hand as the source to a node of its own and a resistor of z0 from there to the port node
@@ -391,7 +427,23 @@ params capacitor
   m = $mfactor
 end
 # What VACASK's capacitor does not take, other devices say, as measured in
-# ngspice 45 and VACASK b2c1551 (docs/verification.md 4.16).
+# ngspice 45 and VACASK b2c1551.
+# A value that reads the circuit (r='1k*(1+v(a,b))', c='...'): an instance's
+# parameter is a constant here, and only a behavioural source follows it. The
+# current is ngspice's: of a resistor v / r, of a capacitor c dv/dt, each value
+# times 1 + tc1 dT + tc2 dT^2. Run: GF180's resistors and capacitors, to 0.01 %.
+rewrite resistor r live
+  when   bsource
+  become bsource name={name} pos={pos} neg={neg} i={m|1}*v({pos},{neg})/({r}*(1+{tc1|0}*(temper-$tnom+{dtemp|0})+{tc2|0}*(temper-$tnom+{dtemp|0})**2))
+  loss   : resistor '{name}': {what} has no place on the behavioural source a resistor whose value reads the circuit is written as
+  oneway : resistor '{name}': {to}'s resistor is of a constant value; one that reads the circuit is written as a behavioural source, which has no thermal noise
+end
+rewrite capacitor c live
+  when   bsource ddt
+  become bsource name={name} pos={pos} neg={neg} i={m|1}*{c}*(1+{tc1|0}*(temper-$tnom+{dtemp|0})+{tc2|0}*(temper-$tnom+{dtemp|0})**2)*ddt(v({pos},{neg}))
+  loss   : capacitor '{name}': {what} has no place on the behavioural source a capacitor whose value reads the circuit is written as
+  oneway : capacitor '{name}': {to}'s capacitor is of a constant value; one that reads the circuit is written as a behavioural source
+end
 # A charge: a behavioural source whose current is ddt of it, times m.
 rewrite capacitor q
   when   bsource ddt
@@ -418,6 +470,14 @@ end
 params isource
   m = $mfactor
 end
+params mesfet
+  m = $mfactor
+  same ...
+end
+params device
+  m = $mfactor
+  same ...
+end
 params diode
   same area dtemp l lm lp perim pj temp w wm wp
   m = $mfactor
@@ -430,6 +490,12 @@ params jfet
   same area dtemp temp
   m = $mfactor
 end
+# Sizes `options scale` does not multiply (measured in b2c1551: a device with
+# its sizes in microns and scale=1u against one in metres); `^2` an area.
+# Where another simulator does, the size is written with the factor.
+unscaled bsim4   xgw sa sb sd sc
+unscaled psp103  w l pd ps ad^2 as^2 sa sb sd sc
+unscaled bsimcmg l pdeo pseo pdej psej adeo^2 aseo^2 adej^2 asej^2
 # MOSFET modules differ in their instance parameters (bsim4v8.va renames
 # some to instance_*); only m is renamed, the rest are copied as written.
 params mosfet
@@ -451,9 +517,9 @@ noparam jfet level error : sp_jfet1 is the level 1 JFET and has no level paramet
 noparam bjt level=1 warning : sp_bjt is the level 1 (Gummel-Poon) BJT and has no level parameter; the card is simulated as written
 # BSIM-CMG modules declare no version (107.0.0, 108.0.0 and 112.1.0
 # sources); a version 107 card on the 107.0.0 module gives Xyce's level 107
-# to 9 digits, another version was not measured (docs/verification.md 4.43).
-noparam bsimcmg version=107 warning : the module given has no version parameter; BSIM-CMG 107.0.0 compiled with openvaf-r (tools/bsimcmg-osdi.sh) runs version 107 cards as Xyce's level 107 does (docs/verification.md 4.43), which module was given is not checked
-noparam bsimcmg version error : the module given has no version parameter, and only version 107 cards were measured against a built-in BSIM-CMG (docs/verification.md 4.43)
+# to 9 digits, another version was not measured.
+noparam bsimcmg version=107 warning : the module given has no version parameter; BSIM-CMG 107.0.0 compiled with openvaf-r runs version 107 cards as Xyce's level 107 does, which module was given is not checked
+noparam bsimcmg version error : the module given has no version parameter, and only version 107 cards were measured against a built-in BSIM-CMG
 # docs/cmd-options-op.md "Nodesets": op_nsiter=1, nr_nsforce=10.
 caveat op     nodeset : VACASK pulls toward a nodeset only during its first Newton iteration (op_nsiter); SPICE holds it until a first solution converges, so a bistable circuit may settle in the other state
 caveat dc     nodeset : VACASK pulls toward a nodeset only during its first Newton iteration (op_nsiter); SPICE holds it until a first solution converges, so a bistable circuit may settle in the other state
@@ -483,19 +549,44 @@ caveat subckt inline : VACASK has no inline subcircuits; the subcircuit is writt
 signals
   v = "v(%)"
   i = "i(%)"
-  # A device's output variable: save p('x1:m1', gm) (docs/cmd-save.md; the
+  # A device's output variable: save p('x1:m1',gm) (docs/cmd-save.md; the
   # raw file names it x1:m1.gm). The names are the OSDI module's own: bsim3v3,
   # bsim4v8 and BSIM-CMG say gm gds id/ids cgg; mos1 says i_d, gmb.
-  p = "p('%1',%2)"
+  p = "p(%1,%2)"
   hier = ":"
 end
+
+# Run (b2c1551): "A model/subcircuit with name ... already exists" and
+# "Parameter redefinition." each stop the simulator before it starts.
+unique master : VACASK keeps models and subcircuits in one list of names
+unique param  : VACASK stops on a redefinition where SPICE keeps the last value
+
+# docs/cir-binning.md: a binned model is an @if on the instance's own w and l.
+nobins : VACASK picks no bin of a model by an instance's size
+inert options wnflag : VACASK picks no bin; the translation does, by the width this option says
+
+# Measured, a sine, a pulse and a PWL each with a DC value and without one.
+wavedc ignored alter 'instance("{name}") type="{wave}"' : a source with a waveform is its value at time 0 in every analysis, whatever its dc
+
+# One raw file an analysis, named after it. VACASK says "unknown" for the
+# version of a build from source.
+run vacask
+  command {deck}
+  raw     *={analysis}{n}.raw
+  sweep   sweep1
+  vector  p    = "%1.%2"
+  vector  hier = ":"
+  vector  i    = "%:flow(br)"
+  vector  v    = "%"
+end
+digitname letter : VACASK's instance names are identifiers
 
 # lib/context.cpp:37-116 and docs/expr-functions.md. log is natural, as ln.
 # sgn is left out: VACASK's sgn(0) is 1, SPICE's is 0 (include/rpnfunctor.h:300).
 functions
   same abs min max sqrt exp pow floor ceil sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh hypot fmod
   same agauss gauss aunif unif v i
-  # ddt: the time derivative, in a behavioural source (docs/verification.md 4.16).
+  # ddt: the time derivative, in a behavioural source.
   same ddt
   ln    = ln log
   log10 = log10
@@ -513,8 +604,68 @@ end
 operators
   pow "**"
   xor "^"
+  not "!"
+  band "&"
+  bor "|"
   ternary "?"
 end
+
+# docs/expr-operators.md, lib/dflparser.y:216-228: a sign binds before a
+# power, -2**2 is 4 (measured in a parameter and in a behavioural source).
+precedence
+  sign not
+  pow right
+  mul div
+  add sub
+  lt gt le ge
+  eq ne
+  band
+  xor
+  bor
+  and
+  or
+  ternary right
+end
+
+# Two whole numbers divide to a whole number: with a=3 and b=-2 a/b/2 is 0
+# (measured); one real operand makes it a real division.
+says x / y = x*1.0/y when x y whole
+means x / y = int(x/y) when x y integer
+differs x / y when x y whole : two whole numbers divide to a whole number here: 3/2 is 1
+# A behavioural source is Verilog-A, and its first Newton iteration has
+# every node at 0: there x/0, ln(0) and the slope of sqrt(0) stop the run
+# (measured), where SPICE's own functions are guarded (ngspice's
+# ptfuncs.c).
+says bsource x / y = x/(y==0 ? 1e-30 : y) when y live
+# VACASK puts a constant of a whole value into the Verilog-A without its
+# point: 1.0/3*v(a) is 0 there (measured). Half of it has one, and halving
+# both sides changes no bit of the quotient.
+says bsource x / y = x*0.5/(y*0.5) when x y round
+says bsource x / y = x / y
+says bsource ln(x) = ln(max(x,1e-38)) when x live
+says bsource log10(x) = log10(max(x,1e-38)) when x live
+says bsource sqrt(x) = sqrt(max(x,1e-38)) when x live
+# Functions VACASK lacks, or has under another meaning: its sgn(0) is 1; in
+# a parameter its atan2 loses the quadrant (atan2(3,-2) is -0.98, 2.16 in
+# a source); a source takes only those Verilog-A has
+# (docs/dev-builtin-behavioral.md, Functions).
+says sgn(x) = (x>0)-(x<0)
+says bsource sign2(x, y) = y<0 ? -abs(x) : abs(x)
+says pwr(x, y) = ((x>0)-(x<0))*pow(abs(x),y)
+says x % y = fmod(x,y)
+says bsource x % y = x-y*int(x/(y==0 ? 1e-30 : y))
+says bsource fmod(x, y) = x-y*int(x/(y==0 ? 1e-30 : y))
+says x \ y = int(x*1.0/y)
+says nint(x) = floor(x+0.5)
+differs nint : written as floor(x+0.5), which takes a half up (nint(2.5) is 3), not to even
+says stp(x) = x>0
+says uramp(x) = max(x,0)
+says limit(x, y, z) = min(max(x,y),z)
+says sqr(x) = x*x
+says db(x) = 20*log10(abs(x))
+says bsource atan2(y, x) = atan2(y, x)
+says atan2(y, x) = atan(y/(x+(x==0)*1e-30))+(x<0)*(1-2*(y<0))*3.141592653589793
+says bsource hypot(x, y) = sqrt(max(x*x+y*y,1e-38))
 
 # A netlist may give a module any model name (`model r sp_resistor`);
 # instances of that model are still resistors. type=1 is n/npn, -1 p/pnp
@@ -529,8 +680,8 @@ models
   isource    = isource
   bjt npn    = sp_bjt type=1
   bjt pnp    = sp_bjt type=-1
-  vbic npn   = vbic13_4t type=1 | vbic13 type=1
-  vbic pnp   = vbic13_4t type=-1 | vbic13 type=-1
+  vbic npn   = vbic13_5t type=1 when nodes>=5 | vbic13_4t type=1 | vbic13 type=1
+  vbic pnp   = vbic13_5t type=-1 when nodes>=5 | vbic13_4t type=-1 | vbic13 type=-1
   jfet n     = sp_jfet1 type=1
   jfet p     = sp_jfet1 type=-1
   mesfet n   = sp_mes1 type=1
@@ -550,7 +701,7 @@ models
   vdmos      = sp_vdmos
   psp103 n   = psp103va type=1
   psp103 p   = psp103va type=-1
-  # The module given with --provide (4.43); polarity is DEVTYPE, as ngspice's.
+  # The module given with --provide; polarity is DEVTYPE, as ngspice's.
   bsimcmg n  = bsimcmg devtype=1 provided
   bsimcmg p  = bsimcmg devtype=0 provided
 end
@@ -573,13 +724,25 @@ rerun alter
 # Measured with a 1k resistor of tc1=0.01: 27 each, and independent.
 implied options tnom = 27
 implied options temp = 27
+implied options gmin = 1e-12
+# A device takes no ic=; a capacitor's is a source in series (`rewrite
+# capacitor ic`), which changes nothing but a transient that skips the DC.
+initial uic : a source in series with a capacitor moves its voltage only where the DC solve is skipped
+# docs/cmd-options-tol.md. Its factor on the truncation error is
+# tran_lteratio, not the same quantity as SPICE's trtol.
+tolerances
+  reltol = 1e-3
+  abstol = 1e-12
+  vntol  = 1e-6
+  chgtol = 1e-15
+end
 # No step-cap option: HSPICE's DELMAX is the tran maximum step (ngspice.spgrammar).
 move options.delmax -> tran.maxstep oneway
 
 # A model card's parameters that were measured, by ngspice name. sp_resistor's
 # NARROW and SHORT, with RSH=1000 at five L and W: ngspice's formula, and DW
-# and DLR name them too (docs/verification.md 4.13). sp_inductor's IND, the
-# inductance of a line that gives none, and its TC1 (docs/verification.md 9.2).
+# and DLR name them too. sp_inductor's IND, the
+# inductance of a line that gives none, and its TC1.
 modelparams resistor
   narrow = narrow dw
   short  = short dlr
@@ -587,12 +750,11 @@ end
 modelparams inductor
   same ind tc1
 end
-noparam inductor lscale error : Xyce's inductor card L multiplies the line's inductance (docs/verification.md 9.1); VACASK's card has no such multiplier, so the inductance is the line's alone
+noparam inductor lscale error : Xyce's inductor card L multiplies the line's inductance; VACASK's card has no such multiplier, so the inductance is the line's alone
 # Every parameter a model card of the module a family is written as takes
 # (the OSDI descriptor VACASK loads: model and instance parameters with their
 # aliases, include/osdifile.h modelParameterIndex), under the canonical
-# (ngspice) name where ngspice has another: made by
-# `tools/param_lists.py vacask <lib/vacask/mod>` (docs/verification.md 4.23).
+# (ngspice) name where ngspice has another.
 # A name not listed is a loss VACASK would refuse ("Parameter ... not found").
 modelparams diode only
   same temp dtemp area w l lm lp wm wp level rs rsw
@@ -861,7 +1023,7 @@ end
 # changes they are warnings: bsim4v8.va takes rgeomod on the instance only
 # (instance_rgeomod, :137, 0 by default); vbic_1p3.va and psp103v4 have no
 # safe-operating-area check; the PSP 103.6 names psp103v4 (103.4) lacks, at
-# the value that changes nothing in ngspice's module (docs/verification.md 3.5).
+# the value that changes nothing in ngspice's module.
 noparam bsim4 rgeomod=0 warning : sp_bsim4v8 takes rgeomod on the instance only (instance_rgeomod), 0 by default; at 0 it changes nothing
 noparam bsim4 rgeomod error : sp_bsim4v8 takes rgeomod on the instance only (instance_rgeomod) and refuses it on a card; the devices are simulated at 0
 noparam vbic vbe_max warning : VACASK's VBIC (vbic_1p3.va) has no safe-operating-area check; vbe_max changes no current there, and the check it asks for is not made
@@ -889,6 +1051,12 @@ noparam psp103 nsubedgelexp=1 warning : VACASK's PSP103 (psp103v4, PSP 103.4) ha
 noparam psp103 nsubedgelexp error : VACASK's PSP103 (psp103v4, PSP 103.4) has no such parameter and refuses it on a card; the device is simulated without its effect
 noparam psp103 thecso=2 warning : VACASK's PSP103 (psp103v4, PSP 103.4) has no such parameter; at 2 it changes nothing
 noparam psp103 thecso error : VACASK's PSP103 (psp103v4, PSP 103.4) has no such parameter and refuses it on a card; the device is simulated without its effect
+# Measured in b2c1551, a card with KU0 or KU0WE against one without, at
+# every mobility mode.
+edge bsim4 device sa sc sca : the BSIM4 of VACASK takes from a diffusion's length (SA, SB) and a well's distance (SC, or SCA to SCC) what they do to the threshold (KVTH0, KVTH0WE), not to the mobility (KU0, KU0WE); Xyce, HSPICE, Spectre and ngspice's BSIM4 4.8 take both: up to 14 % of the current of a sky130 transistor
+# Run, a level 3 card with area=1.6e-9 pj=160u at 0.6 V: 29.42 uA here, 28.38 uA
+# in ngspice; without JSW, or without IKF, the two agree to seven digits.
+edge diode ikf jsw : VACASK's diode bends the current of the bottom junction alone at IKF, where ngspice bends its sum with the sidewall's (JSW): a few percent more near the knee
 computes resistor narrow short : R = RSH (L - 2 SHORT) / (W - 2 NARROW)
 no pattern : VACASK has no pattern sources; a bit pattern is a PWL
 no fft : VACASK has no FFT statement; a spectrum is post-processing of the transient result

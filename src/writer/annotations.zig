@@ -5,10 +5,6 @@
 //! it so too. A word is renamed only when it is a device's name in that
 //! scope, whole, or before `.pin`; keywords and numbers never are, nor
 //! the name a `*@ stage <name>` line of the scope gives a stage.
-//!
-//! Contents:
-//! - `pub fn renamed(a: Allocator, w: *const Writer, stmts: []const ir.Stmt)
-//!   Allocator.Error![]const ir.Stmt`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -47,7 +43,7 @@ const stage = fixed[0];
 
 /// `stmts` with each annotation's words renamed as the devices of its scope
 /// are written by `g`; the statements themselves where nothing changes.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn renamed(
     a: Allocator,
     w: *const Writer,

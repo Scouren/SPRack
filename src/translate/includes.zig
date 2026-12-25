@@ -1,13 +1,5 @@
 //! Project: the include lines of a translated copy, rewritten as paths to
 //! the copies of the files they name.
-//!
-//! Contents:
-//! - `pub const Includes = struct`
-//! - `pub fn emptied(r: *const Run, path: []const u8, st: *const ir.Stmt) bool`
-//! - `pub fn rewriteIncludes(in: *const Includes, stmts: []ir.Stmt, scratch: Allocator,
-//!   report: *ir.Report) Allocator.Error!void`
-//! - `pub fn includes(ctx: *anyopaque, a: Allocator, stmts: []ir.Stmt,
-//!   report: *ir.Report) Allocator.Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -44,7 +36,7 @@ pub fn emptied(r: *const Run, path: []const u8, st: *const ir.Stmt) bool {
     return false;
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn rewriteIncludes(
     in: *const Includes,
     stmts: []ir.Stmt,
@@ -120,7 +112,7 @@ pub fn includes(
 // ---- private ----
 
 /// The includes of an emptied section, as comments.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn commentIncludes(scratch: Allocator, stmts: []ir.Stmt, n: *usize) Allocator.Error!void {
     for (stmts) |*st| {
         if (pathOf(st)) |p| {

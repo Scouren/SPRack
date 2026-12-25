@@ -1,9 +1,5 @@
 //! `.alter`: the statements after each alter as its body, and the analyses
 //! written again after one dropped where they are the netlist's own.
-//!
-//! Contents:
-//! - `pub fn gatherAlters(g: *const Grammar, arena: Allocator, list: *std.ArrayList(ir.Stmt),
-//!   report: *ir.Report) Allocator.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");

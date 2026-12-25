@@ -1,7 +1,4 @@
 //! The `lexer ... end` section of a grammar into a `LexCfg`.
-//!
-//! Contents:
-//! - `pub fn parseLexer(c: *C, lines: *Lines) Error!LexCfg`
 
 const std = @import("std");
 const context = @import("context.zig");
@@ -89,13 +86,17 @@ fn comments(c: *C, cfg: *LexCfg, no: u32, a: []const []const u8) Error!void {
         "\"close\"'", .{});
 }
 
-/// `quotes '"' string|expr-in-values [except key...]`.
+/// `quotes '"' string [unquoted-in-expr]`, `quotes '"' expr-in-values [except key...]`.
 fn quotes(c: *C, cfg: *LexCfg, no: u32, a: []const []const u8) Error!void {
     if (std.mem.eql(u8, a[2], "expr-in-values")) {
         cfg.dquote_expr = true;
     } else if (!std.mem.eql(u8, a[2], "string")) return c.fail(no, "quotes '\"' " ++
         "takes 'string' or 'expr-in-values'", .{});
     if (a.len == 3) return;
+    if (a.len == 4 and std.mem.eql(u8, a[3], "unquoted-in-expr")) {
+        cfg.expr_unquoted = true;
+        return;
+    }
     if (a.len == 4 or !std.mem.eql(u8, a[3], "except"))
         return c.fail(no, "expected `except key...` after the quote rule", .{});
     for (a[4..]) |x|

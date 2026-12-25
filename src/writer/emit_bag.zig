@@ -2,15 +2,14 @@
 //! values → `key=value` tokens, each slot under the key the target reads
 //! it by; what two keys of one spelling or a key that reads back as
 //! another slot make of it reported.
-//!
-//! Contents:
-//! - `pub fn write(e: *Emit, n: Node) Allocator.Error!bool`
 
 const std = @import("std");
+const schema = @import("schema");
 const grammar = @import("grammar");
 const ir = @import("ir");
 const lexer = @import("lexer");
 const tables = @import("tables.zig");
+const isTolerance = @import("emit_losses.zig").isTolerance;
 const Emit = @import("emit.zig").Emit;
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
@@ -48,7 +47,7 @@ pub fn write(e: *Emit, n: Node) Allocator.Error!bool {
 fn fixed(e: *Emit, b: BagEntry) Allocator.Error!bool {
     if (b.tag_slot != grammar.no_slot) {
         const tv = e.st.at(b.tag_slot);
-        if (tv != .atom or !std.mem.eql(u8, tv.atom, b.tag_atom)) {
+        if (tv != .atom or !schema.eq(tv.atom, b.tag_atom)) {
             if (tv == .atom)
                 e.why = try e.arena.print(
                     "{s} = {s}",
@@ -118,7 +117,7 @@ fn pair(e: *Emit, b: BagEntry) Allocator.Error!void {
     if (!e.bound(b.slot) or e.isUsed(b.slot)) return;
     const first = (try e.slotText(b.slot, true)) orelse return;
     const v2 = e.val(b.slot2);
-    const ground = v2 == .atom and std.mem.eql(u8, v2.atom, "0");
+    const ground = v2 == .atom and schema.eq(v2.atom, "0");
     if (e.bound(b.slot2) and !ground) {
         const second = (try e.slotText(b.slot2, true)) orelse return;
         // No blank: the reader takes the vector as one word.
@@ -158,7 +157,7 @@ fn keyed(e: *Emit, n: Node, bi: usize) Allocator.Error!?usize {
     readsBack(e, n, bi);
     if (b.tag_slot != grammar.no_slot) {
         const tv = e.st.at(b.tag_slot);
-        if (tv != .atom or !std.mem.eql(u8, tv.atom, b.tag_atom)) return 0;
+        if (tv != .atom or !schema.eq(tv.atom, b.tag_atom)) return 0;
         e.mark(b.tag_slot);
     }
     try e.tok((try keyedText(e, b)) orelse return 0);
@@ -194,6 +193,11 @@ fn synthesized(e: *Emit, b: BagEntry) Allocator.Error!void {
 /// The entry has nothing to write: its slot is not bound, another key
 /// wrote it, or (`k=slot+`) no earlier line said it.
 fn skips(e: *const Emit, n: Node, b: BagEntry, before: bool) bool {
+    if (b.also) for (n.bag) |o| {
+        // The key says one thing on a line: the first slot that has it.
+        if (o.slot == b.slot) break;
+        if (schema.eq(o.key, b.key) and e.present(o.slot)) return true;
+    };
     if (b.also and e.foreign) {
         // Only after another key wrote it, for another dialect's statement.
         return !before and !(e.bound(b.slot) and e.isUsed(b.slot));
@@ -215,14 +219,20 @@ fn twin(e: *Emit, n: Node, bi: usize) Allocator.Error!bool {
     const b = n.bag[bi];
     const t = for (n.bag[0..bi]) |o| {
         if (o.form == .plain and !o.also and o.slot != b.slot and
-            e.isUsed(o.slot) and std.mem.eql(
-            u8,
+            e.isUsed(o.slot) and schema.eq(
             o.key,
             b.key,
         )) break o.slot;
     } else return false;
-    if (!e.val(t).eql(e.val(b.slot)) and !e.quiet)
-        e.report.add(.@"error", .loss, e.st.line, "{s}: {s} = {s} " ++
+    const sev: ir.Severity = if (isTolerance(e, b.slot)) .warning else .@"error";
+    const why = e.g.slotAbsentReason(e.st.kind, b.slot);
+    if (!e.val(t).eql(e.val(b.slot)) and !e.quiet and why != null) {
+        e.report.add(sev, .loss, e.st.line, "{s}.{s} = {s} has no spelling in {s}: {s}", .{
+            @tagName(e.st.kind), e.slot(b.slot).name, try e.describe(e.val(b.slot)), e.g.name,
+            why.?,
+        });
+    } else if (!e.val(t).eql(e.val(b.slot)) and !e.quiet)
+        e.report.add(sev, .loss, e.st.line, "{s}: {s} = {s} " ++
             "and {s} = {s} are both '{s}' in {s}; the first is " ++
             "written", .{
             @tagName(e.st.kind),
@@ -243,8 +253,7 @@ fn readsBack(e: *Emit, n: Node, bi: usize) void {
     const b = n.bag[bi];
     for (n.bag[0..bi]) |o|
         if (o.form == .plain and !o.also and o.slot != b.slot and
-            std.mem.eql(
-                u8,
+            schema.eq(
                 o.key,
                 b.key,
             ))

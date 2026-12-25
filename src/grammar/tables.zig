@@ -1,16 +1,5 @@
 //! `Grammar`: the tables `compile` makes of a `.spgrammar` file, and the
 //! questions the reader and writer ask of them.
-//!
-//! Contents:
-//! - `pub const Grammar = struct`
-//!   - reading: `readCandidates`, `rulesOf`, `ruleHere`, `isEnding`, `canRead`
-//!   - writing: `canWrite`, `canWriteRule`, `writesSlot`, `checksSlot`,
-//!     `blockOf`, `rawOf`, `wrapOf`, `movedTo`, `isSpread`, `spreadWord`,
-//!     `isRerun`, `enumOf`, `impliedOf`
-//!   - what has no form: `ownReason`, `ownModelReason`, `noFamilyReason`,
-//!     `absentReason`, `slotAbsentReason`, `inertReason`, `statementInert`
-//!   - model cards: `hasModel`, `paramsOf`, `modelParamsOf`, `modelParamsOnly`,
-//!     `edgeText`, `computesText`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -32,7 +21,7 @@ const Fill = types.Fill;
 const Implied = types.Implied;
 const Inert = types.Inert;
 const LexCfg = types.LexCfg;
-const Means = types.Means;
+const Meaning = types.Meaning;
 const Merge = types.Merge;
 const ModelEntry = types.ModelEntry;
 const ModelParamTable = types.ModelParamTable;
@@ -59,12 +48,26 @@ const Spread = types.Spread;
 const Each = types.Each;
 const Switch = types.Switch;
 const Threshold = types.Threshold;
+const Hdl = types.Hdl;
+const Rest = types.Rest;
+const StepCount = types.StepCount;
+const WaveDc = types.WaveDc;
+const Run = types.Run;
+const Takes = types.Takes;
+const Tolerance = types.Tolerance;
+const Lookup = types.Lookup;
+const Initial = types.Initial;
+const Derived = types.Derived;
 const UniqueAnalysis = types.UniqueAnalysis;
 const Wrap = types.Wrap;
 const no_slot = types.no_slot;
 
 pub const Grammar = struct {
     name: []const u8,
+    /// `format cdl` in a simulator's file: a netlist other tools take, not a
+    /// simulator's dialect. It is written (and read) by name, and is none of
+    /// the dialects a list or a message names.
+    format: bool = false,
     lex: LexCfg,
     preamble: []const []const u8,
     /// `preamble unless global`: the preamble is left out when the netlist
@@ -87,6 +90,55 @@ pub const Grammar = struct {
     models: []const ModelEntry,
     caveats: []const Caveat,
     implied: []const Implied = &.{},
+    /// `poly products`: a polynomial's coefficients take a product's inputs
+    /// in every order, `x1*x2` and `x2*x1` apart.
+    poly_products: bool = false,
+    /// `initial`: when a device's own initial value acts; null: not known.
+    initial: ?Initial = null,
+    /// `initial ic ...`: when a node's (`.ic`) does.
+    initial_node: ?Initial = null,
+    /// `lookup`: where a parameter is looked for; none: not known.
+    lookups: []const Lookup = &.{},
+    /// `multiplier declared [kind ...] : why`: an `m` on an instance of a
+    /// subcircuit multiplies no device of these kinds by itself (none
+    /// named: of any), but as a parameter the subcircuit hands on.
+    multiplier_declared: []const u8 = "",
+    multiplier_kinds: []const Kind = &.{},
+    /// `multiplier replaces : why`: it takes the place of a device's own.
+    multiplier_replaces: []const u8 = "",
+    /// `states default : why`: an instance says a parameter it leaves out,
+    /// where another's default names it and the netlist has one of the name.
+    states_default: []const u8 = "",
+    /// `derived`: how a parameter an instance may not set is given all the same.
+    derived: ?Derived = null,
+    /// `tolerances`: what the simulator holds errors to by itself. A netlist
+    /// written for one that would hold one looser states it.
+    tolerances: []const Tolerance = &.{},
+    /// `takes`: the numbers it takes for a slot, where it refuses others.
+    takes: []const Takes = &.{},
+    /// `verilog-a`, `verilog`: null only in a grammar `complete` refuses.
+    verilog_a: ?Hdl = null,
+    verilog: ?Hdl = null,
+    rests: []const Rest = &.{},
+    step_counts: []const StepCount = &.{},
+    /// `wavedc`; null: not known.
+    wave_dc: ?WaveDc = null,
+    /// `digitname letter : why`: a device whose name starts with a digit
+    /// gets its letter before it.
+    digit_letter: []const u8 = "",
+    /// `run`: null for a dialect no simulator here runs.
+    run: ?Run = null,
+    /// `modulecard : why`: an instance names a model card, never a Verilog-A
+    /// module itself, so one that does is given a card.
+    module_card: []const u8 = "",
+    /// `nobins : why`: no bin of a binned model is picked by an instance's
+    /// size; the instance is written in a conditional block for each.
+    no_bins: []const u8 = "",
+    /// `bins finger`: a bin is picked by the width of one finger, W/NF, not
+    /// the whole width; `named`: an instance may name a bin itself.
+    by_finger: bool = false,
+    bins_named: bool = false,
+    bins_text: []const u8 = "",
     enums: []const EnumMap = &.{},
     moves: []const Move = &.{},
     merges: []const Merge = &.{},
@@ -98,7 +150,10 @@ pub const Grammar = struct {
     converts: []const Convert = &.{},
     checks: []const Check = &.{},
     differs: []const Differs = &.{},
-    means: []const Means = &.{},
+    means: []const Meaning = &.{},
+    says: []const Meaning = &.{},
+    /// `precedence`: how the operators bind here. Null: as in canonical text.
+    bindings: ?schema.Bindings = null,
     thresholds: []const Threshold = &.{},
     params: []const ParamTable = &.{},
     modelparams: []const ModelParamTable = &.{},
@@ -110,10 +165,6 @@ pub const Grammar = struct {
     /// `variation inline`: a parameter's variation is an entry of its own
     /// after it on the line that defines it (`p=1 dev/gauss=0.1`).
     variation_inline: bool = false,
-    /// `variant ngspice`: this dialect is that one for another reader (a
-    /// drawing tool), so it is not named apart where a message lists the
-    /// dialects that have something.
-    variant_of: []const u8 = "",
     /// `unique master : why`: models and subcircuits share one name space
     /// here, so an instance of a name both define is ambiguous.
     unique_master: []const u8 = "",
@@ -149,6 +200,7 @@ pub const Grammar = struct {
     noparams: []const NoParam = &.{},
     computes: []const Computes = &.{},
     edges: []const Edge = &.{},
+    unscaled: []const types.Unscaled = &.{},
     inerts: []const Inert = &.{},
     rewrites: []const Rewrite = &.{},
     plugin: ?Plugin = null,
@@ -159,6 +211,17 @@ pub const Grammar = struct {
     /// `respell`: the characters a node of a kind may not hold.
     respells: []const Respell = &.{},
     read_index: ReadIndex = .{},
+
+    /// What the simulator holds the error of option `slot` to by itself.
+    pub fn toleranceOf(g: *const Grammar, slot: u8) ?*const Tolerance {
+        for (g.tolerances) |*t| if (t.slot == slot) return t;
+        return null;
+    }
+
+    /// How the operators bind in this dialect's expressions.
+    pub fn binds(g: *const Grammar) *const schema.Bindings {
+        return if (g.bindings) |*b| b else &schema.canonical;
+    }
 
     /// The rules that may read a line whose first token is a word of this
     /// text (`null`: the first token is not a word), as indices into `rules`.
@@ -185,7 +248,9 @@ pub const Grammar = struct {
     pub fn inertReason(g: *const Grammar, kind: Kind, key: []const u8) ?[]const u8 {
         for (g.inerts) |in| {
             if (in.kind != kind or in.key.len == 0) continue;
-            if (std.ascii.eqlIgnoreCase(in.key, key)) return in.text;
+            // `inert kind * : why`: whatever parameter of it no rule writes.
+            if (std.mem.eql(u8, in.key, "*") or std.ascii.eqlIgnoreCase(in.key, key))
+                return in.text;
         }
         return null;
     }
@@ -267,14 +332,48 @@ pub const Grammar = struct {
         return false;
     }
 
-    /// The formula of the `computes` line for `family` that names `key`.
-    pub fn edgeText(g: *const Grammar, family: []const u8, key: []const u8) ?[]const u8 {
-        for (g.edges) |e|
-            if (std.mem.eql(u8, e.family, family) and std.ascii.eqlIgnoreCase(e.key, key))
-                return e.text;
+    /// The `edge` line for `family` that names `key`.
+    pub fn edgeOf(g: *const Grammar, family: []const u8, key: []const u8) ?*const types.Edge {
+        for (g.edges) |*e|
+            if (!e.device and std.mem.eql(u8, e.family, family) and
+                std.ascii.eqlIgnoreCase(e.key, key)) return e;
         return null;
     }
 
+    /// The `edge` line for the instance parameter `key` of a device of
+    /// `family`, whose card gives `version` (null: the newest).
+    pub fn deviceEdge(
+        g: *const Grammar,
+        family: []const u8,
+        version: ?f64,
+        key: []const u8,
+    ) ?*const types.Edge {
+        for (g.edges) |*e| {
+            if (!e.device or !std.mem.eql(u8, e.family, family)) continue;
+            if (e.below) |n| if (version == null or version.? >= n) continue;
+            if (std.ascii.eqlIgnoreCase(e.key, key)) return e;
+        }
+        return null;
+    }
+
+    /// How many times `options.scale` is missing from the instance parameter
+    /// `key` of a device of `family` here: 0 where it multiplies it (or it is
+    /// no size), 2 for an area. `version`: the model card's, null for none.
+    pub fn unscaledPower(
+        g: *const Grammar,
+        family: []const u8,
+        version: ?f64,
+        key: []const u8,
+    ) u2 {
+        for (g.unscaled) |u| {
+            if (!std.mem.eql(u8, u.family, family)) continue;
+            if (version) |v| if (v < u.from) continue;
+            for (u.keys) |k| if (std.ascii.eqlIgnoreCase(k.name, key)) return k.power;
+        }
+        return 0;
+    }
+
+    /// The formula of the `computes` line for `family` that names `key`.
     pub fn computesText(g: *const Grammar, family: []const u8, key: []const u8) ?[]const u8 {
         for (g.computes) |c| {
             if (!std.mem.eql(u8, c.family, family)) continue;
@@ -302,6 +401,12 @@ pub const Grammar = struct {
 
     pub fn isRerun(g: *const Grammar, kind: Kind) bool {
         return std.mem.indexOfScalar(Kind, g.reruns, kind) != null;
+    }
+
+    /// Does the dialect have a model of `family` that is not given to it?
+    pub fn ownModel(g: *const Grammar, family: []const u8) bool {
+        for (g.models) |*m| if (std.mem.eql(u8, m.family, family) and !m.provided) return true;
+        return false;
     }
 
     pub fn enumOf(g: *const Grammar, kind: Kind, slot: u8) ?*const EnumMap {

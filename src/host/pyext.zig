@@ -4,8 +4,6 @@
 //! one binary serves CPython 3.10 and later. Everything crosses the
 //! boundary as text: netlists as they are, the IR and the reports as JSON.
 //! The Python package on top of this holds no knowledge of any dialect.
-//!
-//! Contents: nothing `pub`; `export fn PyInit__core`, which CPython calls on import.
 
 const std = @import("std");
 const sprack = @import("sprack");
@@ -47,6 +45,8 @@ extern fn PyTuple_New(n: isize) ?*PyObject;
 extern fn PyTuple_SetItem(t: *PyObject, i: isize, o: *PyObject) c_int;
 extern fn PyUnicode_AsUTF8AndSize(o: *PyObject, size: *isize) ?[*]const u8;
 extern fn PyUnicode_FromStringAndSize(s: [*]const u8, n: isize) ?*PyObject;
+extern fn PyBytes_AsStringAndSize(o: *PyObject, s: *[*]const u8, size: *isize) c_int;
+extern fn PyBytes_FromStringAndSize(s: [*]const u8, n: isize) ?*PyObject;
 extern fn PyErr_SetString(ty: *PyObject, msg: [*:0]const u8) void;
 extern fn PyErr_NoMemory() ?*PyObject;
 extern fn PyObject_IsTrue(o: *PyObject) c_int;
@@ -89,6 +89,19 @@ var methods = [_]PyMethodDef{
         .doc = "project(from, to, files, out_dir, vars, library[, sections[, errata[, " ++
             "provided]]]) -> (summary or catalogue JSON, log)",
     },
+    .{
+        .name = "vector",
+        .meth = pyVector,
+        .flags = METH_VARARGS,
+        .doc = "vector(dialect, signal) -> its name in the simulator's results, \"\" for none",
+    },
+    .{
+        .name = "results",
+        .meth = pyResults,
+        .flags = METH_VARARGS,
+        .doc = "results(dialect, bytes[, raw]) -> (JSON of the plots, their columns as " ++
+            "doubles); with raw, (\"\", a binary SPICE raw file)",
+    },
     .{ .name = null, .meth = null, .flags = 0, .doc = null },
 };
 
@@ -127,8 +140,6 @@ fn flag(args: ?*PyObject, i: isize) bool {
 }
 
 /// A built-in dialect name or a path to a `.spgrammar` file.
-// tidy: allow-fn(swallowed-error) the message is written into a fixed buffer: one longer
-// than the buffer is cut short, not refused.
 fn dialect(arena: Allocator, name: []const u8) Fail!*const sprack.Grammar {
     var diag: sprack.grammar.Diag = .{};
     return sprack.resolve(arena, threaded.io(), name, &diag) catch |e| {
@@ -137,12 +148,9 @@ fn dialect(arena: Allocator, name: []const u8) Fail!*const sprack.Grammar {
         switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnknownDialect => {
-                w.print(
-                    "unknown dialect '{s}'. Built in:",
-                    .{name[0..@min(name.len, 40)]},
-                ) catch {};
-                for (sprack.grammars) |*g| w.print(" {s}", .{g.name}) catch {};
-                w.writeAll("; or a path to a .spgrammar file") catch {};
+                w.print("unknown dialect '{s}'. {s}, or a path to a .spgrammar file", .{
+                    name[0..@min(name.len, 40)], sprack.known,
+                }) catch {}; // a message too long for its buffer is cut
             },
             error.CannotRead, error.BadGrammar, error.TooManyDialects => w.writeAll(diag.msg) catch
                 {},
@@ -174,8 +182,6 @@ fn reportJson(arena: Allocator, report: *const ir.Report) Fail![]const u8 {
 
 /// Run one entry point with its own arena and turn Zig errors into Python ones.
 fn call(comptime body: fn (Allocator, ?*PyObject) Fail!*PyObject, args: ?*PyObject) ?*PyObject {
-    // tidy: allow(global-allocator-in-library) Python calls in here: there is no caller to take
-    // an allocator from.
     var arena_state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer arena_state.deinit();
     return body(arena_state.allocator(), args) catch |err| switch (err) {
@@ -194,8 +200,6 @@ fn translateBody(arena: Allocator, args: ?*PyObject) Fail!*PyObject {
     const gf = try dialect(arena, try arg(args, 0));
     const gt = try dialect(arena, try arg(args, 1));
     var report: ir.Report = .init(arena);
-    // A statement at a time, as the command does (issue 67): the same
-    // output, without the whole netlist held at once.
     var aw: std.Io.Writer.Allocating = .init(arena);
     _ = sprack.stream.translate(
         arena,
@@ -236,6 +240,57 @@ fn writeBody(arena: Allocator, args: ?*PyObject) Fail!*PyObject {
     return pair(aw.written(), try reportJson(arena, &report));
 }
 
+fn vectorBody(arena: Allocator, args: ?*PyObject) Fail!*PyObject {
+    const g = try dialect(arena, try arg(args, 0));
+    return text(try sprack.results.vectorName(arena, g, try arg(args, 1)) orelse "");
+}
+
+fn resultsBody(arena: Allocator, args: ?*PyObject) Fail!*PyObject {
+    const g = try dialect(arena, try arg(args, 0));
+    const o = PyTuple_GetItem(args.?, 1) orelse return error.Raised;
+    var p: [*]const u8 = undefined;
+    var n: isize = 0;
+    if (PyBytes_AsStringAndSize(o, &p, &n) != 0) return error.Raised;
+    const plots = sprack.results.read(arena, g, p[0..@intCast(n)]) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Malformed => {
+            PyErr_SetString(valueError(), "not a results file of this simulator, or a damaged one");
+            return error.Raised;
+        },
+    };
+    var head: std.Io.Writer.Allocating = .init(arena);
+    var data: std.Io.Writer.Allocating = .init(arena);
+    if (flag(args, 2)) {
+        try sprack.results.writeRaw(&data.writer, plots);
+    } else {
+        const Head = struct {
+            title: []const u8,
+            kind: []const u8,
+            names: []const []const u8,
+            complex: bool,
+            points: usize,
+        };
+        const heads = try arena.alloc(Head, plots.len);
+        for (heads, plots) |*h, *x| {
+            h.* = .{
+                .title = x.title,
+                .kind = x.kind,
+                .names = x.names,
+                .complex = x.complex,
+                .points = x.points,
+            };
+            try data.writer.writeAll(std.mem.sliceAsBytes(x.data));
+        }
+        try std.json.Stringify.value(heads, .{}, &head.writer);
+    }
+    const t = PyTuple_New(2) orelse return error.Raised;
+    _ = PyTuple_SetItem(t, 0, try text(head.written()));
+    const bytes = data.written();
+    const b = PyBytes_FromStringAndSize(bytes.ptr, @intCast(bytes.len)) orelse return error.Raised;
+    _ = PyTuple_SetItem(t, 1, b);
+    return t;
+}
+
 /// `tops` and `vars` arrive as lines: one path per line, one NAME=VALUE per line.
 fn lines(arena: Allocator, s: []const u8) Fail![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
@@ -265,8 +320,6 @@ fn projectBody(arena: Allocator, args: ?*PyObject) Fail!*PyObject {
     var log: std.Io.Writer.Allocating = .init(arena);
     var cat: std.Io.Writer.Allocating = .init(arena);
     var expanded: std.Io.Writer.Allocating = .init(arena);
-    // tidy: allow(global-allocator-in-library) Python calls in here: there is no caller to take
-    // an allocator from, and the run frees all it takes before it returns.
     const sum = sprack.project.run(threaded.io(), std.heap.page_allocator, .{
         .from = gf,
         .to = gt,
@@ -328,6 +381,14 @@ fn pyRead(_: ?*PyObject, a: ?*PyObject) callconv(.c) ?*PyObject {
 }
 fn pyWrite(_: ?*PyObject, a: ?*PyObject) callconv(.c) ?*PyObject {
     return call(writeBody, a);
+}
+
+fn pyVector(_: ?*PyObject, a: ?*PyObject) callconv(.c) ?*PyObject {
+    return call(vectorBody, a);
+}
+
+fn pyResults(_: ?*PyObject, a: ?*PyObject) callconv(.c) ?*PyObject {
+    return call(resultsBody, a);
 }
 fn pyProject(_: ?*PyObject, a: ?*PyObject) callconv(.c) ?*PyObject {
     return call(projectBody, a);

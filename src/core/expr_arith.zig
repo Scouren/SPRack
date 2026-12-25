@@ -1,22 +1,11 @@
 //! Exact arithmetic on values (`arith`, `halve`) and what a grammar's
 //! `threshold` and `convert` lines do with it to a statement's values.
-//!
-//! Contents:
-//! - `pub const Op = enum`
-//! - `pub const Thresholds = struct`
-//! - `pub fn thresholds(arena: Allocator, g: *const Grammar, family: []const u8,
-//!   params: []const ir.Param, forward: bool) Allocator.Error!Thresholds`
-//! - `pub fn canonText(arena: Allocator, v: ir.Value) Allocator.Error![]const u8`
-//! - `pub fn arith(arena: Allocator, op: Op, a: ir.Value, b: ir.Value) Allocator.Error!ir.Value`
-//! - `pub fn halve(arena: Allocator, v: ir.Value) Allocator.Error!ir.Value`
-//! - `pub fn convert(arena: Allocator, g: *const Grammar, stmts: []ir.Stmt,
-//!   forward: bool) Allocator.Error!void`
-//! - `pub fn convertFlat(arena: Allocator, g: *const Grammar, stmts: []ir.Stmt,
-//!   forward: bool) Allocator.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
 const ir = @import("ir");
+const schema = @import("schema");
+const expr_poly = @import("expr_poly.zig");
 const Allocator = std.mem.Allocator;
 const Grammar = grammar.Grammar;
 const testing = std.testing;
@@ -80,10 +69,7 @@ pub fn thresholds(
 /// A number or an expression as canonical expression text.
 pub fn canonText(arena: Allocator, v: ir.Value) Allocator.Error![]const u8 {
     return switch (v) {
-        .num => |n| if (n.exp10 == 0)
-            n.digits()
-        else
-            try std.fmt.allocPrint(arena, "{s}e{d}", .{ n.digits(), n.exp10 }),
+        .num => |n| try n.text(arena),
         .expr => |s| s,
         .atom => |s| s,
         else => "0",
@@ -185,14 +171,14 @@ pub fn halve(arena: Allocator, v: ir.Value) Allocator.Error!ir.Value {
 /// values into the dialect's (writing), otherwise the dialect's into
 /// canonical ones (reading, in reverse order). Values are copied before
 /// they change; bodies are walked too.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn convert(
     arena: Allocator,
     g: *const Grammar,
     stmts: []ir.Stmt,
     forward: bool,
 ) Allocator.Error!void {
-    if (g.converts.len == 0) return;
+    if (g.converts.len == 0 and !g.poly_products and g.step_counts.len == 0) return;
     for (stmts) |*st| if (st.body.len > 0) {
         st.body = try arena.dupe(ir.Stmt, st.body);
         try convert(arena, g, st.body, forward);
@@ -209,15 +195,22 @@ pub fn convertFlat(
     stmts: []ir.Stmt,
     forward: bool,
 ) Allocator.Error!void {
-    if (g.converts.len == 0) return;
+    if (g.converts.len == 0 and !g.poly_products and g.step_counts.len == 0) return;
     for (stmts) |*st| {
+        if (g.poly_products) try products(arena, st, forward);
         var copied = false;
+        if (forward) for (g.step_counts) |*sc| {
+            if (sc.kind == st.kind) try countSteps(arena, st, sc);
+        };
         for (0..g.converts.len) |n| {
             const cv = g.converts[if (forward) n else g.converts.len - 1 - n];
             if (cv.kind != st.kind) continue;
             if (cv.when_slot != grammar.no_slot) {
                 const w = st.at(cv.when_slot);
-                if (w != .atom or !std.mem.eql(u8, w.atom, cv.when_atom)) continue;
+                // `convert vsource z0 : ...`: where the statement gives the slot.
+                if (cv.when_atom.len == 0) {
+                    if (w == .none) continue;
+                } else if (w != .atom or !std.mem.eql(u8, w.atom, cv.when_atom)) continue;
             }
             if (cv.op == .wrap) {
                 // Forward: a == b becomes l = [a]. Back: a one-item l with no a.
@@ -271,6 +264,47 @@ pub fn convertFlat(
 }
 
 // ---- private ----
+
+/// A sweep by its step as one of so many points, where all are numbers and
+/// the stop is a point of it but for rounding.
+fn countSteps(arena: Allocator, st: *ir.Stmt, sc: *const grammar.StepCount) Allocator.Error!void {
+    const ends = [_]ir.Value{ st.at(sc.start), st.at(sc.stop), st.at(sc.step) };
+    for (ends) |v| if (v != .num) return;
+    const step = ends[2].num.toFloat();
+    const steps = (ends[1].num.toFloat() - ends[0].num.toFloat()) / step;
+    const whole = @round(steps);
+    if (!(whole >= 1 and whole < 1e9 and @abs(steps - whole) < 1e-6)) return;
+    try st.own(arena);
+    const n: u64 = @intFromFloat(whole);
+    const text = try std.fmt.allocPrint(arena, "{d}", .{n + 1});
+    try st.set(arena, sc.points, .{ .num = .init(text, 0) });
+    try st.set(arena, sc.sweep, .{ .atom = "lin" });
+    try st.set(arena, sc.step, .none);
+}
+
+/// The coefficients of a polynomial `st` in the order of a dialect with one
+/// for every order of a product's inputs, or back from it.
+fn products(arena: Allocator, st: *ir.Stmt, forward: bool) Allocator.Error!void {
+    if (st.kind != .ctlsrc or st.get("coeffs") != .list) return;
+    const form = st.get("form");
+    if (form != .atom or !std.mem.eql(u8, form.atom, "poly")) return;
+    const dim = @max(listLen(st.get("cpos")), listLen(st.get("vsrcs")));
+    // Up to one input, and up to the products of two, the orders are one.
+    if (dim < 2) return;
+    const slot = schema.slot(.ctlsrc, "coeffs");
+    const was = st.at(slot).list;
+    const now = if (forward)
+        try expr_poly.everyOrder(arena, dim, was)
+    else
+        try expr_poly.oneOrder(arena, dim, was);
+    std.debug.assert(!forward or now.len >= was.len);
+    try st.own(arena);
+    try st.set(arena, slot, .{ .list = now });
+}
+
+fn listLen(v: ir.Value) usize {
+    return if (v == .list) v.list.len else @intFromBool(v != .none);
+}
 
 /// A plain number as an integer times a power of ten, when it fits.
 fn decimal(n: ir.Number) ?struct { i128, i32 } {

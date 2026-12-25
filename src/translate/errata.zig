@@ -1,14 +1,4 @@
 //! Project: the errata of a PDK, and reading an input file through them.
-//!
-//! Contents:
-//! - `pub const Erratum`
-//! - `pub const Loaded = struct`
-//! - `pub fn parseErrata(arena: Allocator, text: []const u8)
-//!   error{ OutOfMemory, BadErrata }![]const Erratum`
-//! - `pub fn load(r: *const Run, path: []const u8, a: Allocator) Loaded`
-//! - `pub fn noteErrata(r: *Run, path: []const u8, hits: []const Loaded.Hit) Allocator.Error!void`
-//! - `pub fn readFile(r: *Run, path: []const u8, a: Allocator) ?[]const u8`
-//! - `pub fn staleErrata(r: *Run) Allocator.Error!void`
 
 const std = @import("std");
 const ir = @import("ir");

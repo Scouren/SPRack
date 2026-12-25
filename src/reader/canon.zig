@@ -2,15 +2,6 @@
 //! their canonical names, a model card's family from the models table, the
 //! expressions read once every name is known; and the first pass, which
 //! learns the declared names and their spellings.
-//!
-//! Contents:
-//! - `pub fn canonStmt(self: *Reader, st: *ir.Stmt) Allocator.Error!void`
-//! - `pub fn finishValue(self: *Reader, v: Value, line: u32) Allocator.Error!Value`
-//! - `pub fn finish(self: *Reader, stmts: []ir.Stmt) Allocator.Error!void`
-//! - `pub fn flagOddValues(self: *Reader, st: *const ir.Stmt) void`
-//! - `pub fn collectDeclared(self: *Reader, declared: *Declared) Allocator.Error!void`
-//! - `pub fn mapModel(arena: Allocator, g: *const Grammar, st: *ir.Stmt, report: *ir.Report)
-//!   Allocator.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -52,6 +43,7 @@ pub fn canonStmt(self: *Reader, st: *ir.Stmt) Allocator.Error!void {
     try st.store(self.arena, vals);
 }
 
+// Recursion: a list holds values, never lists.
 pub fn finishValue(self: *Reader, v: Value, line: u32) Allocator.Error!Value {
     switch (v) {
         .expr => |e| return .{ .expr = try finishExpr(self, e, line) },
@@ -71,7 +63,7 @@ pub fn finishValue(self: *Reader, v: Value, line: u32) Allocator.Error!Value {
 
 /// Last pass, when every name in the netlist is known: expressions,
 /// references to instances, and the names inside signals.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn finish(self: *Reader, stmts: []ir.Stmt) Allocator.Error!void {
     const fold_case = !self.g.lex.case_sensitive;
     for (stmts) |*st| {
@@ -178,7 +170,7 @@ pub fn mapModel(
         return;
     };
     for (hit.s.kv) |kv| if (kv.min) {
-        for (params) |p| if (std.mem.eql(u8, p.key, kv.key)) {
+        for (params) |p| if (schema.eq(p.key, kv.key)) {
             report.add(
                 .warning,
                 .caveat,
@@ -210,8 +202,7 @@ fn canonEnums(self: *Reader, st: *const ir.Stmt, vals: []Value) void {
         // reads them in any case.
         const fold = !self.g.lex.case_sensitive;
         const hit = for (e.pairs) |pr| {
-            if (if (fold) std.ascii.eqlIgnoreCase(pr.spelling, have) else std.mem.eql(
-                u8,
+            if (if (fold) std.ascii.eqlIgnoreCase(pr.spelling, have) else schema.eq(
                 pr.spelling,
                 have,
             )) break pr.canon;
@@ -263,7 +254,7 @@ fn fillImplied(self: *Reader, st: *const ir.Stmt, vals: []Value) Allocator.Error
         if (im.kind == .options) continue;
         if (im.kind != st.kind or vals[im.slot] != .none) continue;
         if (im.when_slot != grammar.no_slot and (vals[im.when_slot] != .atom or
-            !std.mem.eql(u8, vals[im.when_slot].atom, im.when_atom))) continue;
+            !schema.eq(vals[im.when_slot].atom, im.when_atom))) continue;
         vals[im.slot] = if (schema.info(st.kind).slots[im.slot].ty == .value)
             (if (lexer.parseNumber(self.arena, &self.g.lex, im.text)) |n|
                 Value{ .num = n }
@@ -392,7 +383,7 @@ fn bestSpelling(
     var best: ?Hit = null;
     for (g.models) |*e| {
         for (e.spellings) |*s| {
-            if (!std.mem.eql(u8, s.type, ty)) continue;
+            if (!schema.eq(s.type, ty)) continue;
             if (!spellingFits(arena, g, s, params)) continue;
             if (best == null or s.kv.len > best.?.s.kv.len) best = .{ .e = e, .s = s };
         }
@@ -411,7 +402,7 @@ fn spellingFits(
     for (s.kv) |kv| {
         var found: ?Value = null;
         for (params) |p| {
-            if (std.mem.eql(u8, p.key, kv.key)) found = p.val;
+            if (schema.eq(p.key, kv.key)) found = p.val;
         }
         if (kv.absent) {
             if (found != null) ok = false;
@@ -430,7 +421,7 @@ fn unknownType(g: *const Grammar, line: u32, ty: []const u8, report: *ir.Report)
     var known_word = false;
     for (g.models) |*e| {
         for (e.spellings) |*s| {
-            if (std.mem.eql(u8, s.type, ty)) known_word = true;
+            if (schema.eq(s.type, ty)) known_word = true;
         }
     }
     if (known_word)
@@ -453,7 +444,7 @@ fn withoutConsumed(params: []const ir.Param, hit: Hit) []ir.Param {
     for (params) |p| {
         var consumed = false;
         for (hit.s.kv) |kv| {
-            if (!kv.absent and std.mem.eql(u8, p.key, kv.key)) consumed = true;
+            if (!kv.absent and schema.eq(p.key, kv.key)) consumed = true;
         }
         if (consumed) continue;
         kept[n] = p;
@@ -484,5 +475,5 @@ fn valueIsText(arena: Allocator, g: *const Grammar, v: Value, text: []const u8) 
 
 /// `modeltype=RLGC` is `rlgc` where case does not matter.
 fn sameText(g: *const Grammar, a: []const u8, b: []const u8) bool {
-    return if (g.lex.case_sensitive) std.mem.eql(u8, a, b) else std.ascii.eqlIgnoreCase(a, b);
+    return if (g.lex.case_sensitive) schema.eq(a, b) else std.ascii.eqlIgnoreCase(a, b);
 }

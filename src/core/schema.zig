@@ -3,32 +3,6 @@
 //! A `.spgrammar` file may only name kinds and slots listed here; anything
 //! else is a compile error. This is what makes any-to-any translation work:
 //! two grammars that both bind `tran.stop` are talking about the same thing.
-//!
-//! Contents:
-//! - `pub const SlotType = enum`
-//! - `pub const Space = enum`
-//! - `pub const Slot = struct`
-//! - `pub const Class = enum`
-//! - `pub const Kind = enum(u8)`
-//! - `pub const KindInfo = struct`
-//! - `pub const kind_count`
-//! - `pub const max_slots`
-//! - `pub const table: [kind_count]KindInfo`
-//! - `pub const Family = struct`
-//! - `pub const families`
-//! - `pub const functions`
-//! - `pub const variables`
-//! - `pub const operators`
-//! - `pub const signal_forms`
-//! - `pub fn info(kind: Kind) *const KindInfo`
-//! - `pub fn runs(kind: Kind) bool`
-//! - `pub fn slotIndex(kind: Kind, name: []const u8) ?u8`
-//! - `pub inline fn slot(comptime kind: Kind, comptime name: []const u8) u8`
-//! - `pub fn slotOf(kind: Kind, comptime name: []const u8) ?u8`
-//! - `pub fn kindFromName(name: []const u8) ?Kind`
-//! - `pub fn isFunction(name: []const u8) bool`
-//! - `pub fn isVariable(name: []const u8) bool`
-//! - `pub fn familyKind(name: []const u8) ?Kind`
 
 const std = @import("std");
 
@@ -295,22 +269,92 @@ pub const functions = [_][]const u8{
     "pow",   "pwr",   "floor", "ceil", "int",  "nint",  "fmod",   "hypot", "db",    "sin",
     "cos",   "tan",   "asin",  "acos", "atan", "atan2", "sinh",   "cosh",  "tanh",  "asinh",
     "acosh", "atanh", "limit", "if",   "stp",  "uramp", "agauss", "gauss", "aunif", "unif",
-    "v",     "i",     "ddt",
+    "table", "pwl",   "v",     "i",    "ddt",
 };
 
 /// Variables the simulator provides.
 pub const variables = [_][]const u8{ "temper", "time", "hertz" };
 
-/// Operators that are not spelled the same everywhere.
-/// `negpow` has no spelling: it names, for `differs`, a minus right after
-/// another operator before a power (`1+-2**2`). `ne` is `!=`, listed by a
-/// dialect that wants it spelled with blanks around it. `minuspow` and
-/// `andor` have no spelling either: a minus on the base of a power wherever
-/// it stands (`-2**2`), and a `&&` or `||`.
-pub const operators = [_][]const u8{
-    "pow",   "xor", "ternary", "negpow", "minuspow",
-    "andor", "not", "mod",     "ne",     "idiv",
+/// The operators of an expression. In canonical text each is spelled as in
+/// C, a power `**`, an exclusive-or `^^` and a whole-number division `\`
+/// (`tree.spelling`); `sign` is a minus or a plus before its operand.
+///
+/// What each means in canonical text, whatever a dialect means by its own
+/// (a grammar's `means` line says where it differs):
+/// - all but the ones below work on real numbers: `1/2` is 0.5;
+/// - `pow` keeps the sign of its base: `(-2)**3` is -8;
+/// - `mod` is the remainder of the quotient cut towards zero, C's `fmod`;
+/// - `idiv` is the quotient cut towards zero;
+/// - a comparison and a logical operator give 1 or 0, and take any number
+///   but 0 for true;
+/// - `band`, `xor` and `bor` work on the bits of whole numbers.
+pub const Op = enum {
+    pow,
+    sign,
+    not,
+    mul,
+    div,
+    mod,
+    idiv,
+    add,
+    sub,
+    lt,
+    gt,
+    le,
+    ge,
+    eq,
+    ne,
+    band,
+    xor,
+    bor,
+    @"and",
+    @"or",
+    ternary,
 };
+
+/// How an operator binds: the higher the level, the tighter. `right`: of
+/// two on one level the right one first. `alone`: how two of them in a row
+/// bind is not relied on: a parenthesis is always written.
+pub const Binding = struct { level: u8, right: bool = false, alone: bool = false };
+
+pub const Bindings = std.enums.EnumArray(Op, Binding);
+
+/// How the operators bind in canonical text: as in C, the power tightest,
+/// from the right, and before a sign (`-2**2` is -4, `2**3**2` is 512).
+pub const canonical: Bindings = .init(.{
+    .pow = .{ .level = 12, .right = true },
+    .sign = .{ .level = 11 },
+    .not = .{ .level = 11 },
+    .mul = .{ .level = 10 },
+    .div = .{ .level = 10 },
+    .mod = .{ .level = 10 },
+    .idiv = .{ .level = 10 },
+    .add = .{ .level = 9 },
+    .sub = .{ .level = 9 },
+    .lt = .{ .level = 8 },
+    .gt = .{ .level = 8 },
+    .le = .{ .level = 8 },
+    .ge = .{ .level = 8 },
+    .eq = .{ .level = 7 },
+    .ne = .{ .level = 7 },
+    .band = .{ .level = 6 },
+    .xor = .{ .level = 5 },
+    .bor = .{ .level = 4 },
+    .@"and" = .{ .level = 3 },
+    .@"or" = .{ .level = 2 },
+    .ternary = .{ .level = 1, .right = true },
+});
+
+/// Where a name in a subcircuit's expression is looked for: among its own
+/// parameters, those of the subcircuits it is called from, the netlist's.
+pub const Place = enum { own, caller, top };
+
+/// The names a grammar's `operators` section and its `differs` lines may
+/// use: the operators; `else`, the `:` of a choice, listed by a dialect
+/// that wants blanks around it; and `negpow`, which has no spelling and
+/// names, for `differs`, a minus right after another operator before a
+/// power (`1+-2**2`).
+pub const operators = std.meta.fieldNames(Op).* ++ [_][]const u8{ "negpow", "else" };
 
 /// Signal forms a `signals` section may spell.
 pub const signal_forms = [_][]const u8{
@@ -417,10 +461,15 @@ const defs = [_]Def{
     // `gshunt` and `cshunt` load every node to ground; `delmax` caps the
     // transient step where `.tran` gives none; `search` is where an include
     // not found beside the file is looked up (HSPICE).
-    .{ .options, .control, "package:atom reltol:value abstol:value vntol:value gmin:value " ++
-        "temp:value tnom:value " ++
-        "scale:value method:atom maxord:value chgtol:value trtol:value params:params " ++
-        "gshunt:value cshunt:value delmax:value search:path gmindc:value" },
+    .{
+        .options, .control,
+        "package:atom reltol:value abstol:value vntol:value gmin:value " ++
+            "temp:value tnom:value " ++
+            "scale:value method:atom maxord:value chgtol:value trtol:value params:params " ++
+            "gshunt:value cshunt:value delmax:value search:path gmindc:value " ++
+            // A bin of a model is picked by the width of one finger, W/NF, at 1.
+            "wnflag:value",
+    },
     .{ .save, .control, "signals:signal*" },
     // `style` tells a table (.print) from a plot (.plot) from a probe (.probe).
     .{ .print, .control, "style:atom analysis:atom signals:signal* params:params" },
@@ -653,8 +702,44 @@ const defs = [_]Def{
     .{ .ports, .structure, "nodes:node* dirs:atom*" },
 };
 
+/// Is it the same text? Most that are asked differ in length or in their
+/// first byte, which costs no call: a grammar is matched by such questions.
+pub inline fn eq(a: []const u8, b: []const u8) bool {
+    if (a.len != b.len) return false;
+    if (a.len == 0) return true;
+    return a[0] == b[0] and std.mem.eql(u8, a, b);
+}
+
 pub fn info(kind: Kind) *const KindInfo {
     return &table[@backingInt(kind)];
+}
+
+/// The letter SPICE names a device of the kind by; "" for another kind.
+pub fn letter(kind: Kind) []const u8 {
+    return switch (kind) {
+        .resistor => "r",
+        .capacitor => "c",
+        .inductor => "l",
+        .mutual => "k",
+        .vsource => "v",
+        .isource => "i",
+        .bsource => "b",
+        .vcvs => "e",
+        .vccs => "g",
+        .cccs => "f",
+        .ccvs => "h",
+        .diode => "d",
+        .bjt => "q",
+        .mosfet => "m",
+        .jfet => "j",
+        .mesfet => "z",
+        .vswitch => "s",
+        .cswitch => "w",
+        .tline => "t",
+        .device => "n",
+        .instance => "x",
+        else => "",
+    };
 }
 
 /// Is `kind` an analysis the simulator runs? Every kind of class analysis

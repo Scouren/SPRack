@@ -1,10 +1,5 @@
 //! Stream: the survey, what the passes need of the whole netlist before its
 //! first statement is written, and whether it can stream.
-//!
-//! Contents:
-//! - `pub const Survey = struct`, with `pub fn init`, `pub fn reason`, `pub fn add`,
-//!   `pub fn noteOptions`, `pub fn mergeOptions`, `pub fn takeOptions`, `pub fn retain`,
-//!   `pub fn whole`
 
 const std = @import("std");
 const ir = @import("ir");
@@ -24,8 +19,6 @@ const Options = stream.Options;
 const Hook = stream.Hook;
 
 /// What the passes need of the whole netlist, and whether it can stream.
-// tidy: allow(bool-heavy-struct) one Survey a translation, never an array of them: flags in
-// an integer would save nothing.
 pub const Survey = struct {
     gf: *const Grammar,
     gt: *const Grammar,
@@ -93,7 +86,7 @@ pub const Survey = struct {
         opts: Options,
     ) Allocator.Error!Survey {
         // Only a netlist that streams is surveyed.
-        assert(!opts.whole);
+        assert(opts.whole != true);
         const arena = keep.perm;
         const from = try arena.alloc(bool, gt.moves.len);
         const to = try arena.alloc(bool, gt.moves.len);
@@ -215,7 +208,7 @@ pub const Survey = struct {
         }
     }
 
-    // tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+    // Recursion: bounded by the nesting of blocks, ir.max_depth
     fn masters(sv: *Survey, k: ir.Keep, stmts: []const Stmt) Allocator.Error!void {
         // Names are kept where the survey keeps them.
         assert(k.perm.ptr == sv.keep.perm.ptr);
@@ -240,7 +233,7 @@ pub const Survey = struct {
         }
     }
 
-    // tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+    // Recursion: bounded by the nesting of blocks, ir.max_depth
     fn defs(sv: *Survey, k: ir.Keep, stmts: []const Stmt) Allocator.Error!void {
         for (stmts) |*s| {
             if (s.kind == .subckt)
@@ -252,7 +245,7 @@ pub const Survey = struct {
 
     /// `owner`: what the subcircuit `stmts` are the body of instantiates,
     /// if it is the first of its name.
-    // tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+    // Recursion: bounded by the nesting of blocks, ir.max_depth
     fn uses(
         sv: *Survey,
         k: ir.Keep,
@@ -286,7 +279,7 @@ pub const Survey = struct {
 
     /// `name`, if the netlist defines it, is wanted before its definition
     /// comes, and so is what it instantiates.
-    // tidy: allow(recursion) bounded by the subcircuits defined: each is wanted once, before
+    // Recursion: bounded by the subcircuits defined: each is wanted once, before
     // the calls for what it instantiates.
     fn need(sv: *Survey, name: []const u8) Allocator.Error!void {
         const named = sv.uses_of.getPtr(name) orelse return;
@@ -299,7 +292,7 @@ pub const Survey = struct {
 
     /// Does `name`, a wanted subcircuit, instantiate itself, through others
     /// or not? Its mark: 1 on the way down from it, 2 once it does not.
-    // tidy: allow(recursion) bounded by the subcircuits wanted: each is marked on the way
+    // Recursion: bounded by the subcircuits wanted: each is marked on the way
     // down, and a marked one returns at once.
     fn cyclic(sv: *Survey, name: []const u8) bool {
         const mark = sv.wanted.getPtr(name) orelse return false;
@@ -313,7 +306,7 @@ pub const Survey = struct {
 
     /// Keeps the first definition of each wanted subcircuit among `stmts`,
     /// for the topology check.
-    // tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+    // Recursion: bounded by the nesting of blocks, ir.max_depth
     pub fn retain(sv: *Survey, stmts: []const Stmt) Allocator.Error!void {
         for (stmts) |*s| {
             if (s.kind == .subckt) if (topology.nodeName(s.get("name"))) |n| {
@@ -392,7 +385,7 @@ pub const Survey = struct {
 // ---- private ----
 
 /// A subcircuit of `stmts` holds a conditional block.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn conditional(stmts: []const Stmt) bool {
     for (stmts) |*s|
         if ((s.kind == .subckt and ir.holdsCond(s)) or conditional(s.body)) return true;
@@ -411,7 +404,7 @@ fn isBound(v: ir.Value) bool {
 /// Are the names `writer.checkCase` compares in `stmts` all canonical
 /// (`reader.Source.canonical`)? Then two that differ only by case cannot
 /// both be there, and the check finds nothing.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn names(s: *const reader.Source, stmts: []const Stmt) bool {
     // Only a reader that folds case spells every name canonically.
     assert(!s.r.g.lex.case_sensitive);

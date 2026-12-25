@@ -1,18 +1,6 @@
 //! Source: a netlist being read, a group of statements at a time, and
 //! `read`, which reads one whole (a run of lines at a time where the file
 //! changes language).
-//!
-//! Contents:
-//! - `pub const Source = struct`, with `pub fn open`, `pub fn deinit`, `pub fn rewind`,
-//!   `pub fn useArena`, `pub fn next`, `pub fn between`, `pub fn canonical`,
-//!   `pub fn watchSpelling`, `pub fn pruneSpelling`, `pub fn paramCount`, `pub fn finishGroup`
-//! - `pub const Tables = struct`, with `pub fn init`, `pub fn add`
-//! - `pub fn normalize(arena: Allocator, case_sensitive: bool,
-//!   s: []const u8) Allocator.Error![]const u8`
-//! - `pub fn read(g: *const Grammar, arena: Allocator, src: []const u8, report: *ir.Report,
-//!   opts: ir.ReadOptions) Allocator.Error!ir.Netlist`
-//! - `pub fn resolveGroup(g: *const Grammar, arena: Allocator, list: []ir.Stmt, t: *const Tables,
-//!   report: *ir.Report) Allocator.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -88,7 +76,16 @@ pub const Source = struct {
                 if (std.mem.indexOf(u8, l, "{file}") != null) break true;
             } else false;
             if (given) continue;
-            for (n.lines) |l| try boiler.append(perm, try normalize(perm, g.lex.case_sensitive, l));
+            for (n.lines) |l| {
+                var said = l;
+                // `{file|own.osdi}`: the dialect's own.
+                if (std.mem.indexOf(u8, l, "{file|")) |at| {
+                    const end = std.mem.indexOfScalarPos(u8, l, at, '}').?;
+                    const parts = [_][]const u8{ l[0..at], l[at + 6 .. end], l[end + 1 ..] };
+                    said = try std.mem.concat(perm, u8, &parts);
+                }
+                try boiler.append(perm, try normalize(perm, g.lex.case_sensitive, said));
+            }
         }
         assert(boiler.items.len >= g.preamble.len + g.header.len);
         var folded: std.ArrayList([]const u8) = .empty;
@@ -98,6 +95,7 @@ pub const Source = struct {
             .g = g,
             .arena = perm,
             .spell = .{
+                .elsewhere = if (opts.env) |e| &e.scopes.top else null,
                 .perm = perm,
                 .src = src,
                 .mixed = .initFill(.{ .src = src, .perm = perm }),

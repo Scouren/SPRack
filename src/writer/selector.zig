@@ -2,9 +2,6 @@
 //! slots only the forms of one word say (a measure's `trig` and `targ`,
 //! said by its `trig` form) but not the word (`op`) is one error that names
 //! the word and the words there are, not a loss for each slot.
-//!
-//! Contents:
-//! - `pub fn unchosen(w: *Writer, a: Allocator, st: *const ir.Stmt) Writer.Error!bool`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -65,7 +62,7 @@ fn needs(w: *const Writer, st: *const ir.Stmt, s: u8) ?u8 {
 }
 
 /// Every word a pattern sets slot `s` to, once each, after `out`'s.
-// tidy: allow(recursion) bounded by the nesting of a pattern (the parser's max_depth)
+// Recursion: bounded by the nesting of a pattern (the parser's max_depth)
 fn allWords(
     a: Allocator,
     nodes: []const Node,
@@ -82,7 +79,7 @@ fn allWords(
 /// Does every way through the pattern set word slot `s` (a tagged
 /// literal outside any optional or repeated group, or every alternative of
 /// a choice that does)?
-// tidy: allow(recursion) bounded by the nesting of a pattern (the parser's max_depth)
+// Recursion: bounded by the nesting of a pattern (the parser's max_depth)
 fn required(nodes: []const Node, s: u8) bool {
     for (nodes) |*n| switch (n.tag) {
         // A soft literal (`package:"timeint"?`) is written whatever the

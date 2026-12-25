@@ -1,69 +1,10 @@
 //! The rows of a compiled grammar: pattern nodes, rules, blocks, and one
 //! struct per directive whose lines become a table of `Grammar`.
-//!
-//! Contents:
-//! - `pub const Scale = struct`
-//! - `pub const OddScale = struct`
-//! - `pub const LexCfg = struct`
-//! - `pub const no_slot: u8`
-//! - `pub const wild_slot: u8`
-//! - `pub const NodeTag = enum`
-//! - `pub const BagForm = enum`
-//! - `pub const BagEntry = struct`
-//! - `pub const Node = struct`
-//! - `pub const Dir = enum`
-//! - `pub const Rule = struct`
-//! - `pub const Block = struct`
-//! - `pub const Wrap = struct`
-//! - `pub const RawBlock = struct`
-//! - `pub const NoFamily = struct`
-//! - `pub const Own = struct`
-//! - `pub const Needs = struct`
-//! - `pub const Once = struct`
-//! - `pub const Modules = struct`
-//! - `pub const Respell = struct`
-//! - `pub const Names = struct`
-//! - `pub const Convert = struct`
-//! - `pub const Computes = struct`
-//! - `pub const Edge = struct`
-//! - `pub const NoParam = struct`
-//! - `pub const Threshold = struct`
-//! - `pub const Check = struct`
-//! - `pub const Fill = struct`
-//! - `pub const Omitted = struct`: `Op`, `Term`
-//! - `pub const Caveat = struct`
-//! - `pub const Plugin = struct`: `Drop`
-//! - `pub const Rewrite = struct`: `Part`, `Set`, `Clash`
-//! - `pub const Inert = struct`
-//! - `pub const Implied = struct`
-//! - `pub const EnumPair = struct`
-//! - `pub const EnumMap = struct`
-//! - `pub const Move = struct`
-//! - `pub const Merge = struct`
-//! - `pub const SignalForm = struct`
-//! - `pub const Spellings = struct`
-//! - `pub const ParamTable = struct`
-//! - `pub const ModelParamTable = struct`
-//! - `pub const Differs = struct`
-//! - `pub const Means = struct`
-//! - `pub const Absent = struct`
-//! - `pub const Switch = struct`
-//! - `pub const Apart = struct`
-//! - `pub const Each = struct`
-//! - `pub const Spread = struct`
-//! - `pub const Reserved = struct`
-//! - `pub const Topo = enum`
-//! - `pub const Require = struct`
-//! - `pub const UniqueAnalysis = struct`
-//! - `pub const ModelKv = struct`
-//! - `pub const ModelWhen = struct`: `isNodes`
-//! - `pub const ModelSpelling = struct`
-//! - `pub const ModelEntry = struct`
-//! - `pub fn paramsOpen(table: []const Spellings) bool`
 
 const std = @import("std");
 const schema = @import("schema");
 const Kind = schema.Kind;
+const Allocator = std.mem.Allocator;
 
 pub const Scale = struct { suffix: []const u8, exp10: i32 };
 
@@ -71,7 +12,6 @@ pub const Scale = struct { suffix: []const u8, exp10: i32 };
 /// integer times a power of ten so applying it stays exact.
 pub const OddScale = struct { suffix: []const u8, mant: u64, exp10: i32 };
 
-// tidy: allow(bool-heavy-struct) one a grammar, never in an array
 pub const LexCfg = struct {
     case_sensitive: bool = false,
     /// First line of the file is a title, not a statement.
@@ -102,6 +42,9 @@ pub const LexCfg = struct {
     bare_after_eq: bool = false,
     /// A bare identifier may stand where a value is expected (`R1 a b rval`).
     ident_values: bool = false,
+    /// `quotes '"' string unquoted-in-expr`: quotes around all an expression's
+    /// delimiters hold say nothing, `{"a/2"}` is a/2.
+    expr_unquoted: bool = false,
     /// `quotes '"' expr-in-values`: a double-quoted value is an expression
     /// (HSPICE), as a single-quoted one is; a path or label stays a string.
     dquote_expr: bool = false,
@@ -124,8 +67,10 @@ pub const LexCfg = struct {
     end_marker: []const u8 = "",
     /// A mark before a character a word may not hold (`B\[0\]`): read, the
     /// character is the word's and the mark is dropped. Set by the
-    /// `names` section's `escape each`.
+    /// `names` section's `escape each`; `escape whole` sets the mark that
+    /// closes one too, and all between them is the word's.
     escape: []const u8 = "",
+    escape_close: []const u8 = "",
 };
 
 pub const no_slot: u8 = 0xff;
@@ -160,7 +105,6 @@ pub const NodeTag = enum {
 /// and is not ground (VACASK's `out` of a noise analysis).
 pub const BagForm = enum { plain, quoted, vector, fixed, rest, call, pairs, pair };
 
-// tidy: allow(bool-heavy-struct) some 160 a grammar, built once and read by field name
 pub const BagEntry = struct {
     key: []const u8 = "",
     slot: u8 = no_slot,
@@ -193,7 +137,6 @@ pub const BagEntry = struct {
     suffix: []const u8 = "",
 };
 
-// tidy: allow(bool-heavy-struct) some 1000 a grammar, built once and read by field name
 pub const Node = struct {
     tag: NodeTag,
     /// Literal text.
@@ -338,8 +281,48 @@ pub const Names = struct {
     open: []const u8,
     close: []const u8 = "",
     each: bool,
+    /// `ident ... integers`: a name of digits alone is one too.
+    integers: bool = false,
     /// Words a name may not be, escaped as a name outside the classes is.
     keywords: []const []const u8 = &.{},
+
+    /// `name` as it may be written: itself where every character is in its
+    /// classes and it is no keyword; else between the escapes (`\input `), or
+    /// with the mark before each character outside them (`B\[0\]`).
+    pub fn escaped(n: *const Names, a: Allocator, name: []const u8) Allocator.Error![]const u8 {
+        if (name.len == 0) return name;
+        const keyword = for (n.keywords) |k| {
+            if (std.mem.eql(u8, k, name)) break true;
+        } else false;
+        const plain = !keyword and inClass(n.first, name[0]) and for (name[1..]) |ch| {
+            if (!inClass(n.rest, ch)) break false;
+        } else true;
+        if (plain) return name;
+        if (n.integers and for (name) |ch| {
+            if (!std.ascii.isDigit(ch)) break false;
+        } else true) return name;
+        if (!n.each) return std.mem.concat(a, u8, &.{ n.open, name, n.close });
+        var out: std.ArrayList(u8) = .empty;
+        try out.ensureTotalCapacity(a, name.len * (1 + n.open.len));
+        for (name, 0..) |ch, i| {
+            const bare = if (i == 0) !keyword and inClass(n.first, ch) else inClass(n.rest, ch);
+            if (!bare) out.appendSliceAssumeCapacity(n.open);
+            out.appendAssumeCapacity(ch);
+        }
+        return out.items;
+    }
+
+    /// Is `ch` in `class`, characters and ranges `a-z`?
+    fn inClass(class: []const u8, ch: u8) bool {
+        var i: usize = 0;
+        while (i < class.len) : (i += 1) {
+            if (i + 2 < class.len and class[i + 1] == '-') {
+                if (ch >= class[i] and ch <= class[i + 2]) return true;
+                i += 2;
+            } else if (class[i] == ch) return true;
+        }
+        return false;
+    }
 };
 
 /// `convert kind [slot=atom] : a = b op c`: this dialect's slot `a` holds a
@@ -362,6 +345,19 @@ pub const Convert = struct {
     arg_num: []const u8 = "",
 };
 
+/// `stepcount kind start stop step points sweep : why`: a sweep given by its
+/// step is written by how many points it has, where they are numbers and the
+/// stop is one of the points.
+pub const StepCount = struct {
+    kind: Kind,
+    start: u8,
+    stop: u8,
+    step: u8,
+    points: u8,
+    sweep: u8,
+    why: []const u8,
+};
+
 /// `threshold family : on off = mid half`: this dialect gives a switch's
 /// thresholds as the levels where it is fully on and fully off, where SPICE
 /// gives a midpoint and a hysteresis half-width: on = mid + half,
@@ -380,7 +376,29 @@ pub const Computes = struct { family: []const u8, keys: []const []const u8, text
 /// else than the others at a corner of the parameter (HSPICE's floor
 /// resistance where W - 2 DW is 0). A card with the key crossing into or
 /// out of the dialect is a caveat with the text.
-pub const Edge = struct { family: []const u8, key: []const u8, text: []const u8 };
+pub const Edge = struct {
+    family: []const u8,
+    key: []const u8,
+    /// Only on a card that gives this parameter too; "" for any.
+    beside: []const u8 = "",
+    /// `edge family device key`: a parameter of the instance, not the card,
+    /// where the other dialect's works; of a card whose version is below this.
+    device: bool = false,
+    below: ?f64 = null,
+    text: []const u8,
+};
+
+/// `unscaled family key... [unless version<n]`: instance parameters of the
+/// family's devices that `options.scale` does not multiply here, `key^2` an
+/// area. Where the other dialect's does, the value is written with the factor.
+pub const Unscaled = struct {
+    family: []const u8,
+    keys: []const Key,
+    /// Not on a card whose version is below this.
+    from: f64 = 0,
+
+    pub const Key = struct { name: []const u8, power: u2 };
+};
 
 pub const NoParam = struct {
     family: []const u8,
@@ -510,8 +528,10 @@ pub const Plugin = struct {
 /// in its place (`become`), and any number more (`add`).
 pub const Rewrite = struct {
     kind: Kind,
-    /// The parameter, by its canonical name.
+    /// The parameter, by its canonical name; `live`: a slot, where its value
+    /// reads the circuit (`r='1k*(1+v(a,b))'`).
     param: []const u8,
+    live: bool = false,
     /// `when`: what this dialect must be able to write and to spell for the
     /// rewrite to apply; without them the parameter is the loss it was.
     kinds: []const Kind = &.{},
@@ -546,6 +566,144 @@ pub const Rewrite = struct {
 /// For a kind that is a command (`simctl`), `key` is the command's word.
 /// `{to}` in `text` stands for the dialect being written.
 pub const Inert = struct { kind: Kind, key: []const u8, text: []const u8 };
+
+/// `wavedc start|zero : why`, `wavedc ignored command args : why`: what a
+/// source with a waveform is worth in an analysis without time. `start`: its
+/// DC value, or the waveform's at time 0 without one; `zero`: 0 without one;
+/// `ignored`: the waveform's at time 0 whatever its DC value says, and the
+/// command switches it off (`{name}` the source, `{wave}` its form or `dc`).
+pub const WaveDc = struct {
+    how: enum { start, zero, ignored },
+    command: []const u8 = "",
+    args: []const u8 = "",
+    why: []const u8,
+};
+
+/// How the simulator of a dialect is run (`run ... end`). In `command` and
+/// the files, `{deck}`, `{raw}`, `{log}` and `{out}` (the files' common
+/// stem) stand for paths, `{analysis}` and `{n}` for the kind of an analysis
+/// and its number among those of the kind.
+pub const Run = struct {
+    /// What it writes its results as: SPICE's raw file, binary in either byte
+    /// order or as text, or HSPICE's binary POST file.
+    pub const Format = enum { raw, post };
+    pub const Case = enum { keep, lower, upper };
+    /// A device parameter that models of these families have under a name of
+    /// their own.
+    pub const Alias = struct { param: []const u8, name: []const u8, families: []const []const u8 };
+
+    program: []const u8,
+    version: []const u8 = "-v",
+    command: []const []const u8 = &.{},
+    /// More words of the command where a circuit saves nothing by name: what
+    /// has every node recorded.
+    all: []const []const u8 = &.{},
+    /// How it is given compiled Verilog-A modules, `{files}` their paths.
+    plugin: []const []const u8 = &.{},
+    log: []const u8 = "run.log",
+    /// The file of an analysis, by its kind or `*`.
+    raws: []const [2][]const u8 = &.{},
+    format: Format = .raw,
+    /// Options a run needs, `key=value` or a flag.
+    option: []const []const u8 = &.{},
+    /// The parameters of the print a run's saves become, where the simulator
+    /// records only what one lists.
+    save: []const []const u8 = &.{},
+    /// The axis of a DC sweep of a voltage, and of a current.
+    sweep: [2][]const u8 = .{ "sweep", "sweep" },
+    case: Case = .keep,
+    aliases: []const Alias = &.{},
+    /// What a result file calls `v(net)`, `i(device)` and `p(device,param)`,
+    /// as `signals` says what a netlist does.
+    vectors: []const SignalForm = &.{},
+};
+
+/// How a dialect takes Verilog-A or Verilog (`verilog-a`, `verilog`).
+pub const Hdl = struct {
+    /// `source`: the netlist names the `.va` file. `compiled`: a file made
+    /// of it (OSDI). `plugin`: one given to the simulator, not the netlist.
+    /// `modules`: digital modules run beside the circuit.
+    pub const How = enum { source, compiled, plugin, modules, none };
+
+    how: How,
+    /// `verilog-a source compiled`: a module already compiled (OSDI) too.
+    compiled: bool = false,
+    why: []const u8,
+};
+
+/// `no *[class] : why`, `inert *[class] : why`: of every kind (of the
+/// class) that nothing else in the grammar is about.
+pub const Rest = struct { inert: bool, class: ?schema.Class, why: []const u8 };
+
+/// `lookup own caller top [by option=value]`: where a name in a
+/// subcircuit's expression is looked for, in this order. The first line is
+/// what the simulator does by itself; one with `by`, what it does with that
+/// option set.
+pub const Lookup = struct {
+    order: []const schema.Place,
+    option: []const u8 = "",
+    value: []const u8 = "",
+};
+
+/// `derived x = "" : x__v = isstring(x) ? (value) : x`: an instance sets
+/// only a parameter whose default names no other. One an instance sets
+/// otherwise is declared as `given`, and read under its name and `suffix`,
+/// which is `text`: this dialect's own, `x` the parameter, `value` its
+/// default.
+pub const Derived = struct { given: []const u8, suffix: []const u8, text: []const u8 };
+
+/// `initial uic|solved|tran|always : why`: when the simulator starts a
+/// device from its own initial value (`ic=` on it).
+pub const Initial = struct {
+    /// `uic`: in a transient that skips the operating point. `solved`: in
+    /// one that does not. `tran`: in both. `always`: at every operating
+    /// point too.
+    pub const Runs = enum { uic, solved, tran, always };
+
+    in_runs: Runs,
+    why: []const u8,
+
+    /// In an analysis of `kind`, which skips the operating point or not?
+    pub fn acts(own: Initial, kind: Kind, skips: bool) bool {
+        return switch (own.in_runs) {
+            .uic => kind == .tran and skips,
+            .solved => kind == .tran and !skips,
+            .tran => kind == .tran,
+            .always => true,
+        };
+    }
+};
+
+/// A line of `tolerances`: what the simulator holds an error to where a
+/// netlist sets no option for it; `slot` is the option's. `kinds`: only
+/// in these analyses (`reltol = 1e-2 in tran`); none, in every one.
+pub const Tolerance = struct { slot: u8, value: []const u8, kinds: []const Kind = &.{} };
+
+/// `takes kind slot [whole] [> N | >= N] : why`: the numbers this simulator
+/// takes there. It refuses a statement with another, and `why` says so.
+pub const Takes = struct {
+    kind: Kind,
+    slot: u8,
+    text: []const u8,
+    whole: bool = false,
+    from: ?f64 = null,
+    /// `>`: `from` itself is not taken.
+    above: bool = false,
+    /// `V* I*`: how the name of a device it takes there starts.
+    names: []const []const u8 = &.{},
+
+    /// Does it take the device `name`?
+    pub fn hasName(t: *const Takes, name: []const u8) bool {
+        for (t.names) |n| if (std.ascii.startsWithIgnoreCase(name, n[0 .. n.len - 1])) return true;
+        return false;
+    }
+
+    pub fn has(t: *const Takes, x: f64) bool {
+        if (t.whole and @trunc(x) != x) return false;
+        const from = t.from orelse return true;
+        return x > from or (x == from and !t.above);
+    }
+};
 
 /// A value the dialect assumes when the statement does not say it;
 /// `wave=exp` after it: only where that atom slot holds that word.
@@ -608,19 +766,52 @@ pub const ModelParamTable = struct {
     only: bool = false,
 };
 
-/// A function or operator this dialect spells like the others but
-/// evaluates differently (HSPICE `pow` truncates its exponent).
-pub const Differs = struct { canon: []const u8, text: []const u8 };
+/// Where a line about a function or an operator holds, by what its
+/// arguments are: `when y live`, `unless y integer`. Every argument named
+/// (a bit each in `args`, by place) is so.
+pub const When = struct {
+    /// `live`: read from the circuit, a probe or the time in it, so that a
+    /// solver may meet it at 0. `positive`: known not to be below 0.
+    /// `whole`: maybe a whole number, for a dialect that computes apart
+    /// with those: a name, or digits with no point. `round`: made of
+    /// numbers alone, each of a whole value however written (`2.0`).
+    /// `number`: a number written out; `integer` (digits alone), `even`,
+    /// `odd` and `fraction`: one that is so.
+    pub const Is = enum { live, positive, whole, round, number, integer, even, odd, fraction };
 
-/// `means [kind] f(x, y) = body`: what this dialect means by a function,
-/// in canonical functions, for a target that lacks it; with a kind, in
-/// statements of that kind only (a behavioural source). `means x ** y =
-/// body`: the power operator, `canon` "**", for every target.
-pub const Means = struct {
+    args: u32,
+    is: Is,
+    unless: bool = false,
+};
+
+/// `differs function-or-operator : reason`, or with its arguments and
+/// where it holds, `differs pow(x, y) unless y integer : reason`: spelled
+/// like the others' but evaluated differently (HSPICE `pow` truncates its
+/// exponent).
+pub const Differs = struct {
+    kind: ?Kind = null,
+    canon: []const u8,
+    text: []const u8,
+    when: ?When = null,
+};
+
+/// A function or an operator, `canon` (`pwr`, `**`), as a canonical
+/// expression of its arguments; with a kind, in statements of that kind
+/// only (a behavioural source).
+///
+/// `means pwr(x, y) = body`: what this dialect computes by it, where that
+/// is not the canonical meaning; a statement read here crosses out as that,
+/// unless the other dialect means the same.
+/// `says sgn(x) = body`: how the canonical one is written here, by a
+/// dialect that lacks it or means something else by its own.
+pub const Meaning = struct {
+    /// The left side as the grammar has it, for messages.
+    lhs: []const u8,
     kind: ?Kind = null,
     canon: []const u8,
     args: []const []const u8,
     body: []const u8,
+    when: ?When = null,
 };
 
 /// A kind the simulator itself lacks, and why; with a slot, the one value
@@ -633,16 +824,17 @@ pub const Switch = struct { words: []const u8, dialect: []const u8 };
 
 pub const Spread = struct { kind: Kind, word: []const u8 = "" };
 
+/// `apart first second[.slot] : text`: the simulator refuses a netlist with
+/// both; each statement of `second` beside a `first` is not written, or
+/// only without the slot (an integration method beside `.ac`).
+pub const Apart = struct { first: Kind, second: Kind, slot: ?u8 = null, text: []const u8 };
+
 /// `each save -> print.analysis dc ac tran noise : why`: a statement of
 /// `from`, which this dialect says only for an analysis, is written as a
 /// `to` once for each kind of `per` the netlist runs, the kind's name in
 /// `slot`; the slots the two kinds share are copied.
 /// `each from -> to.slot kind[=word]... : text`: `words[i]` is what `per[i]`
 /// writes in the slot (its own name unless `=word` says another).
-/// `apart first second : text`: the simulator refuses a netlist with both
-/// kinds; each statement of `second` beside a `first` is not written.
-pub const Apart = struct { first: Kind, second: Kind, text: []const u8 };
-
 pub const Each = struct {
     from: Kind,
     to: Kind,

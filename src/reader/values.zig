@@ -1,17 +1,5 @@
 //! Values: what one token (or the few of a recorded signal) is as the
 //! value of a slot of a given type, for the matcher.
-//!
-//! Contents:
-//! - `pub const Sig = struct`
-//! - `pub fn own(self: *const Matcher, t: Tok) Allocator.Error![]const u8`
-//! - `pub fn spelled(self: *const Matcher, t: Tok) Allocator.Error![]const u8`
-//! - `pub fn number(self: *const Matcher, t: Tok) ?ir.Number`
-//! - `pub fn toValue(self: *const Matcher, ty: schema.SlotType, t: Tok) Allocator.Error!?Value`
-//! - `pub fn signalAt(self: *const Matcher, ti: usize) Allocator.Error!?Sig`
-//! - `pub fn quotedExpr(self: *const Matcher, t: Tok, key: []const u8) Allocator.Error!?Value`
-//! - `pub fn anyValue(self: *const Matcher, t: Tok, key: []const u8) Allocator.Error!?Value`
-//! - `pub fn vector(self: *const Matcher, text: []const u8) Allocator.Error![]const Value`
-//! - `pub fn pairs(self: *Matcher, into: u8, vt: Tok) Allocator.Error!bool`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -44,7 +32,7 @@ pub fn own(self: *const Matcher, t: Tok) Allocator.Error![]const u8 {
 pub fn spelled(self: *const Matcher, t: Tok) Allocator.Error![]const u8 {
     const esc = self.g.lex.escape;
     if (esc.len == 0 or std.mem.indexOf(u8, t.raw, esc) == null) return t.raw;
-    return lexer.unescaped(self.arena, esc, t.raw);
+    return lexer.unescaped(self.arena, &self.g.lex, t.raw);
 }
 
 /// A number keeps its digits from the source spelling, not from the
@@ -128,7 +116,7 @@ pub fn signalAt(self: *const Matcher, ti: usize) Allocator.Error!?Sig {
     // `par('-i(vc)')`: the dialect's way of recording an expression.
     if (t.f.call and self.toks()[ti + 1].tag == .expr and self.g.lex.parens_are_space) {
         for (self.g.signals) |sf| {
-            if (!std.mem.eql(u8, sf.form, "expr")) continue;
+            if (!schema.eq(sf.form, "expr")) continue;
             if (sf.template.len > t.text.len and std.mem.startsWith(
                 u8,
                 sf.template,

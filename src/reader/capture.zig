@@ -2,18 +2,9 @@
 //! of them (a recorded signal, a counted run, a list, the expression up to
 //! a `)`), or from the rest of the line; and runs of tokens joined back
 //! into the text they were cut from.
-//!
-//! Contents:
-//! - `pub fn cap(self: *Matcher, node: *const Node, rest: []const Node, ti: usize,
-//!   k: ?*const Cont) Allocator.Error!bool`
-//! - `pub fn restOfLine(self: *Matcher, node: *const Node, rest: []const Node, ti: usize,
-//!   k: ?*const Cont) Allocator.Error!bool`
-//! - `pub fn parenRun(self: *const Matcher, ti: usize) ?usize`
-//! - `pub fn joinRaw(self: *const Matcher, from: usize, to: usize) Allocator.Error![]const u8`
-//! - `pub fn joinTokens(self: *const Matcher, from: usize, to: usize) Allocator.Error![]const u8`
-//! - `pub fn capOne(self: *const Matcher, node: *const Node, t: Tok) Allocator.Error!?Value`
 
 const std = @import("std");
+const schema = @import("schema");
 const grammar = @import("grammar");
 const ir = @import("ir");
 const lexer = @import("lexer");
@@ -213,7 +204,6 @@ inline fn capList(
 /// where each ends. An item of a list of words may be a `key=value` among
 /// them (a PAT source's `r=1 rb=2` between its bit groups): one item of
 /// three tokens, so the ends are kept.
-// tidy: allow(inline-always-large) one caller, inlined into `m` as before it was split
 inline fn takeList(
     self: *Matcher,
     node: *const Node,
@@ -258,7 +248,6 @@ fn keyPairAt(self: *const Matcher, at: usize) bool {
 /// and the pattern closes one right after a value, everything up to that
 /// `)` is the expression, whether its first token is no value (`(`) or one
 /// the `)` does not follow (`a`).
-// tidy: allow(inline-always-large) one caller, inlined into `m` as before it was split
 inline fn capSingle(
     self: *Matcher,
     node: *const Node,
@@ -277,7 +266,7 @@ inline fn capSingle(
         if (try self.m(rest, ti + 1, k)) return true;
         self.log.shrinkRetainingCapacity(mark);
     }
-    const close = rest.len > 0 and rest[0].tag == .lit and std.mem.eql(u8, rest[0].text, ")");
+    const close = rest.len > 0 and rest[0].tag == .lit and schema.eq(rest[0].text, ")");
     if (!close or node.slot == grammar.wild_slot or self.slot(node.slot).ty != .value)
         return false;
     const j = self.parenRun(ti) orelse return false;

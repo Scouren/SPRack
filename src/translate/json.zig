@@ -26,12 +26,6 @@
 //! `[key, value]` pairs.
 //!
 //! Writing is `json_write.zig`, reading `json_read.zig`.
-//!
-//! Contents:
-//! - `pub const writeNetlist`, `pub const writeEnv`, `pub const writeReport`,
-//!   `pub const writeInfo` (`json_write.zig`)
-//! - `pub const number_cfg`, `pub const parseNetlist`, `pub const parseDocument`
-//!   (`json_read.zig`)
 
 const std = @import("std");
 const ir = @import("ir");

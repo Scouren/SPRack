@@ -1,16 +1,8 @@
 //! Tokens: one logical line cut into words, strings, expressions, vectors
 //! and punctuation, under the dialect's lexer section.
-//!
-//! Contents:
-//! - `pub fn tokenizeLine(arena: Allocator, keep: Allocator, cfg: *const LexCfg,
-//!   text: []const u8, lno: u32, toks: *std.ArrayList(Tok)) Allocator.Error!void`
-//! - `pub fn isIdent(s: []const u8) bool`
-//! - `pub fn isNameLike(s: []const u8) bool`
-//! - `pub fn unwrapWhole(run: []const u8) []const u8`
-//! - `pub fn unescaped(arena: Allocator, esc: []const u8,
-//!   word_text: []const u8) Allocator.Error![]const u8`
 
 const std = @import("std");
+const schema = @import("schema");
 const grammar = @import("grammar");
 const ir = @import("ir");
 const lexer = @import("lexer.zig");
@@ -140,13 +132,18 @@ pub fn unwrapWhole(run: []const u8) []const u8 {
     return run[1 .. run.len - 1];
 }
 
-/// `word_text` without the escape mark before each escaped character.
+/// `word_text` without the marks that escape a character or a part of it.
 pub fn unescaped(
     arena: Allocator,
-    esc: []const u8,
+    cfg: *const LexCfg,
     word_text: []const u8,
 ) Allocator.Error![]const u8 {
+    const esc = cfg.escape;
     assert(esc.len > 0);
+    if (cfg.escape_close.len > 0) {
+        const opened = try std.mem.replaceOwned(u8, arena, word_text, esc, "");
+        return std.mem.replaceOwned(u8, arena, opened, cfg.escape_close, "");
+    }
     var out: std.ArrayList(u8) = .empty;
     try out.ensureTotalCapacity(arena, word_text.len);
     var k: usize = 0;
@@ -229,7 +226,10 @@ fn delimitedAt(
         if (d[0].len > 0 and d[0][0] != c) continue;
         if (!std.mem.startsWith(u8, text[i..], d[0])) continue;
         const j = delimClose(text, i, d);
-        const inner = text[i + d[0].len .. @min(j, text.len)];
+        var inner = std.mem.trim(u8, text[i + d[0].len .. @min(j, text.len)], " \t");
+        const wrapped = cfg.expr_unquoted and inner.len > 2 and inner[0] == '"';
+        if (wrapped and std.mem.indexOfScalarPos(u8, inner, 1, '"') == inner.len - 1)
+            inner = inner[1 .. inner.len - 1];
         const end = @min(j + d[1].len, text.len);
         try pushTok(out.gpa, out.toks, .expr, std.mem.trim(u8, inner, " \t"), text[i..end], lno);
         return end;
@@ -304,7 +304,7 @@ fn bareEnd(cfg: *const LexCfg, text: []const u8, i: usize) usize {
 /// `x = '-1*y' + z = 2`: a continuation mark left inside a line; ngspice
 /// reads it as a blank (x = -3, z = 2). `line`: its tokens so far.
 fn strayPlus(cfg: *const LexCfg, text: []const u8, i: usize, line: []const Tok) bool {
-    if (text[i] != '+' or !std.mem.eql(u8, cfg.cont_lead, "+")) return false;
+    if (text[i] != '+' or !schema.eq(cfg.cont_lead, "+")) return false;
     if (!(i + 1 == text.len or text[i + 1] == ' ' or text[i + 1] == '\t')) return false;
     return line.len > 0 and line[line.len - 1].f.val;
 }
@@ -322,8 +322,18 @@ fn word(
     var marks = false;
     var j = i;
     while (j < text.len) {
+        // `'a[0]'`: all between the marks is the word's.
+        if (cfg.escape_close.len > 0 and std.mem.startsWith(u8, text[j..], esc)) {
+            const from = j + esc.len;
+            if (std.mem.indexOfPos(u8, text, from, cfg.escape_close)) |end| {
+                marks = true;
+                j = end + cfg.escape_close.len;
+                continue;
+            }
+        }
         // `B\[0\]`: an escaped character is the word's, whatever it is.
-        if (esc.len > 0 and j + esc.len < text.len and std.mem.startsWith(u8, text[j..], esc)) {
+        const each = esc.len > 0 and cfg.escape_close.len == 0;
+        if (each and j + esc.len < text.len and std.mem.startsWith(u8, text[j..], esc)) {
             marks = true;
             j += esc.len + 1;
             continue;
@@ -332,7 +342,7 @@ fn word(
         j += 1;
     }
     if (j == i) j += 1; // lone paren in space mode cannot happen; guard anyway
-    const said = if (marks) try unescaped(out.arena, esc, text[i..j]) else text[i..j];
+    const said = if (marks) try unescaped(out.arena, cfg, text[i..j]) else text[i..j];
     try pushTok(out.gpa, out.toks, .word, try fold(out.arena, cfg, said), text[i..j], lno);
     out.toks.items[out.toks.items.len - 1].f.call = j < text.len and text[j] == '(';
     return j;
@@ -344,7 +354,7 @@ fn delimClose(text: []const u8, i: usize, d: [2][]const u8) usize {
     assert(i + d[0].len <= text.len);
     var depth: usize = 1;
     var j = i + d[0].len;
-    const same = std.mem.eql(u8, d[0], d[1]);
+    const same = schema.eq(d[0], d[1]);
     // Only a byte that begins one of the two delimiters is looked at twice.
     const plain_skip = d[0].len > 0 and d[1].len > 0;
     while (j < text.len) {
@@ -372,7 +382,7 @@ fn isOperator(c: u8) bool {
 /// or of a condition (`c ? a : b`, a comparison, `&` and `|`).
 fn joins(c: u8) bool {
     // `%` and `\` are ngspice's modulo and integer division: `10 %3` is one
-    // value (docs/verification.md 4.29).
+    // value.
     return isOperator(c) or std.mem.indexOfScalar(u8, "?:<>!&|%\\", c) != null;
 }
 

@@ -1,11 +1,5 @@
 //! Project: the work on the files of a run done ahead of where its results
 //! are taken, by workers that are tasks of its `io`.
-//!
-//! Contents:
-//! - `pub const File = struct`
-//! - `pub const slot_keep`
-//! - `pub fn Ahead(comptime T: type, comptime work: fn (*const Run, File, *T) void) type`,
-//!   with `pub fn init`, `pub fn take`, `pub fn release`, `pub fn deinit`
 
 const std = @import("std");
 const run_ = @import("run.zig");
@@ -117,8 +111,6 @@ pub fn Ahead(comptime T: type, comptime work: fn (*const Run, File, *T) void) ty
                     a.changed.waitUncancelable(r.io, &a.mutex);
                 if (a.stop) break;
                 const index = a.claimed;
-                // tidy: allow(member-accumulator) `claimed` is shared by the workers and
-                // taken under the mutex: a local count would not be seen by the others.
                 a.claimed += 1;
                 const slot = &a.slots[index % a.slots.len];
                 assert(!slot.done);

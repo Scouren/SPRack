@@ -1,15 +1,6 @@
 //! A subcircuit for each branch: where the target has no conditional
 //! blocks, a subcircuit that holds one is written once for each branch it
 //! can take, and each instance names the one its parameters select.
-//!
-//! Contents:
-//! - `pub fn noteSplits(w: *Writer, stmts: []const ir.Stmt) Allocator.Error!usize`
-//! - `pub fn foreignInstance(w: *Writer, stmts: []const ir.Stmt) Allocator.Error!?*const ir.Stmt`
-//! - `pub fn split(w: *Writer, st: *const ir.Stmt, v: *const cond.Variants) Error!void`
-//! - `pub fn variantOf(w: *Writer, a: Allocator, st: *const ir.Stmt) Allocator.Error!?[]const u8`
-//! - `pub fn knownSplits(w: *Writer, a: Allocator) Allocator.Error![]const cond.Known`
-//! - `pub fn noteAllSplits(w: *Writer, stmts: []const ir.Stmt,
-//!   env: ?*const ir.Env) Allocator.Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -28,7 +19,7 @@ const Error = Writer.Error;
 /// subcircuit that holds an instance of one, decided by its own
 /// parameters, is one too: noted once the other is (`cond.passDown`).
 /// Returns how many were noted.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn noteSplits(w: *Writer, stmts: []const ir.Stmt) Allocator.Error!usize {
     const before = w.splits.items.len;
     var n: usize = 0;
@@ -39,7 +30,7 @@ pub fn noteSplits(w: *Writer, stmts: []const ir.Stmt) Allocator.Error!usize {
             const sp = try cond.split(
                 w.perm,
                 s,
-                expr.choiceForm(w.g),
+                expr.hasChoice(w.g),
                 &w.declared,
                 try knownSplits(w, w.perm),
             );
@@ -57,7 +48,7 @@ pub fn noteSplits(w: *Writer, stmts: []const ir.Stmt) Allocator.Error!usize {
 
 /// The first instance that gives parameters to a subcircuit no file
 /// read declares.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn foreignInstance(w: *Writer, stmts: []const ir.Stmt) Allocator.Error!?*const ir.Stmt {
     for (stmts) |*s| {
         if (s.kind == .instance and s.get("master") == .atom and s.get("params") == .params and

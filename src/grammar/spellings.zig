@@ -1,16 +1,6 @@
 //! Directives of how a dialect spells and means names: the sections
 //! `functions`, `variables`, `operators`, `params`, `modelparams` and
-//! `signals`, one name a line up to `end`, and the lines `differs` and `means`.
-//!
-//! Contents:
-//! - `pub fn functions(c: *C, g: *Grammar, lines: *Lines) Error!void`
-//! - `pub fn variables(c: *C, g: *Grammar, lines: *Lines) Error!void`
-//! - `pub fn operators(c: *C, g: *Grammar, lines: *Lines) Error!void`
-//! - `pub fn params(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
-//! - `pub fn modelparams(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void`
-//! - `pub fn signals(c: *C, g: *Grammar, lines: *Lines) Error!void`
-//! - `pub fn differs(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
-//! - `pub fn means(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void`
+//! `signals`, one name a line up to `end`.
 
 const std = @import("std");
 const schema = @import("schema");
@@ -24,8 +14,6 @@ const Lines = context.Lines;
 const args = context.args;
 const kindOf = context.kindOf;
 const Grammar = tables.Grammar;
-const Differs = types.Differs;
-const Means = types.Means;
 const ModelParamTable = types.ModelParamTable;
 const ParamTable = types.ParamTable;
 const SignalForm = types.SignalForm;
@@ -82,74 +70,7 @@ pub fn signals(c: *C, g: *Grammar, lines: *Lines) Error!void {
     g.signals = try parseSignals(c, lines, !g.lex.case_sensitive);
 }
 
-/// `differs function-or-operator : reason`.
-pub fn differs(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
-    const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(
-        no,
-        "differs is `differs function-or-operator : reason`",
-        .{},
-    );
-    const canon = std.mem.trim(u8, rest[0..colon], " \t");
-    var known = false;
-    for (schema.functions) |k| known = known or std.mem.eql(u8, k, canon);
-    for (schema.operators) |k| known = known or std.mem.eql(u8, k, canon);
-    if (!known) return c.fail(no, "unknown function or operator '{s}'", .{canon});
-    g.differs = try c.add(Differs, g.differs, .{ .canon = canon, .text = rest[colon + 3 ..] });
-}
-
-/// `means [kind] f(x, y) = expression`.
-pub fn means(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
-    const eq = std.mem.indexOf(u8, rest, " = ") orelse return c.fail(
-        no,
-        "means is `means [kind] f(x, y) = expression`",
-        .{},
-    );
-    var lhs = std.mem.trim(u8, rest[0..eq], " \t");
-    const body = std.mem.trim(u8, rest[eq + 3 ..], " \t");
-    if (std.mem.indexOf(u8, lhs, " ** ")) |op| return powMeans(c, g, no, lhs, op, body);
-    var kind: ?Kind = null;
-    if (std.mem.indexOfScalar(u8, lhs, ' ')) |sp|
-        if (sp < (std.mem.indexOfScalar(u8, lhs, '(') orelse lhs.len)) {
-            kind = try kindOf(c, no, lhs[0..sp]);
-            lhs = std.mem.trim(u8, lhs[sp + 1 ..], " \t");
-        };
-    const open = std.mem.indexOfScalar(u8, lhs, '(') orelse return c.fail(
-        no,
-        "means needs `f(x, y)` before '='",
-        .{},
-    );
-    if (lhs[lhs.len - 1] != ')') return c.fail(no, "means needs `f(x, y)` before '='", .{});
-    const canon = lhs[0..open];
-    if (!schema.isFunction(canon)) return c.fail(no, "unknown function '{s}'", .{canon});
-    // `lhs` ends in ')' and holds a '(': the arguments lie between them.
-    std.debug.assert(open < lhs.len - 1);
-    var margs: []const []const u8 = &.{};
-    var it = std.mem.splitScalar(u8, lhs[open + 1 .. lhs.len - 1], ',');
-    while (it.next()) |a| margs = try c.add([]const u8, margs, std.mem.trim(u8, a, " \t"));
-    g.means = try c.add(
-        Means,
-        g.means,
-        .{
-            .kind = kind,
-            .canon = canon,
-            .args = margs,
-            .body = body,
-        },
-    );
-}
-
 // ---- private ----
-
-/// `means x ** y = ...`: the power operator, in every kind of statement;
-/// `op` is where ` ** ` stands in `lhs`.
-fn powMeans(c: *C, g: *Grammar, no: u32, lhs: []const u8, op: usize, body: []const u8) Error!void {
-    if (std.mem.indexOf(u8, body, "**") != null)
-        return c.fail(no, "the meaning of ** cannot use **", .{});
-    var margs: []const []const u8 = &.{};
-    margs = try c.add([]const u8, margs, std.mem.trim(u8, lhs[0..op], " \t"));
-    margs = try c.add([]const u8, margs, std.mem.trim(u8, lhs[op + 4 ..], " \t"));
-    g.means = try c.add(Means, g.means, .{ .canon = "**", .args = margs, .body = body });
-}
 
 /// `known` null: any name goes (instance parameters), and `name>0` marks
 /// one that must be positive.
@@ -168,7 +89,8 @@ fn parseSpellings(
         std.debug.assert(a.len > 0);
         var names: []const []const u8 = &.{};
         var spell: []const []const u8 = &.{};
-        if (std.mem.eql(u8, a[0], "same")) {
+        const without = known == null and std.mem.eql(u8, a[0], "without");
+        if (without or std.mem.eql(u8, a[0], "same")) {
             names = a[1..];
         } else {
             names = a[0..1];
@@ -195,7 +117,7 @@ fn parseSpellings(
                 if (!ok) return c.fail(lines.no, "unknown {s} '{s}'", .{ what, n });
             }
             var sp: []const []const u8 = &.{};
-            if (spell.len == 0) sp = try c.add([]const u8, sp, try c.foldIf(fold, n));
+            if (spell.len == 0 and !without) sp = try c.add([]const u8, sp, try c.foldIf(fold, n));
             for (spell) |x| sp = try c.add([]const u8, sp, try c.foldIf(fold, x));
             out = try c.add(
                 Spellings,

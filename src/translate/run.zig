@@ -1,21 +1,5 @@
 //! Project: a run over the files of a project, what it is asked and what
 //! it gives, and the state the passes share.
-//!
-//! Contents:
-//! - `pub const Summary = struct`, with `pub fn root`
-//! - `pub const Options = struct`
-//! - `pub const Run = struct`, with `pub const Skipped`, `pub const Ref`,
-//!   `pub const Lines = struct` (`pub fn add`), `pub const Fresh = struct`, and the methods
-//!   `pub fn logLine`, `pub fn absorb`, `pub fn enqueue`, `pub fn pathOf`, `pub fn expand`,
-//!   `pub fn locateNow`, `pub fn locate`, `pub fn leadsWithDefined`, `pub fn writeExpanded`,
-//!   `pub fn exists`, `pub fn sectionOf`, `pub fn spellingKey`; from `errata.zig`
-//!   `pub const load`, `pub const noteErrata`, `pub const readFile`, `pub const staleErrata`;
-//!   from `discover.zig` `pub const noteSearch`, `pub const findIncludes`,
-//!   `pub const collectRefs`, `pub const want`, `pub const discover`; from `includes.zig`
-//!   `pub const emptied`; from `catalog.zig`
-//!   `pub const catalogStmts`, `pub const noteOpaque`; from `copy.zig` `pub const outPath`,
-//!   `pub const translateFile`, `pub const translateInto`, `pub const translateAll`,
-//!   `pub const process`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -148,8 +132,6 @@ pub const Run = struct {
         errors: usize = 0,
         warnings: usize = 0,
 
-        // tidy: allow-fn(swallowed-error) a log line that cannot be written is let go: the
-        // counts, the copy and the catalogue do not depend on the log.
         pub fn add(l: *Lines, full: []const u8, d: ir.Diag) void {
             if (d.sev == .@"error") l.errors += 1;
             if (d.sev == .warning) l.warnings += 1;
@@ -165,11 +147,11 @@ pub const Run = struct {
                 w.print(
                     "{s}:{d}: {s}[{s}]: {s}\n",
                     .{ path, d.line, @tagName(d.sev), @tagName(d.code), d.msg },
-                ) catch {};
+                ) catch {}; // the counts do not need the log
             } else w.print(
                 "{s}: {s}[{s}]: {s}\n",
                 .{ path, @tagName(d.sev), @tagName(d.code), d.msg },
-            ) catch {};
+            ) catch {}; // the counts do not need the log
         }
     };
 

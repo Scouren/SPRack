@@ -1,11 +1,4 @@
 //! JSON: the IR written as JSON, and what every dialect can write.
-//!
-//! Contents:
-//! - `pub fn writeNetlist(w: *Writer, nl: *const ir.Netlist) Writer.Error!void`
-//! - `pub fn writeEnv(w: *Writer, env: *const ir.Env) Writer.Error!void`
-//! - `pub fn writeReport(w: *Writer, report: *const ir.Report) Writer.Error!void`
-//! - `pub fn writeInfo(w: *Writer, grammars: []const grammar.Grammar) Writer.Error!void`: each
-//!   slot with its name space, and the words the grammars give it (`atoms`, `closed`)
 
 const std = @import("std");
 const schema = @import("schema");
@@ -38,7 +31,7 @@ const Words = struct {
         ws.n += 1;
     }
 
-    // tidy: allow(recursion) bounded by the nesting of a pattern (the parser's max_depth)
+    // Recursion: bounded by the nesting of a pattern (the parser's max_depth)
     fn pattern(ws: *Words, nodes: []const grammar.Node, slot: u8) void {
         for (nodes) |*n| {
             if (n.slot == slot) switch (n.tag) {
@@ -88,6 +81,25 @@ pub fn writeEnv(w: *Writer, env: *const ir.Env) Writer.Error!void {
     try keys(w, &env.subckts);
     try w.writeAll(",\"funcs\":");
     try keys(w, &env.funcs);
+    // What each computes: its arguments, then its body.
+    try w.writeAll(",\"functions\":{");
+    first = true;
+    var fi = env.funcs.iterator();
+    while (fi.next()) |f| {
+        if (!first) try w.writeByte(',');
+        first = false;
+        try str(w, f.key_ptr.*);
+        try w.writeAll(":[");
+        for (f.value_ptr.args) |a| {
+            try str(w, a);
+            try w.writeByte(',');
+        }
+        try str(w, f.value_ptr.body);
+        try w.writeByte(']');
+    }
+    try w.writeByte('}');
+    try w.writeAll(",\"scopes\":");
+    try scopes(w, &env.scopes);
     try w.writeAll(",\"used\":[");
     first = true;
     for (schema.table, env.used, 0..) |info, used, i| {
@@ -114,7 +126,53 @@ pub fn writeEnv(w: *Writer, env: *const ir.Env) Writer.Error!void {
     try names(w, &env.family_of);
     try w.writeAll(",\"modules\":");
     try names(w, &env.modules);
+    try writeSizes(w, env);
+    // Only those a target may write as their number.
+    try w.writeAll("},\"constants\":{");
+    first = true;
+    var constants = env.constants.keyIterator();
+    while (constants.next()) |k| {
+        const text = env.repeated(k.*) orelse continue;
+        if (!first) try w.writeByte(',');
+        first = false;
+        try str(w, k.*);
+        try w.print(":\"{s}\"", .{text});
+    }
+    try w.writeAll("}}");
+}
+
+/// What the sizes of devices are read by: the versions and the bins of the
+/// models, and the factor the options set.
+fn writeSizes(w: *Writer, env: *const ir.Env) Writer.Error!void {
+    try w.writeAll(",\"versions\":{");
+    var first = true;
+    var versions = env.versions.iterator();
+    while (versions.next()) |v| {
+        if (!first) try w.writeByte(',');
+        first = false;
+        try str(w, v.key_ptr.*);
+        try w.print(":\"{d}\"", .{v.value_ptr.*});
+    }
     try w.writeByte('}');
+    try w.writeAll(",\"fingered\":");
+    try names(w, &env.fingered);
+    if (env.by_finger) |f| try w.print(",\"by_finger\":{}", .{f});
+    try w.print(",\"scale\":\"{e}\",\"bins\":{{", .{env.scale});
+    var first_bins = true;
+    var bins = env.bins.iterator();
+    while (bins.next()) |b| {
+        if (!first_bins) try w.writeByte(',');
+        first_bins = false;
+        try str(w, b.key_ptr.*);
+        try w.writeAll(":[");
+        for (b.value_ptr.items, 0..) |bin, i| {
+            if (i > 0) try w.writeByte(',');
+            for ([_]f64{ bin.l[0], bin.l[1], bin.w[0], bin.w[1] }, 0..) |x, k|
+                try w.print("{s}{e}", .{ if (k == 0) "\"" else " ", x });
+            try w.print(" {s}\"", .{bin.name});
+        }
+        try w.writeByte(']');
+    }
 }
 
 pub fn writeReport(w: *Writer, report: *const ir.Report) Writer.Error!void {
@@ -131,30 +189,58 @@ pub fn writeReport(w: *Writer, report: *const ir.Report) Writer.Error!void {
     try w.writeByte(']');
 }
 
-/// What every dialect can write, the canonical schema and the report
-/// vocabulary: everything a front end needs to stay in step with the core.
-pub fn writeInfo(w: *Writer, grammars: []const grammar.Grammar) Writer.Error!void {
-    try w.writeAll("{\"dialects\":[");
-    for (grammars, 0..) |g, i| {
-        if (i > 0) try w.writeByte(',');
-        try str(w, g.name);
-    }
-    // A variant (`variant base`) is left out where dialects are listed.
-    try w.writeAll("],\"variants\":[");
+/// How each dialect's simulator is run, where one is: the grammar's `run`,
+/// and whether it takes one analysis a netlist.
+fn runInfo(w: *Writer, grammars: []const grammar.Grammar) Writer.Error!void {
+    try w.writeAll("},\"run\":{");
     var none_yet = true;
-    for (grammars) |g| if (g.variant_of.len > 0) {
+    for (grammars) |*g| {
+        const r = g.run orelse continue;
         if (!none_yet) try w.writeByte(',');
         none_yet = false;
+        try w.print("\"{s}\":{{\"one_analysis\":{},\"how\":", .{
+            g.name, g.unique_analysis != null,
+        });
+        try std.json.Stringify.value(r, .{}, w);
+        try w.writeByte('}');
+    }
+}
+
+/// What every dialect can write, the canonical schema and the report
+/// vocabulary: everything a front end needs to stay in step with the core.
+fn grammarNames(w: *Writer, grammars: []const grammar.Grammar, formats: bool) Writer.Error!void {
+    var first = true;
+    for (grammars) |g| {
+        if (g.format != formats) continue;
+        if (!first) try w.writeByte(',');
+        first = false;
         try str(w, g.name);
-    };
-    try w.writeAll("],\"kinds\":{");
+    }
+}
+
+pub fn writeInfo(w: *Writer, grammars: []const grammar.Grammar) Writer.Error!void {
+    try w.writeAll("{\"dialects\":[");
+    try grammarNames(w, grammars, false);
+    try w.writeAll("],\"formats\":[");
+    try grammarNames(w, grammars, true);
+    // How each takes Verilog-A and Verilog: a netlist with both goes only
+    // where neither is `none`.
+    try w.writeAll("],\"hdl\":{");
+    for (grammars, 0..) |g, i| {
+        if (i > 0) try w.writeByte(',');
+        try w.print("\"{s}\":{{\"verilog-a\":\"{s}\",\"compiled\":{},\"verilog\":\"{s}\"}}", .{
+            g.name, @tagName(g.verilog_a.?.how), g.verilog_a.?.compiled, @tagName(g.verilog.?.how),
+        });
+    }
+    try runInfo(w, grammars);
+    try w.writeAll("},\"kinds\":{");
     for (schema.table, 0..) |info, i| {
         // The table is in the order of the kinds: `schema.info` indexes it so.
         assert(@backingInt(info.kind) == i);
         if (i > 0) try w.writeByte(',');
         try w.print(
-            "\"{s}\":{{\"class\":\"{s}\",\"slots\":[",
-            .{ @tagName(info.kind), @tagName(info.class) },
+            "\"{s}\":{{\"class\":\"{s}\",\"letter\":\"{s}\",\"slots\":[",
+            .{ @tagName(info.kind), @tagName(info.class), schema.letter(info.kind) },
         );
         try slotsInfo(w, grammars, info.kind);
         try w.writeAll("],\"writers\":[");
@@ -260,7 +346,7 @@ fn repeatsKey(ps: []const ir.Param) bool {
     return false;
 }
 
-// tidy: allow(recursion) through `list` and `params`, bounded by the nesting of a value's
+// Recursion: through `list` and `params`, bounded by the nesting of a value's
 // lists, ir.max_depth
 fn value(w: *Writer, v: Value, pos: Pos) Writer.Error!void {
     switch (v) {
@@ -304,6 +390,46 @@ fn params(w: *Writer, ps: []const ir.Param) Writer.Error!void {
     try w.writeByte(if (pairs) ']' else '}');
 }
 
+/// What each subcircuit declares, uses, is given and holds; what is empty
+/// is left out.
+fn scopes(w: *Writer, s: *const ir.Scopes) Writer.Error!void {
+    try w.writeAll("{\"top\":");
+    try keys(w, &s.top);
+    try w.writeAll(",\"subs\":{");
+    var it = s.subs.iterator();
+    var first = true;
+    while (it.next()) |kv| {
+        if (!first) try w.writeByte(',');
+        first = false;
+        const sub = kv.value_ptr.*;
+        try str(w, kv.key_ptr.*);
+        try w.writeAll(":{\"values\":{");
+        var vals = sub.values.iterator();
+        var n: usize = 0;
+        while (vals.next()) |v| : (n += 1) {
+            if (n > 0) try w.writeByte(',');
+            try str(w, v.key_ptr.*);
+            try w.writeByte(':');
+            try value(w, v.value_ptr.*, .value);
+        }
+        assert(n == sub.own.count());
+        try w.writeByte('}');
+        inline for (.{ "header", "used", "given", "calls" }) |field| {
+            if (@field(sub, field).count() > 0) {
+                try w.writeAll(",\"" ++ field ++ "\":");
+                try keys(w, &@field(sub, field));
+            }
+        }
+        try w.writeAll(",\"kinds\":[");
+        var kinds = sub.kinds.iterator();
+        var k: usize = 0;
+        while (kinds.next()) |kind| : (k += 1)
+            try w.print("{s}\"{s}\"", .{ if (k > 0) "," else "", @tagName(kind) });
+        try w.writeAll("]}");
+    }
+    try w.writeAll("}}");
+}
+
 fn stmts(w: *Writer, all: []const ir.Stmt) Writer.Error!void {
     try w.writeByte('[');
     for (all, 0..) |*s, i| {
@@ -313,7 +439,7 @@ fn stmts(w: *Writer, all: []const ir.Stmt) Writer.Error!void {
     try w.writeByte(']');
 }
 
-// tidy: allow(recursion) through `stmts`, bounded by the nesting of blocks, ir.max_depth
+// Recursion: through `stmts`, bounded by the nesting of blocks, ir.max_depth
 fn stmt(w: *Writer, s: *const ir.Stmt) Writer.Error!void {
     try w.print("{{\"kind\":\"{s}\"", .{@tagName(s.kind)});
     if (s.line > 0) try w.print(",\"line\":{d}", .{s.line});

@@ -3,15 +3,12 @@
 //! (the `modelparams` tables of the two dialects), with a parameter the
 //! target's card does not take, or takes one of where the source has two
 //! that differ, said and not written.
-//!
-//! Contents:
-//! - `pub fn cardParams(w: *Writer, a: Allocator, st: *const ir.Stmt, family: []const u8,
-//!   ps: *std.ArrayList(ir.Param), own: usize) Allocator.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
 const ir = @import("ir");
 const expr = @import("expr");
+const plugins = @import("plugins.zig");
 const tables = @import("tables.zig");
 const statement = @import("statement.zig");
 const Emit = @import("emit.zig").Emit;
@@ -57,6 +54,9 @@ pub fn cardParams(
     own: usize,
 ) Allocator.Error!void {
     assert(own <= ps.items.len);
+    // The tables are of the dialect's own model; one given in its place
+    // takes what it takes.
+    if (w.g.ownModel(family) and plugins.providedFile(w, family) != null) return;
     const to = w.g.modelParamsOf(family) orelse return;
     const only = w.g.modelParamsOnly(family);
     const sg = w.sourceGrammar(st) orelse return;
@@ -156,6 +156,12 @@ fn canonical(cd: Card, from: []const Spellings, ps: []const ir.Param) Allocator.
             );
             continue;
         }
+        // A table that lists all the source's card takes: no part of its model.
+        if (cd.sg.modelParamsOnly(cd.family) and cd.sg != cd.w.g) {
+            cd.w.report.add(.warning, .loss, cd.st.line, "model '{s}': {s} not written: the {s} " ++
+                "model of {s} has no such parameter", .{ cd.name, p.key, cd.family, cd.sg.name });
+            continue;
+        }
         try cs.append(cd.a, .{ .p = p, .wrote = p.key, .as_is = true });
     }
     return cs.items;
@@ -165,15 +171,18 @@ fn canonical(cd: Card, from: []const Spellings, ps: []const ir.Param) Allocator.
 /// otherwise at a corner (an `edge` line), said.
 fn sayEdge(cd: Card, cs: []const Canon) void {
     for (cs) |c| {
-        if (c.as_is) continue;
-        const text = cd.w.g.edgeText(cd.family, c.p.key) orelse
-            cd.sg.edgeText(cd.family, c.p.key) orelse continue;
+        const edge = cd.w.g.edgeOf(cd.family, c.p.key) orelse
+            cd.sg.edgeOf(cd.family, c.p.key) orelse continue;
+        const beside = edge.beside.len == 0 or for (cs) |other| {
+            if (std.ascii.eqlIgnoreCase(other.p.key, edge.beside)) break true;
+        } else false;
+        if (!beside) continue;
         cd.w.report.add(
             .warning,
             .caveat,
             cd.st.line,
             "model '{s}': {s}: {s}",
-            .{ cd.name, c.p.key, text },
+            .{ cd.name, c.p.key, edge.text },
         );
         return;
     }

@@ -1,16 +1,5 @@
 //! Project: the paths of the files of a project, all absolute, normalized
 //! and written with `/`, and the directory they have in common.
-//!
-//! Contents:
-//! - `pub fn normalize(arena: Allocator, path: []const u8) Allocator.Error![]const u8`
-//! - `pub fn dirOf(path: []const u8) []const u8`
-//! - `pub fn resolve(arena: Allocator, base_dir: []const u8,
-//!   path: []const u8) Allocator.Error![]const u8`
-//! - `pub fn relative(arena: Allocator, from_dir: []const u8,
-//!   to: []const u8) Allocator.Error![]const u8`
-//! - `pub fn varValue(vars: []const [2][]const u8, name: []const u8, fold: bool) ?[]const u8`
-//! - `pub fn commonDir(arena: Allocator, paths: []const []const u8) Allocator.Error![]const u8`
-//! - `pub const windows`
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;

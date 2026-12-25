@@ -3,16 +3,12 @@
 //! kind), the rest reported; and the parameters defined inside a
 //! subcircuit moved to its header where the target wants them there
 //! (`hoist`).
-//!
-//! Contents:
-//! - `pub fn hoists(w: *const Writer, st: *const ir.Stmt) bool`
-//! - `pub fn hoistParams(w: *Writer, st: *const ir.Stmt) Allocator.Error!?ir.Stmt`
-//! - `pub fn instParams(w: *Writer, a: Allocator, st: *const ir.Stmt) Allocator.Error!?ir.Stmt`
 
 const std = @import("std");
 const grammar = @import("grammar");
 const schema = @import("schema");
 const ir = @import("ir");
+const sizes = @import("sizes.zig");
 const tables = @import("tables.zig");
 const statement = @import("statement.zig");
 const Allocator = std.mem.Allocator;
@@ -48,7 +44,7 @@ const Renaming = struct {
         const w = r.w;
         const st = r.st;
         const kind = @tagName(st.kind);
-        if (grammar.paramsOpen(r.table)) {
+        if (tables.takes(r.table, canon)) {
             const same = std.ascii.eqlIgnoreCase(canon, p.key);
             r.out.appendAssumeCapacity(.{ .key = if (same) p.key else canon, .val = p.val });
             if (same) return;
@@ -153,8 +149,7 @@ pub fn hoists(w: *const Writer, st: *const ir.Stmt) bool {
 /// `hoist param`: subcircuit `st` with the parameter statements of its
 /// body on its header, the only place an instance sets one for itself
 /// alone here. A later value of a name replaces an earlier one, the
-/// header's too, as the listed dialects take it (docs/verification.md
-/// 4.14). Null: nothing moves.
+/// header's too, as the listed dialects take it. Null: nothing moves.
 pub fn hoistParams(w: *Writer, st: *const ir.Stmt) Allocator.Error!?ir.Stmt {
     if (st.kind != .subckt or w.g.hoist_param.len == 0) return null;
     var any = false;
@@ -214,16 +209,19 @@ pub fn instParams(w: *Writer, a: Allocator, st: *const ir.Stmt) Allocator.Error!
     if (v != .params) return null;
     const from = if (w.sourceGrammar(st)) |sg| sg.paramsOf(st.kind) else null;
     // Without a table here, the source's own spellings still go back to canonical names.
-    const table = w.g.paramsOf(st.kind) orelse if (from != null) open_table else return null;
+    const params = try sizes.crossed(w, a, st, v.params);
+    const table = w.g.paramsOf(st.kind) orelse open_table;
     var r: Renaming = .{ .w = w, .a = a, .st = st, .em = w.emitter(a, st), .table = table };
+    r.changed = params.ptr != v.params.ptr;
     try r.out.ensureTotalCapacity(a, v.params.len);
     try r.renamed.ensureTotalCapacity(a, v.params.len);
-    for (v.params) |p| {
+    for (params) |p| {
         const canon = if (from) |t| spellingCanon(t, p.key) orelse p.key else p.key;
         const entry = for (table) |*e| {
             if (std.ascii.eqlIgnoreCase(e.canon, canon)) break e;
         } else null;
-        if (entry) |e| try r.listed(p, e) else try r.unlisted(p, canon);
+        const named = if (entry) |e| e.spellings.len > 0 else false;
+        if (named) try r.listed(p, entry.?) else try r.unlisted(p, canon);
     }
     // A parameter is written once, or said not to be.
     assert(r.out.items.len <= v.params.len);

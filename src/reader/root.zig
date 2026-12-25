@@ -13,14 +13,6 @@
 //! statement is turned into, and the first pass), `spelling.zig` (one
 //! spelling for each name), `signals.zig`, and `passes.zig`, `forms.zig`
 //! and `alters.zig` (the passes over the statements read).
-//!
-//! Contents:
-//! - `pub const Source`, `pub const Tables`, `pub const read`, `pub const resolveGroup`
-//!   (`source.zig`)
-//! - `pub const Needed` (`spelling.zig`)
-//! - `pub const mergeOptions`, `pub const lastAnalysis` (`passes.zig`)
-//! - `pub const signalCanon`, `pub const signalParts`, `pub const isVersion` (`signals.zig`)
-//! - `pub const hierOf`, `pub const Hier` (`signals.zig`)
 
 const source = @import("source.zig");
 const spelling = @import("spelling.zig");
@@ -35,7 +27,6 @@ pub const resolveGroup = source.resolveGroup;
 pub const mergeOptions = passes.mergeOptions;
 pub const lastAnalysis = passes.lastAnalysis;
 pub const signalCanon = signals.signalCanon;
+pub const signalWrite = signals.signalWrite;
 pub const signalParts = signals.signalParts;
-pub const hierOf = signals.hierOf;
-pub const Hier = signals.Hier;
 pub const isVersion = signals.isVersion;

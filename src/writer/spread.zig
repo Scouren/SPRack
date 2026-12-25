@@ -2,12 +2,6 @@
 //! each analysis it holds, whether the kind's own line says it whole, and
 //! the check that a one-line `.step` sweeps every analysis, and a
 //! statement said once for each analysis (`each`).
-//!
-//! Contents:
-//! - `pub fn checkSteps(w: *Writer, stmts: []const ir.Stmt) void`
-//! - `pub fn spread(w: *Writer, st: *const ir.Stmt) Error!void`
-//! - `pub fn fits(w: *Writer, st: *const ir.Stmt) Error!bool`
-//! - `pub fn each(w: *Writer, st: *const ir.Stmt) Error!bool`
 
 const std = @import("std");
 const schema = @import("schema");

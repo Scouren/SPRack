@@ -1,14 +1,4 @@
 //! JSON: the IR read from JSON. Problems are reported, never fatal.
-//!
-//! Contents:
-//! - `pub const number_cfg: grammar.LexCfg`
-//! - `pub const Pos = enum`
-//! - `pub fn posOf(ty: schema.SlotType) Pos`
-//! - `pub fn plainTag(pos: Pos, text: []const u8) std.meta.Tag(Value)`
-//! - `pub fn parseNetlist(arena: Allocator, text: []const u8,
-//!   report: *ir.Report) Allocator.Error!ir.Netlist`
-//! - `pub fn parseDocument(arena: Allocator, text: []const u8,
-//!   report: *ir.Report) Allocator.Error!?ir.Netlist`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -149,7 +139,7 @@ const Parser = struct {
         return .none;
     }
 
-    // tidy: allow(recursion) through `params` too, bounded by ir.max_depth: `deep` refuses
+    // Recursion: through `params` too, bounded by ir.max_depth: `deep` refuses
     // what is nested deeper.
     fn any(p: *Parser, j: J, line: u32) Allocator.Error!Value {
         switch (j) {
@@ -185,6 +175,31 @@ const Parser = struct {
         if (j.object.get("raw")) |s| if (s == .string) return .{ .atom = s.string };
         if (j.object.get("expr")) |s| if (s == .string) return .{ .expr = s.string };
         return null;
+    }
+
+    /// The reverse of `json_write.scopes`.
+    fn scopes(p: *Parser, j: J, out: *ir.Scopes) Allocator.Error!void {
+        assert(j == .object);
+        const arena = p.arena;
+        const k: ir.Keep = .{ .perm = arena, .src = null };
+        for (try strings(arena, j, "top")) |x| try out.top.put(arena, x, {});
+        const subs = j.object.get("subs") orelse return;
+        if (subs != .object) return;
+        var it = subs.object.iterator();
+        while (it.next()) |kv| {
+            const from = kv.value_ptr.*;
+            if (from != .object) continue;
+            const sub = try out.entry(k, kv.key_ptr.*);
+            inline for (.{ "header", "used", "given", "calls" }) |field|
+                for (try strings(arena, from, field)) |x| try @field(sub, field).put(arena, x, {});
+            const values = from.object.get("values") orelse continue;
+            if (values != .object) continue;
+            const ps = try p.params(values.object, 0);
+            if (ps == .params) for (ps.params) |x|
+                try sub.declare(k, x, sub.header.contains(x.key));
+            for (try strings(arena, from, "kinds")) |name|
+                if (schema.kindFromName(name)) |kind| sub.kinds.insert(kind);
+        }
     }
 
     fn params(p: *Parser, obj: std.json.ObjectMap, line: u32) Allocator.Error!Value {
@@ -225,7 +240,7 @@ const Parser = struct {
         return null;
     }
 
-    // tidy: allow(recursion) one level: the items of a list slot are read as single values.
+    // Recursion: one level: the items of a list slot are read as single values.
     fn slotValue(p: *Parser, sl: schema.Slot, j: J, line: u32) Allocator.Error!Value {
         if (j == .null) return .none;
         if (sl.list) {
@@ -269,7 +284,7 @@ const Parser = struct {
         }
     }
 
-    // tidy: allow(recursion) bounded by ir.max_depth: `deep` refuses a `body` nested deeper.
+    // Recursion: bounded by ir.max_depth: `deep` refuses a `body` nested deeper.
     fn stmtList(p: *Parser, j: J) Allocator.Error![]ir.Stmt {
         var out: std.ArrayList(ir.Stmt) = .empty;
         if (j != .array) {
@@ -317,10 +332,7 @@ const Parser = struct {
                     }
                 } else if (std.mem.eql(u8, key, "body")) {
                     if (!p.deep(st.line)) {
-                        // tidy: allow(member-accumulator) the depth is the parser's, read by
-                        // the nested call: a local would not reach it.
                         p.depth += 1;
-                        // tidy: allow(member-accumulator) as above, undone on the way out.
                         defer p.depth -= 1;
                         assert(p.depth <= ir.max_depth);
                         st.body = try p.stmtList(val);
@@ -455,6 +467,14 @@ fn isSignal(text: []const u8) bool {
     return false;
 }
 
+/// `lmin lmax wmin wmax name`, as `json_write` puts a bin; null for anything else.
+fn binOf(text: []const u8) ?ir.Bin {
+    var x: [4]f64 = undefined;
+    var it = std.mem.tokenizeScalar(u8, text, ' ');
+    for (&x) |*v| v.* = std.fmt.parseFloat(f64, it.next() orelse return null) catch return null;
+    return .{ .name = it.next() orelse return null, .l = x[0..2].*, .w = x[2..4].* };
+}
+
 /// The strings of the array `obj[key]`; none where it is not one.
 fn strings(arena: Allocator, obj: J, key: []const u8) Allocator.Error![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
@@ -487,7 +507,17 @@ fn parseEnv(p: *Parser, j: J) Allocator.Error!?*const ir.Env {
     };
     for (try strings(arena, j, "declared")) |s| try env.declared.put(arena, s, {});
     for (try strings(arena, j, "subckts")) |s| try env.subckts.put(arena, s, {});
-    for (try strings(arena, j, "funcs")) |s| try env.funcs.put(arena, s, {});
+    for (try strings(arena, j, "funcs")) |s| try env.funcs.put(arena, s, .{});
+    if (j.object.get("functions")) |m| if (m == .object) {
+        for (m.object.keys()) |name| {
+            // The arguments, then the body.
+            const parts = try strings(arena, m, name);
+            if (parts.len == 0) continue;
+            const last = parts.len - 1;
+            try env.funcs.put(arena, name, .{ .args = parts[0..last], .body = parts[last] });
+        }
+    };
+    if (j.object.get("scopes")) |s| if (s == .object) try p.scopes(s, &env.scopes);
     for (try strings(arena, j, "used")) |s| {
         if (schema.kindFromName(s)) |k| env.used[@backingInt(k)] = true;
     }
@@ -497,13 +527,34 @@ fn parseEnv(p: *Parser, j: J) Allocator.Error!?*const ir.Env {
         }
     }
     for (try strings(arena, j, "params")) |s| try env.params.put(arena, s, {});
-    inline for (.{ "family_of", "modules" }) |field|
+    inline for (.{ "family_of", "modules", "fingered" }) |field|
         if (j.object.get(field)) |m| if (m == .object) {
             var it = m.object.iterator();
             while (it.next()) |kv|
                 if (kv.value_ptr.* == .string)
                     try @field(env, field).put(arena, kv.key_ptr.*, kv.value_ptr.string);
         };
+    if (j.object.get("versions")) |m| if (m == .object) {
+        for (m.object.keys(), m.object.values()) |k, v| if (v == .string) {
+            const n = std.fmt.parseFloat(f64, v.string) catch continue; // not one written here
+            try env.versions.put(arena, k, n);
+        };
+    };
+    if (j.object.get("by_finger")) |f| if (f == .bool) {
+        env.by_finger = f.bool;
+    };
+    if (j.object.get("scale")) |s| if (s == .string) {
+        env.scale = std.fmt.parseFloat(f64, s.string) catch 1; // not one written here: no factor
+    };
+    if (j.object.get("constants")) |m| if (m == .object) {
+        for (m.object.keys(), m.object.values()) |k, v| if (v == .string)
+            try env.constants.put(arena, k, .{ .text = v.string, .file = 0, .repeated = true });
+    };
+    if (j.object.get("bins")) |m| if (m == .object) {
+        for (m.object.keys()) |base| for (try strings(arena, m, base)) |text| {
+            if (binOf(text)) |b| try ir.putBin(arena, &env.bins, base, b);
+        };
+    };
     // Read, never written: a PDK's manifest gives the files its libraries
     // were translated with, and the top netlist loads them (issue 53).
     if (j.object.get("provided")) |m| if (m == .object) {

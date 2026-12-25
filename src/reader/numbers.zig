@@ -1,12 +1,5 @@
 //! Numbers: a literal with its dialect's scale factors read exactly, and a
 //! number spelled back with the shortest suffix that is exact.
-//!
-//! Contents:
-//! - `pub fn shiftDecimal(arena: Allocator, digits: []const u8,
-//!   exp10: i32) Allocator.Error!?[]const u8`
-//! - `pub fn parseNumber(arena: Allocator, cfg: *const LexCfg, text: []const u8) ?ir.Number`
-//! - `pub fn renderNumber(w: *std.Io.Writer, cfg: *const LexCfg,
-//!   n: ir.Number) std.Io.Writer.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");

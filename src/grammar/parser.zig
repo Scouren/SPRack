@@ -1,11 +1,6 @@
 //! The pattern parser: the text after `rule kind =` (and a block's
 //! `open`/`inner`/`close`) into `Node`s, groups nested at most `P.max_depth`
 //! deep and at most `P.max_nodes` nodes, defines expanded.
-//!
-//! Contents:
-//! - `pub const Def = struct`
-//! - `pub fn pattern(c: *C, line: u32, kind: Kind, fold: bool, text: []const u8,
-//!   defs: []const Def) Error![]const Node`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -570,7 +565,7 @@ pub fn pattern(
 // ---- private ----
 
 /// Can these nodes match no word at all?
-// tidy: allow(recursion) bounded by the nesting of a pattern (the parser's max_depth)
+// Recursion: bounded by the nesting of a pattern (the parser's max_depth)
 fn canBeEmpty(items: []const Node) bool {
     for (items) |n| {
         switch (n.tag) {

@@ -1,19 +1,6 @@
 //! The passes over a list of statements once it is read: parameters moved
 //! back into their slots, bins flattened, segments and forms folded, the
 //! analysis a `.measure` measures, moves and merges undone.
-//!
-//! Contents:
-//! - `pub fn bagEntryFor(nodes: []const Node, key: []const u8) ?grammar.BagEntry`
-//! - `pub fn rebindParams(g: *const Grammar, arena: Allocator,
-//!   stmts: []ir.Stmt) Allocator.Error!void`
-//! - `pub fn mergeOptions(arena: Allocator, list: *std.ArrayList(ir.Stmt)) Allocator.Error!void`
-//! - `pub fn flattenBins(g: *const Grammar, arena: Allocator, list: *std.ArrayList(ir.Stmt),
-//!   report: *ir.Report) Allocator.Error!void`
-//! - `pub fn lastAnalysis(list: []const ir.Stmt, before: ?[]const u8) ?[]const u8`
-//! - `pub fn measureWith(arena: Allocator, list: []ir.Stmt,
-//!   last: ?[]const u8) Allocator.Error!void`
-//! - `pub fn normalizeLists(g: *const Grammar, arena: Allocator, stmts: []ir.Stmt,
-//!   report: *ir.Report) Allocator.Error![]ir.Stmt`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -36,7 +23,7 @@ const Grammar = grammar.Grammar;
 const Node = grammar.Node;
 const Value = ir.Value;
 
-// tidy: allow(recursion) bounded by the nesting of a pattern (the grammar parser's max_depth)
+// Recursion: bounded by the nesting of a pattern (the grammar parser's max_depth)
 pub fn bagEntryFor(nodes: []const Node, key: []const u8) ?grammar.BagEntry {
     for (nodes) |n| {
         if (n.tag == .bag) {
@@ -57,7 +44,7 @@ pub fn bagEntryFor(nodes: []const Node, key: []const u8) ?grammar.BagEntry {
 /// An instance retagged through its model (`v1 (1 0) v type="pulse" ...` where
 /// `v` is a model of vsource) still has everything in `params`. Move the keys
 /// this dialect's rule for that kind knows into their slots.
-// tidy: allow(recursion) bounded by the nesting of bodies, which reading caps at ir.max_depth
+// Recursion: bounded by the nesting of bodies, which reading caps at ir.max_depth
 pub fn rebindParams(g: *const Grammar, arena: Allocator, stmts: []ir.Stmt) Allocator.Error!void {
     for (stmts) |*st| {
         try rebindParams(g, arena, st.body);
@@ -187,7 +174,7 @@ pub fn measureWith(arena: Allocator, list: []ir.Stmt, last: ?[]const u8) Allocat
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of bodies, which reading caps at ir.max_depth
+// Recursion: bounded by the nesting of bodies, which reading caps at ir.max_depth
 pub fn normalizeLists(
     g: *const Grammar,
     arena: Allocator,
@@ -219,7 +206,7 @@ pub fn normalizeLists(
 
 /// Does the statement say what the rule's `k=slot!` entries require? A
 /// Spectre port's `r=` is its z0, a source's `r=` is not.
-// tidy: allow(recursion) bounded by the nesting of a pattern (the grammar parser's max_depth)
+// Recursion: bounded by the nesting of a pattern (the grammar parser's max_depth)
 fn requiredMet(nodes: []const Node, st: *const ir.Stmt, params: []const ir.Param) bool {
     for (nodes) |n| {
         if (n.tag == .bag) for (n.bag) |e| {

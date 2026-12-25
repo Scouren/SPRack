@@ -4,16 +4,7 @@
 //!
 //! The engine names no device and no parameter here: which statement is
 //! rewritten, into what, and in which words it is reported are the lines of
-//! the block (docs/src/grammar-reference.md, `rewrite`).
-//!
-//! Contents:
-//! - `pub const Context = struct`
-//! - `pub const Hit = struct`
-//! - `pub fn apply(a: Allocator, st: *const ir.Stmt, ctx: Context) Allocator.Error!?[]ir.Stmt`
-//! - `pub fn rewriteOf(g: *const Grammar, sg: ?*const Grammar, st: *const ir.Stmt) ?Hit`
-//! - `pub fn readIn(dialect: []const u8, st: *const ir.Stmt) ?*const Grammar`
-//! - `pub fn markUsed(g, dialect, stmts, used) void`
-//! - `pub fn collectClashKeys(a, g, stmts, out, src) Allocator.Error!void`
+//! the block (docs/grammar-reference.md, `rewrite`).
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -87,7 +78,8 @@ const Fill = struct {
             var rest = set.template;
             while (std.mem.indexOfScalar(u8, rest, '{')) |open| {
                 const close = std.mem.indexOfScalarPos(u8, rest, open, '}') orelse break;
-                if (std.ascii.eqlIgnoreCase(rest[open + 1 .. close], name)) return true;
+                const word = std.mem.sliceTo(rest[open + 1 .. close], '|');
+                if (std.ascii.eqlIgnoreCase(word, name)) return true;
                 rest = rest[close + 1 ..];
             }
         };
@@ -97,11 +89,16 @@ const Fill = struct {
     /// Fills `rest`: the parameters that are neither the rewrite's own nor
     /// named by a template.
     fn sortParams(fill: *Fill) Allocator.Error!void {
-        for (fill.st.get("params").params) |p| {
+        for (fill.params()) |p| {
             const name = fill.canon(p.key);
             if (std.ascii.eqlIgnoreCase(name, fill.rule.param) or fill.uses(name)) continue;
             try fill.rest.append(fill.a, p);
         }
+    }
+
+    fn params(fill: *const Fill) []const ir.Param {
+        const v = fill.st.get("params");
+        return if (v == .params) v.params else &.{};
     }
 
     /// Slot or parameter `name` of the statement; the last one given of a
@@ -114,7 +111,7 @@ const Fill = struct {
             }
         }
         var found: ?Value = null;
-        for (fill.st.get("params").params) |p| {
+        for (fill.params()) |p| {
             if (std.ascii.eqlIgnoreCase(fill.canon(p.key), name)) found = p.val;
         }
         return found;
@@ -156,9 +153,12 @@ const Fill = struct {
                 group_start = null;
             } else if (c == '{') {
                 const close = std.mem.indexOfScalarPos(u8, template, i, '}') orelse template.len;
-                const v = fill.lookup(template[i + 1 .. close]);
-                if (v == null) group_empty = true;
-                const text = if (v) |found| try expr.canonText(fill.a, found) else "";
+                // `{m|1}`: 1 where the statement gives no m.
+                const bar = std.mem.indexOfScalar(u8, template[i..close], '|');
+                const v = fill.lookup(template[i + 1 .. if (bar) |b| i + b else close]);
+                if (v == null and bar == null) group_empty = true;
+                const other = if (bar) |b| template[i + b + 1 .. close] else "";
+                const text = if (v) |found| try expr.canonText(fill.a, found) else other;
                 // An argument on its own, `f({x})` or `f(a,{x})`, needs no parentheses.
                 const before: u8 = if (i > 0) template[i - 1] else 0;
                 const after: u8 = if (close + 1 < template.len) template[close + 1] else 0;
@@ -258,17 +258,24 @@ pub fn apply(a: Allocator, st: *const ir.Stmt, ctx: Context) Allocator.Error!?[]
 pub fn rewriteOf(g: *const Grammar, sg: ?*const Grammar, st: *const ir.Stmt) ?Hit {
     if (g.rewrites.len == 0) return null;
     if (sg) |s| if (s == g or std.mem.eql(u8, s.name, g.name)) return null;
-    const table = g.paramsOf(st.kind) orelse return null;
     const v = st.get("params");
-    if (v != .params) return null;
+    const given: []const ir.Param = if (v == .params) v.params else &.{};
     const from = if (sg) |s| s.paramsOf(st.kind) else null;
     rules: for (g.rewrites) |*rule| {
         assert(rule.param.len > 0);
-        if (rule.kind != st.kind or takes(table, rule.param)) continue;
+        if (rule.kind != st.kind) continue;
         for (rule.kinds) |kind| if (!g.canWrite(kind)) continue :rules;
         for (rule.functions) |name| if (spellingsOf(g.functions, name) == null) continue :rules;
+        if (rule.live) {
+            const slot = st.at(schema.slotIndex(st.kind, rule.param).?);
+            if (slot == .expr and expr.readsCircuit(slot.expr))
+                return .{ .rule = rule, .value = slot };
+            continue;
+        }
+        const table = g.paramsOf(st.kind) orelse continue;
+        if (takes(table, rule.param)) continue;
         var value: ?Value = null;
-        for (v.params) |p| {
+        for (given) |p| {
             const canon = if (from) |t| spellingCanon(t, p.key) orelse p.key else p.key;
             if (std.ascii.eqlIgnoreCase(canon, rule.param)) value = p.val;
         }
@@ -284,7 +291,7 @@ pub fn readIn(dialect: []const u8, st: *const ir.Stmt) ?*const Grammar {
 
 /// The kinds statements are written as where a rewrite applies, whose
 /// boilerplate (`needs`) the netlist then needs.
-// tidy: allow-fn(recursion) as deep as blocks nest, which the reader caps at ir.max_depth
+// Recursion: as deep as blocks nest, which the reader caps at ir.max_depth
 pub fn markUsed(
     g: *const Grammar,
     dialect: []const u8,
@@ -304,7 +311,7 @@ pub fn markUsed(
 
 /// The keys the `clash` lines of `g`'s rewrites watch (the nodes an `.ic`
 /// statement sets), anywhere in `stmts`.
-// tidy: allow-fn(recursion) as deep as blocks nest, which the reader caps at ir.max_depth
+// Recursion: as deep as blocks nest, which the reader caps at ir.max_depth
 pub fn collectClashKeys(
     a: Allocator,
     g: *const Grammar,

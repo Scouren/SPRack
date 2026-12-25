@@ -9,15 +9,6 @@
 //! a call gave lives until the next call. An entry point returns 0, or 1
 //! with the reason in `sprack_out(2)` (an unknown dialect), or 2 when out
 //! of memory.
-//!
-//! Contents:
-//! - `pub export fn sprack_alloc(n: usize) ?[*]u8`
-//! - `pub export fn sprack_free(p: [*]u8, n: usize) void`
-//! - `pub export fn sprack_out(which: u32, len: *usize) [*]const u8`
-//! - `pub export fn sprack_info() u32`
-//! - `pub export fn sprack_translate(from, from_len, to, to_len, src, src_len) u32`
-//! - `pub export fn sprack_read(d, d_len, src, src_len, library, env, env_len) u32`
-//! - `pub export fn sprack_write(d, d_len, json, json_len, library) u32`
 
 const std = @import("std");
 const sprack = @import("sprack");
@@ -67,8 +58,6 @@ pub export fn sprack_translate(
 
 /// `env`, when `env_len` is not 0: a netlist's JSON whose `env` says what
 /// other files declare, as `_core.read` takes it.
-// tidy: allow(too-many-parameters) the host passes plain numbers across the wasm boundary: a
-// struct would have to be laid out in its memory by hand
 pub export fn sprack_read(
     d: [*]const u8,
     d_len: usize,
@@ -107,9 +96,9 @@ fn run(comptime body: anytype, args: anytype) u32 {
 fn dialect(a: Allocator, name: []const u8) Fail!*const sprack.Grammar {
     if (sprack.find(name)) |g| return g;
     var aw: std.Io.Writer.Allocating = .init(a);
-    try aw.writer.print("unknown dialect '{s}'. Built in:", .{name[0..@min(name.len, 40)]});
-    for (sprack.grammars) |*g| try aw.writer.print(" {s}", .{g.name});
-    try aw.writer.writeAll("; a grammar file cannot be read on the web");
+    try aw.writer.print("unknown dialect '{s}'. {s}; a grammar file cannot be read on the web", .{
+        name[0..@min(name.len, 40)], sprack.known,
+    });
     outs[2] = aw.written();
     return error.Unknown;
 }

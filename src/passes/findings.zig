@@ -2,17 +2,6 @@
 //! scope, the nodes that reach neither ground nor a port, with the devices
 //! that cross into them; and the loops among its voltage sources and
 //! inductors, each with a path of the elements that close it.
-//!
-//! Contents:
-//! - `pub const Islands = struct`
-//! - `pub fn finish(cx: *Cx, sc: *Scope, stmts: []const Stmt, ports: []const u32,
-//!   label: []const u8) Allocator.Error!void`
-//! - `pub fn findIslands(cx: *Cx, sc: *Scope, ports: []const u32,
-//!   out: *Islands) Allocator.Error!bool`
-//! - `pub fn finishFound(cx: *Cx, sc: *Scope, out: *Islands,
-//!   label: []const u8) Allocator.Error!void`
-//! - `pub fn crossings(cx: *Cx, sc: *Scope, stmts: []const Stmt,
-//!   found: *std.AutoArrayHashMapUnmanaged(u32, Island)) Allocator.Error!void`
 
 const std = @import("std");
 const ir = @import("ir");
@@ -114,7 +103,7 @@ pub fn finishFound(cx: *Cx, sc: *Scope, out: *Islands, label: []const u8) Alloca
 
 /// Name, for each island, the devices that cross its boundary: they
 /// connect it to the rest only through terminals that conduct no DC.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 pub fn crossings(
     cx: *Cx,
     sc: *Scope,

@@ -1,12 +1,5 @@
 //! Project: the catalogue, a JSON list of every subcircuit and model a
 //! tree of files defines.
-//!
-//! Contents:
-//! - `pub fn catalogStmts(r: *Run, w: *Writer, path: []const u8, section: []const u8,
-//!   stmts: []const ir.Stmt) Writer.Error!void`
-//! - `pub fn noteOpaque(r: *Run, path: []const u8, stmts: []const ir.Stmt) void`
-//! - `pub fn catalogEnd(r: *const Run, w: *Writer, present: []const []const u8,
-//!   root_dir: []const u8) Writer.Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -24,7 +17,7 @@ const Run = run_.Run;
 /// kind, master and nodes, and the model cards of the body.
 const tiers = 4;
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn catalogStmts(
     r: *Run,
     w: *Writer,
@@ -96,7 +89,7 @@ pub fn catalogStmts(
 
 /// Reading alone reports nothing about lines no rule understood; a
 /// catalogue should say how much of the library it could not read.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn noteOpaque(r: *Run, path: []const u8, stmts: []const ir.Stmt) void {
     // A file the run could not read is "", and is not walked.
     assert(path.len > 0);
@@ -152,7 +145,7 @@ pub fn catalogEnd(
 
 // ---- private ----
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 fn scanPrims(body: []const ir.Stmt, found: *[tiers]?*const ir.Stmt) void {
     for (body) |*st| {
         const tier: usize = switch (st.kind) {

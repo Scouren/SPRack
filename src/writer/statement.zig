@@ -11,16 +11,6 @@
 //! ones), `instparams.zig`, `plugins.zig`, `variants.zig`, `defaults.zig`,
 //! `rewrite.zig`. `driver.zig` owns the order of the passes and calls
 //! `blocks.stmt` for each statement.
-//!
-//! Contents:
-//! - `pub const Writer = struct`, with `pub const Hoisted = struct`, `pub const OnceLine`,
-//!   `pub const Error`, and the methods `pub fn sourceOf`, `pub fn familyOf`,
-//!   `pub fn supporters`, `pub fn sourceGrammar`, `pub fn othersCommand`,
-//!   `pub fn inertCommand`,
-//!   `pub fn origin`, `pub fn pass`, `pub fn emitter`, `pub fn canWriteHere`
-//! - `pub fn markUsed(stmts: []const ir.Stmt, used: *[schema.kind_count]bool) void`
-//! - `pub fn needLine(arena: Allocator, l: []const u8, family: []const u8, env: ?*const ir.Env)
-//!   Allocator.Error![]const u8`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -31,6 +21,7 @@ const expr = @import("expr");
 const cond = @import("cond");
 const facts = @import("facts.zig");
 const emit = @import("emit.zig");
+const initial = @import("initial.zig");
 const Refs = @import("refs.zig").Refs;
 const tables = @import("tables.zig");
 const name_passes = @import("names.zig");
@@ -42,7 +33,6 @@ const Caps = emit.Caps;
 const Emit = emit.Emit;
 const reasonFor = emit.reasonFor;
 
-// tidy: allow-fn(bool-heavy-struct) one a file, never in an array
 pub const Writer = struct {
     g: *const Grammar,
     arena: Allocator,
@@ -53,9 +43,26 @@ pub const Writer = struct {
     report: *ir.Report,
     caps: ?*const Caps,
     source: []const u8,
+    /// A file others include: its subcircuits' instances are elsewhere.
+    library: bool = false,
     scratch: std.heap.ArenaAllocator,
     declared: std.StringHashMapUnmanaged(void) = .empty,
-    funcs: expr.Funcs = .empty,
+    funcs: ir.Funcs = .empty,
+    /// The top level's names with a dot in them (`names.collectDotted`).
+    dotted: ir.CaselessSet = .empty,
+    /// The subcircuits the netlist defines.
+    subckts: ir.CaselessSet = .empty,
+    /// The bins of the netlist's models, and the factor of its sizes.
+    bins: ir.Bins = .empty,
+    scale: ?f64 = null,
+    /// The source picks a bin by the width of one finger, not the whole.
+    by_finger: bool = false,
+    /// `ir.collectFingered`.
+    fingered: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// The binned models whose instances were said to be written in blocks.
+    binned: std.StringHashMapUnmanaged(void) = .empty,
+    /// What expressions were rewritten by (`notes.meaningsNote`).
+    meanings: emit.Meanings,
     /// Lower-cased names of every device instance, to check references.
     instances: ir.CaselessSet = .empty,
     ordinals: [schema.kind_count]usize = @splat(0),
@@ -74,9 +81,12 @@ pub const Writer = struct {
     /// Model name to its family, for rules that depend on it (`bjt[hicum2]`):
     /// the models of this file, then those of the project's other files.
     families: std.StringHashMapUnmanaged([]const u8) = .empty,
+    versions: std.StringHashMapUnmanaged(f64) = .empty,
     /// Model name to the Verilog-A module its card names (a type no table
     /// lists), for a dialect that names the module on the instance.
     modules: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// The `edge ... device` lines said, by the model and their text.
+    edges_said: std.StringHashMapUnmanaged(void) = .empty,
     plugins_said: std.StringHashMapUnmanaged(void) = .empty,
     env: ?*const ir.Env = null,
     /// Model cards whose parameters were copied by name: one caveat per
@@ -119,6 +129,12 @@ pub const Writer = struct {
     inert_said: [schema.kind_count]bool = @splat(false),
     /// The keys the grammar's `clash` lines watch (`collectClashKeys`).
     clash_keys: ir.CaselessSet = .empty,
+    /// What becomes of the devices' initial values (`initial.zig`).
+    initial: initial.Plan = .{},
+    /// And of those the `.ic` statements give nodes.
+    initial_node: initial.Plan = .{},
+    /// How many subcircuits were made to take a multiplier (`multiplier.zig`).
+    multiplied: usize = 0,
     /// How many subcircuits the statement being written is inside.
     depth: u32 = 0,
     /// The kinds the netlist and its environment hold (`markUsed`).
@@ -146,6 +162,16 @@ pub const Writer = struct {
     pub fn familyOf(w: *const Writer, model: []const u8) []const u8 {
         if (w.families.get(model)) |f| return f;
         return if (w.env) |e| e.family_of.get(model) orelse "" else "";
+    }
+
+    /// The version the card of `model` gives, if any.
+    pub fn versionOf(w: *const Writer, model: []const u8) ?f64 {
+        return w.versions.get(model) orelse if (w.env) |e| e.versions.get(model) else null;
+    }
+
+    /// The factor of sizes the netlist's options set, or its library's.
+    pub fn sizes(w: *const Writer) f64 {
+        return w.scale orelse if (w.env) |e| e.scale else 1;
     }
 
     pub fn supporters(w: *Writer, kind: Kind) []const u8 {
@@ -214,6 +240,8 @@ pub const Writer = struct {
             .st = st,
             .report = w.report,
             .funcs = &w.funcs,
+            .flat = &w.dotted,
+            .meanings = &w.meanings,
             .caps = w.caps,
             .ordinal = w.ordinals[@backingInt(st.kind)],
             .foreign = !std.mem.eql(u8, w.sourceOf(st), w.g.name),
@@ -231,7 +259,7 @@ pub const Writer = struct {
 };
 
 /// The kinds of `stmts` and of what they hold, at any depth.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn markUsed(stmts: []const ir.Stmt, used: *[schema.kind_count]bool) void {
     for (stmts) |*s| {
         used[@backingInt(s.kind)] = true;
@@ -239,17 +267,19 @@ pub fn markUsed(stmts: []const ir.Stmt, used: *[schema.kind_count]bool) void {
     }
 }
 
-/// A `needs` line with `{file}`: the file given for the family.
+/// A `needs` line with `{file}`: the file given for the family;
+/// `{file|own.osdi}`: the dialect's own where none is.
 pub fn needLine(
     arena: Allocator,
     l: []const u8,
     family: []const u8,
     env: ?*const ir.Env,
 ) Allocator.Error![]const u8 {
-    const at = std.mem.indexOf(u8, l, "{file}") orelse return l;
+    const at = std.mem.indexOf(u8, l, "{file") orelse return l;
+    const end = std.mem.indexOfScalarPos(u8, l, at, '}') orelse return l;
     const given: []const [2][]const u8 = if (env) |e| e.provided else &.{};
     const file = for (given) |p| {
         if (std.ascii.eqlIgnoreCase(p[0], family)) break p[1];
-    } else return l;
-    return std.fmt.allocPrint(arena, "{s}{s}{s}", .{ l[0..at], file, l[at + 6 ..] });
+    } else if (l[at + 5] == '|') l[at + 6 .. end] else return l;
+    return std.fmt.allocPrint(arena, "{s}{s}{s}", .{ l[0..at], file, l[end + 1 ..] });
 }

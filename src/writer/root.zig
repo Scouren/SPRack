@@ -14,14 +14,6 @@
 //! around them; `driver.zig` runs the passes in order, over a netlist held
 //! in memory or a group of statements at a time (`refs.zig` holds the names
 //! a netlist written in groups meets before what they name).
-//!
-//! Contents:
-//! - `pub const Caps`
-//! - `pub const write`, `pub const needsAll`
-//! - `pub const Refs`, `pub const Survey`, `pub const Driver`, `pub const Target`
-//! - `pub const Terminals`
-//! - `pub const defaultOptions`, `pub const collectReserved`
-//! - `pub const checkCase`, `pub const foldMaxord`
 
 const cards = @import("cards.zig");
 const bins = @import("bins.zig");
@@ -57,7 +49,10 @@ pub const Survey = driver.Survey;
 pub const Driver = driver.Driver;
 pub const Target = driver.Target;
 pub const Terminals = facts.Terminals;
+pub const wavedc = @import("wavedc.zig");
 pub const defaultOptions = analyses.defaultOptions;
+pub const tolerances = analyses.tolerances;
+pub const markUsed = statement.markUsed;
 pub const collectReserved = names.collectReserved;
 pub const checkCase = names.checkCase;
 pub const foldMaxord = analyses.foldMaxord;

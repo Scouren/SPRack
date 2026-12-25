@@ -1,19 +1,5 @@
 //! Names and copies: text kept past the line it was read from, deep copies
 //! of values and statements, and the sets and maps of names that ignore case.
-//!
-//! Contents:
-//! - `pub const Keep = struct`: `text`
-//! - `pub const Caseless = struct`: `hash`, `eql`
-//! - `pub const CaselessSet`
-//! - `pub const NameSet = struct`: `count`, `getKey`, `contains`, `put`,
-//!   `deinit`
-//! - `pub fn keepText(perm: Allocator, src: []const u8, s: []const u8) Allocator.Error![]const u8`
-//! - `pub fn cloneValue(k: Keep, v: Value) Allocator.Error!Value`
-//! - `pub fn cloneStmt(k: Keep, st: *const Stmt) Allocator.Error!Stmt`
-//! - `pub fn putName(set: anytype, arena: Allocator, src: ?[]const u8,
-//!   name: []const u8) Allocator.Error!void`
-//! - `pub fn putValue(map: anytype, arena: Allocator, src: ?[]const u8, name: []const u8,
-//!   v: anytype) Allocator.Error!void`
 
 const std = @import("std");
 const ir = @import("ir.zig");
@@ -37,15 +23,23 @@ pub const Keep = struct {
 
 /// Hashes and compares names as an ASCII case-folding dialect reads them.
 pub const Caseless = struct {
+    /// Eight bytes at a time, each with the bit set that tells `a` from `A`:
+    /// `[` and `{` hash alike too, which `eql` tells apart.
     pub fn hash(_: Caseless, s: []const u8) u64 {
-        var h: std.hash.Wyhash = .init(0);
-        var buf: [64]u8 = undefined;
+        const fold: u64 = 0x2020_2020_2020_2020;
+        var h: u64 = s.len;
         var i: usize = 0;
-        while (i < s.len) : (i += buf.len) {
-            const part = s[i..@min(s.len, i + buf.len)];
-            h.update(std.ascii.lowerString(&buf, part));
-        }
-        return h.final();
+        while (i + 8 <= s.len) : (i += 8)
+            h = mix(h ^ (std.mem.readInt(u64, s[i..][0..8], .little) | fold));
+        if (i == s.len) return h;
+        var last: u64 = 0;
+        for (s[i..]) |c| last = (last << 8) | c | 0x20;
+        return mix(h ^ last);
+    }
+
+    inline fn mix(x: u64) u64 {
+        const m = @as(u128, x ^ 0x9e37_79b9_7f4a_7c15) * 0xd6e8_feb8_6659_fd93;
+        return @as(u64, @truncate(m)) ^ @as(u64, @intCast(m >> 64));
     }
 
     pub fn eql(_: Caseless, a: []const u8, b: []const u8) bool {
@@ -154,7 +148,7 @@ pub fn keepText(perm: Allocator, src: []const u8, s: []const u8) Allocator.Error
 
 /// A copy of `v` that shares nothing with the statement it came from but
 /// the netlist's own text.
-// tidy: allow(recursion) bounded by the nesting of a value's lists, ir.max_depth
+// Recursion: bounded by the nesting of a value's lists, ir.max_depth
 pub fn cloneValue(k: Keep, v: Value) Allocator.Error!Value {
     const copy: Value = switch (v) {
         .none => .none,
@@ -179,7 +173,7 @@ pub fn cloneValue(k: Keep, v: Value) Allocator.Error!Value {
 }
 
 /// A copy of `st`, its body included, as `cloneValue`.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn cloneStmt(k: Keep, st: *const Stmt) Allocator.Error!Stmt {
     var out = st.*;
     const vals = try k.perm.alloc(Value, st.values().len);

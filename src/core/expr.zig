@@ -2,38 +2,21 @@
 //!
 //! An expression is stored in the IR in one canonical spelling: numbers as
 //! `1.5e-12`, functions and simulator variables under the names listed in
-//! `schema.zig`, power as `**`, exclusive-or as `^^`. Everything else — the
-//! author's spacing, parentheses and operand order — is left exactly as
-//! written, so nothing is re-associated and no precedence has to be guessed.
+//! `schema.zig`, operators as `schema.Op` says, binding as
+//! `schema.canonical` says. The author's spacing, parentheses and operand
+//! order are kept.
 //!
 //! `read` maps a dialect's spelling onto the canonical one and `write` maps
-//! it back, both driven by the `functions`, `variables` and `operators`
-//! sections of the grammar. What else is done with canonical text is in the
-//! files below, re-exported under the same names.
-//!
-//! Contents:
-//! - `pub const Problem = struct`
-//! - `pub const Resolver = struct`
-//! - `pub const canon_pow`, `pub const canon_xor`, `pub const canon_ne`
-//! - `pub const param_mark`
-//! - `pub const Funcs`
-//! - `pub const ChoiceForm = enum`
-//! - `pub fn argSpace(word: []const u8) schema.Space`
-//! - `pub fn read(arena: Allocator, g: *const Grammar, text: []const u8, names: Resolver,
-//!   problems: *std.ArrayList(Problem)) Allocator.Error![]const u8`
-//! - `pub fn choiceForm(g: *const Grammar) ?ChoiceForm`
-//! - `pub fn write(arena: Allocator, g: *const Grammar, text_in: []const u8,
-//!   user_funcs: ?*const Funcs, foreign: bool,
-//!   problems: *std.ArrayList(Problem)) Allocator.Error![]const u8`
-//! - from `expr_arith.zig`: `canonText`, `Op`, `arith`, `halve`, `Thresholds`,
-//!   `thresholds`, `convert`, `convertFlat`
-//! - from `expr_forms.zig`: `uses`, `calls`, `ternaryToIf`, `ifToTernary`
-//! - from `expr_rename.zig`: `rename`, `applyMeans`, `applyPowMeans`
-//! - from `expr_eval.zig`: `isPlainNumber`, `eval`
+//! it back, both driven by the `functions`, `variables`, `operators` and
+//! `precedence` sections of the grammar. What an expression computes, where
+//! two dialects differ, is settled between the two, by `Adapt`. What else
+//! is done with canonical text is in the files below, re-exported under the
+//! same names.
 
 const std = @import("std");
 const grammar = @import("grammar");
 const schema = @import("schema");
+const tree = @import("tree");
 const lexer = @import("lexer");
 const ir = @import("ir");
 const Allocator = std.mem.Allocator;
@@ -47,20 +30,18 @@ const nextIsCall = expr_scan.nextIsCall;
 const numberEnd = expr_scan.numberEnd;
 const lowered = expr_scan.lowered;
 const expr_eval = @import("expr_eval.zig");
+const expr_adapt = @import("expr_adapt.zig");
+pub const poly = @import("expr_poly.zig");
 const expr_rename = @import("expr_rename.zig");
-const expr_forms = @import("expr_forms.zig");
 const expr_arith = @import("expr_arith.zig");
 const testing = std.testing;
 
 pub const isPlainNumber = expr_eval.isPlainNumber;
 pub const eval = expr_eval.eval;
 pub const rename = expr_rename.rename;
-pub const applyMeans = expr_rename.applyMeans;
-pub const applyPowMeans = expr_rename.applyPowMeans;
-pub const uses = expr_forms.uses;
-pub const calls = expr_forms.calls;
-pub const ternaryToIf = expr_forms.ternaryToIf;
-pub const ifToTernary = expr_forms.ifToTernary;
+pub const Adapt = expr_adapt.Adapt;
+pub const Note = expr_adapt.Note;
+pub const regroup = expr_adapt.regroup;
 pub const canonText = expr_arith.canonText;
 pub const Op = expr_arith.Op;
 pub const arith = expr_arith.arith;
@@ -71,10 +52,8 @@ pub const convert = expr_arith.convert;
 pub const convertFlat = expr_arith.convertFlat;
 
 pub const Problem = struct {
-    /// `form`: not a problem but a note, the expression was restructured
-    /// for the target (`?:` as `if()`), so it reads back in another shape.
     /// `shadowed`: a parameter whose name the target takes for a variable.
-    kind: enum { function, variable, operator, form, shadowed },
+    kind: enum { function, variable, operator, shadowed },
     text: []const u8,
 };
 
@@ -100,10 +79,6 @@ pub const Resolver = struct {
     }
 };
 
-pub const canon_pow = "**";
-
-pub const canon_xor = "^^";
-
 pub const canon_ne = "!=";
 
 /// Before a parameter whose name is a simulator variable's canonical name
@@ -112,42 +87,45 @@ pub const canon_ne = "!=";
 /// plain word the variable.
 pub const param_mark = '`';
 
-pub const Funcs = std.StringHashMapUnmanaged(void);
-
-pub const ChoiceForm = enum { ternary, call };
-
 /// A name `readWord` read: where it ends, its canonical spelling, and
 /// whether the parameter mark goes before it.
 const ReadWord = struct { end: usize, name: []const u8, mark: bool };
 
-/// An operator's canonical name and the length of the spelling matched.
-const OpMatch = struct { canon: []const u8, len: usize };
+/// An operator and the length of the spelling matched.
+const OpMatch = struct { op: schema.Op, len: usize };
 
 /// What `write` was given, for the parts of the text it writes.
 const Writing = struct {
     arena: Allocator,
     g: *const Grammar,
-    user_funcs: ?*const Funcs,
+    user_funcs: ?*const ir.Funcs,
     foreign: bool,
     problems: *std.ArrayList(Problem),
+    flat: ?*const ir.CaselessSet,
 
-    /// `text` with its choices in the form the target has, where it came
-    /// from another dialect; the rewrite noted, or a choice it cannot say.
-    fn choices(wr: Writing, text: []const u8) Allocator.Error![]const u8 {
-        const has_ternary = spellingOf(wr.g.operators, "ternary") != null;
-        const has_if = spellingOf(wr.g.functions, "if") != null;
-        if (wr.foreign and !has_ternary and has_if and uses(text, "ternary")) {
-            const out = try ternaryToIf(wr.arena, text);
-            try wr.problems.append(wr.arena, .{ .kind = .form, .text = "if" });
-            return out;
-        } else if (wr.foreign and has_ternary and !has_if and uses(text, "if")) {
-            const out = try ifToTernary(wr.arena, text);
-            try wr.problems.append(wr.arena, .{ .kind = .form, .text = "ternary" });
-            return out;
-        } else if (wr.foreign and !has_ternary and uses(text, "ternary")) {
-            try wr.problems.append(wr.arena, .{ .kind = .operator, .text = "ternary" });
+    /// The names of the probe `v(x1.n,b)` whose `(` is at `text[open]`, as
+    /// the target writes a path; null where they are more than names. The end.
+    fn writeProbe(
+        wr: Writing,
+        w: *std.Io.Writer,
+        text: []const u8,
+        open: usize,
+        device: bool,
+    ) Allocator.Error!?usize {
+        const close = std.mem.indexOfScalarPos(u8, text, open + 1, ')') orelse return null;
+        const inner = text[open + 1 .. close];
+        if (std.mem.indexOfAny(u8, inner, "({" ++ .{param_mark}) != null) return null;
+        w.writeByte('(') catch return error.OutOfMemory;
+        var it = std.mem.splitScalar(u8, inner, ',');
+        var first = true;
+        while (it.next()) |arg| : (first = false) {
+            const name = std.mem.trim(u8, arg, " ");
+            const flat = if (wr.flat) |f| f.contains(name) else false;
+            const said = try grammar.paths.write(wr.arena, wr.g, name, device, flat);
+            w.print("{s}{s}", .{ if (first) "" else ",", said }) catch return error.OutOfMemory;
         }
-        return text;
+        w.writeByte(')') catch return error.OutOfMemory;
+        return close + 1;
     }
 
     /// The marked parameter at `text[i..]`, under its own name; where the
@@ -163,8 +141,7 @@ const Writing = struct {
         const j = wordEnd(text, i + 1);
         const word = text[i + 1 .. j];
         for (wr.g.variables) |v| for (v.spellings) |sp| {
-            if (if (cfg.case_sensitive) std.mem.eql(
-                u8,
+            if (if (cfg.case_sensitive) schema.eq(
                 sp,
                 word,
             ) else std.ascii.eqlIgnoreCase(sp, word)) try wr.problems.append(
@@ -193,7 +170,7 @@ const Writing = struct {
             } else if (wr.foreign) {
                 const key = try lowered(wr.arena, name);
                 const defined = if (wr.user_funcs) |uf| uf.contains(key) else false;
-                if (!defined)
+                if (!defined or !wr.g.canWrite(.func))
                     try wr.problems.append(wr.arena, .{ .kind = .function, .text = name });
             }
         } else if (schema.isVariable(name)) {
@@ -207,60 +184,44 @@ const Writing = struct {
         return j;
     }
 
-    /// The canonical power or exclusive-or at `text[i..]`, as the target
-    /// spells it, or as it is and noted.
-    fn writePowXor(
+    /// The operator `op` before `rest`, as the target spells it, or as it
+    /// is and noted where the target has none.
+    fn writeOperator(
         wr: Writing,
         aw: *std.Io.Writer.Allocating,
-        text: []const u8,
-        i: usize,
+        op: schema.Op,
+        rest: []const u8,
     ) Allocator.Error!void {
-        const is_pow = text[i] == '*';
-        if (spellingOf(wr.g.operators, if (is_pow) "pow" else "xor")) |s| {
-            try writeOp(aw, s, text[i + 2 ..]);
-        } else {
-            try wr.problems.append(wr.arena, .{ .kind = .operator, .text = if (is_pow)
-                "pow"
-            else
-                "xor" });
-            aw.writer.writeAll(text[i .. i + 2]) catch return error.OutOfMemory;
-        }
-    }
-
-    /// Note the operator at `text[i]` that the target may not have: `^`,
-    /// ngspice's integer division, modulo and unary not.
-    fn noteUnlisted(wr: Writing, text: []const u8, i: usize, prev_word: bool) Allocator.Error!void {
-        const c = text[i];
-        if (c == '^') try wr.problems.append(wr.arena, .{ .kind = .operator, .text = "^" });
-        // ngspice's integer division.
-        if (c == '\\' and spellingOf(wr.g.operators, "idiv") == null)
-            try wr.problems.append(wr.arena, .{ .kind = .operator, .text = "idiv" });
-        // A `%` glued to a number is the number's suffix (`30%`), not a modulo.
-        const is_not = c == '!' and !(i + 1 < text.len and text[i + 1] == '=');
-        if ((c == '%' and !prev_word) or is_not) {
-            const canon = if (c == '%') "mod" else "not";
-            if (spellingOf(wr.g.operators, canon) == null)
-                try wr.problems.append(wr.arena, .{ .kind = .operator, .text = canon });
-        }
+        if (spellingOf(wr.g.operators, @tagName(op))) |s| return writeOp(aw, s, rest);
+        if (wr.foreign and !expr_adapt.hasOperator(wr.g, op))
+            try wr.problems.append(wr.arena, .{ .kind = .operator, .text = @tagName(op) });
+        aw.writer.writeAll(tree.spelling(op)) catch return error.OutOfMemory;
     }
 };
+
+/// Does canonical `text` read the circuit: a probe, or the time?
+pub fn readsCircuit(text: []const u8) bool {
+    var i: usize = 0;
+    while (i < text.len) {
+        if (!isWordChar(text[i])) {
+            i += 1;
+            continue;
+        }
+        const j = @max(wordEnd(text, i), i + 1);
+        if (std.mem.eql(u8, text[i..j], "time")) return true;
+        if (j < text.len and text[j] == '(' and tree.isProbe(text[i..j])) return true;
+        i = j;
+    }
+    return false;
+}
 
 /// What the names in the parentheses of a call to `word` are: the nodes of
 /// a voltage probe (`v(a,b)`, `vdb(out)`, the forms a `signals` section
 /// spells), the device of a current probe (`i(v1)`, `idb(v1)`) or of a
 /// terminal current (`id(m1)`, `ig(m1)`), parameters in any other (#72).
 pub fn argSpace(word: []const u8) schema.Space {
-    var buf: [3]u8 = undefined;
-    if (word.len == 0 or word.len > buf.len) return .param;
-    const w = std.ascii.lowerString(&buf, word);
-    for ([_][]const u8{ "v", "vdb", "vm", "vp", "vr", "vi" }) |f|
-        if (std.mem.eql(u8, w, f)) return .node;
-    for ([_][]const u8{ "i", "idb", "im", "ip", "ir", "ii" }) |f|
-        if (std.mem.eql(u8, w, f)) return .instance;
-    // A terminal current: `i` and the terminal's letter or number.
-    if (w.len == 2 and w[0] == 'i' and std.mem.indexOfScalar(u8, "dgsbec1234", w[1]) != null)
-        return .instance;
-    return .param;
+    if (!tree.isProbe(word)) return .param;
+    return if (std.ascii.toLower(word[0]) == 'v') .node else .instance;
 }
 
 /// Dialect spelling to canonical spelling.
@@ -280,6 +241,18 @@ pub fn read(
         const c = src[i];
         const prev_word = i > 0 and isWordChar(src[i - 1]);
         if (c == ')') space = .param;
+        // `v(X1:n)`, `v('a[0]')`: all up to the comma is one name.
+        if (space != .param and i > 0 and (src[i - 1] == '(' or src[i - 1] == ',')) {
+            if (std.mem.indexOfAnyPos(u8, src, i, "(),")) |end| if (src[end] != '(' and end > i) {
+                const said = std.mem.trim(u8, src[i..end], " ");
+                const marks = g.lex.escape.len > 0;
+                const raw = if (marks) try lexer.unescaped(arena, &g.lex, said) else said;
+                const path = try grammar.paths.canon(arena, g, raw, space == .instance);
+                try out.appendSlice(arena, try names.resolve(arena, path, space));
+                i = end;
+                continue;
+            };
+        }
         if (c == '"' or c == '\'') {
             const end = std.mem.indexOfScalarPos(u8, src, i + 1, c) orelse (src.len - 1);
             try out.appendSlice(arena, src[i .. end + 1]);
@@ -299,60 +272,59 @@ pub fn read(
         }
         // Operators that differ between dialects; the longest spelling wins.
         if (longestOp(g, src[i..])) |b| {
-            try out.appendSlice(arena, if (std.mem.eql(u8, b.canon, "pow"))
-                canon_pow
-            else if (std.mem.eql(u8, b.canon, "xor")) canon_xor else src[i .. i + b.len]);
+            try out.appendSlice(arena, tree.spelling(b.op));
             i += b.len;
             continue;
         }
-        // Unary not and modulo, where this dialect lists neither (the
-        // listed spellings were taken above).
-        if (c == '%' or (c == '!' and !(i + 1 < src.len and src[i + 1] == '='))) {
-            try problems.append(arena, .{ .kind = .operator, .text = src[i .. i + 1] });
-        }
-        if (c == '^' or std.mem.startsWith(u8, src[i..], "**")) {
-            const n: usize = if (c == '^') 1 else 2;
-            try problems.append(arena, .{ .kind = .operator, .text = src[i .. i + n] });
-            try out.appendSlice(arena, src[i .. i + n]);
-            i += n;
+        // An operator this dialect does not list (its spellings were taken
+        // above): copied, and noted.
+        const op = operatorAt(src[i..]);
+        const text_op = if (op) |o| tree.spelling(o) else src[i .. i + 1];
+        const known = c != '^' and (op == null or expr_adapt.hasOperator(g, op.?) or
+            op.? == .ternary);
+        if (!known) try problems.append(arena, .{ .kind = .operator, .text = text_op });
+        if (op != null) {
+            try out.appendSlice(arena, text_op);
+            i += text_op.len;
             continue;
         }
         try out.append(arena, c);
         i += 1;
     }
     std.debug.assert(i == src.len);
-    return out.toOwnedSlice(arena);
+    return regroup(arena, out.items, g.binds(), &schema.canonical);
 }
 
-/// How the dialect says a choice inside an expression, `c ? a : b` or
-/// `if(c, a, b)`, when it has either.
-pub fn choiceForm(g: *const Grammar) ?ChoiceForm {
-    if (spellingOf(g.operators, "ternary") != null) return .ternary;
-    return if (spellingOf(g.functions, "if") != null) .call else null;
+/// Can the dialect say a choice inside an expression, `c ? a : b` or
+/// `if(c, a, b)`?
+pub fn hasChoice(g: *const Grammar) bool {
+    return spellingOf(g.operators, "ternary") != null or spellingOf(g.functions, "if") != null;
 }
 
 /// Canonical spelling to dialect spelling. `foreign` is false when the
 /// expression came from this same dialect; names its tables do not list
 /// are then written back as they were read.
 ///
-/// The one restructuring: a choice is written `c ? a : b` or `if(c, a, b)`,
-/// whichever the target has (`operators ternary "?"`, `functions if`).
+/// Words only: what an expression of another dialect computes, and how its
+/// operators bind, is settled before, by `Adapt`; `text` binds as `g` says.
+/// `flat`: the netlist's names with a dot in them that are no path.
 pub fn write(
     arena: Allocator,
     g: *const Grammar,
-    text_in: []const u8,
-    user_funcs: ?*const Funcs,
+    text: []const u8,
+    user_funcs: ?*const ir.Funcs,
     foreign: bool,
     problems: *std.ArrayList(Problem),
+    flat: ?*const ir.CaselessSet,
 ) Allocator.Error![]const u8 {
     const wr: Writing = .{
+        .flat = flat,
         .arena = arena,
         .g = g,
         .user_funcs = user_funcs,
         .foreign = foreign,
         .problems = problems,
     };
-    const text = try wr.choices(text_in);
     var aw: std.Io.Writer.Allocating = .init(arena);
     const w = &aw.writer;
     var i: usize = 0;
@@ -374,30 +346,44 @@ pub fn write(
             continue;
         }
         if ((std.ascii.isAlphabetic(c) or c == '_' or c == '$') and !prev_word) {
+            const word = text[i..wordEnd(text, i)];
             i = try wr.writeWord(w, text, i);
+            const space = argSpace(word);
+            if (space != .param and i < text.len and text[i] == '(')
+                i = try wr.writeProbe(w, text, i, space == .instance) orelse i;
             continue;
         }
-        if (std.mem.startsWith(u8, text[i..], canon_pow) or
-            std.mem.startsWith(u8, text[i..], canon_xor))
-        {
-            try wr.writePowXor(&aw, text, i);
-            i += 2;
+        // A `%` glued to a number is the number's suffix (`30%`), not a modulo.
+        if (operatorAt(text[i..])) |op| if (op != .mod or !prev_word) {
+            i += tree.spelling(op).len;
+            try wr.writeOperator(&aw, op, text[i..]);
             continue;
-        }
-        if (std.mem.startsWith(u8, text[i..], canon_ne)) {
-            try writeOp(&aw, spellingOf(g.operators, "ne") orelse canon_ne, text[i + 2 ..]);
-            i += 2;
-            continue;
-        }
-        if (foreign) try wr.noteUnlisted(text, i, prev_word);
-        w.writeByte(c) catch return error.OutOfMemory;
+        };
         i += 1;
+        if (c == ':') {
+            try writeOp(&aw, spellingOf(g.operators, "else") orelse ":", text[i..]);
+            continue;
+        }
+        w.writeByte(c) catch return error.OutOfMemory;
     }
     std.debug.assert(i == text.len);
     return aw.written();
 }
 
 // ---- private ----
+
+/// The canonical operator that `rest` starts with, the longest of them.
+fn operatorAt(rest: []const u8) ?schema.Op {
+    var best: ?schema.Op = null;
+    var len: usize = 0;
+    for (std.enums.values(schema.Op)) |op| {
+        const s = tree.spelling(op);
+        if (s.len <= len or !std.mem.startsWith(u8, rest, s)) continue;
+        best = op;
+        len = s.len;
+    }
+    return best;
+}
 
 /// A numeric literal starts at `i`: a digit, or a point before one.
 fn startsNumber(text: []const u8, i: usize) bool {
@@ -457,16 +443,21 @@ fn readWord(
 }
 
 /// The operator of the grammar that `rest` starts with, the longest
-/// spelling where several do.
+/// spelling where several do; null where a longer one that every dialect
+/// spells alike stands there (`&&`, of which a `&` listed is no part).
 fn longestOp(g: *const Grammar, rest: []const u8) ?OpMatch {
     var best: ?OpMatch = null;
     for (g.operators) |op| {
+        const canon = std.meta.stringToEnum(schema.Op, op.canon) orelse continue;
         for (op.spellings) |spelled| {
             const s = std.mem.trim(u8, spelled, " ");
             if (std.mem.startsWith(u8, rest, s) and (best == null or s.len > best.?.len))
-                best = .{ .canon = op.canon, .len = s.len };
+                best = .{ .op = canon, .len = s.len };
         }
     }
+    const len = if (best) |b| b.len else return null;
+    for ([_][]const u8{ "&&", "||", "<=", ">=", "==", canon_ne }) |s|
+        if (len < s.len and std.mem.startsWith(u8, rest, s)) return null;
     return best;
 }
 
@@ -583,27 +574,28 @@ test "expressions between two small tables" {
     try testing.expectEqualStrings("2e-3 * ln(x)**2 + temper", canon);
     try testing.expectEqualStrings(
         "2m * log(x)**2 + temp",
-        try write(a, &spectre, canon, null, true, &problems),
+        try write(a, &spectre, canon, null, true, &problems, null),
     );
     try testing.expectEqual(0, problems.items.len);
 
     // `^` is exclusive-or in the second dialect, and the first has none.
     const x = try read(a, &spectre, "a ^ b", .{}, &problems);
     try testing.expectEqualStrings("a ^^ b", x);
-    _ = try write(a, &spice, x, null, true, &problems);
+    _ = try write(a, &spice, x, null, true, &problems, null);
     try testing.expectEqual(1, problems.items.len);
     try testing.expectEqualStrings("xor", problems.items[0].text);
 
     // A function the target does not list, and one nobody defines.
     problems.clearRetainingCapacity();
-    _ = try write(a, &spectre, "abs(x) + mystery(y)", null, true, &problems);
+    _ = try write(a, &spectre, "abs(x) + mystery(y)", null, true, &problems, null);
     try testing.expectEqual(2, problems.items.len);
 }
 
 test {
+    _ = expr_adapt;
+    _ = poly;
     _ = expr_arith;
     _ = expr_eval;
-    _ = expr_forms;
     _ = expr_rename;
     _ = expr_scan;
 }

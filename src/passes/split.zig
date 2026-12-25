@@ -3,21 +3,6 @@
 //! their conditions (`split`): the one the defaults select under the
 //! subcircuit's name, the others as `<name>__<n>`; an instance is the one
 //! its parameters select (`choose`). `cond.zig` exports them.
-//!
-//! Contents:
-//! - `pub const Variant = struct`
-//! - `pub const Variants = struct`
-//! - `pub const Split = union(enum)`
-//! - `pub const max_variants`
-//! - `pub const chosen`
-//! - `pub const Known = struct`
-//! - `pub fn split(arena: Allocator, st_in: *const ir.Stmt, form: ?expr.ChoiceForm,
-//!   declared: *const std.StringHashMapUnmanaged(void),
-//!   known: []const Known) Allocator.Error!Split`
-//! - `pub fn choose(arena: Allocator, vs: *const Variants, params: []const ir.Param,
-//!   stop: *[]const u8) Allocator.Error!?[]const u8`
-//! - `get`, of the struct inside `passDown`: the lower-cased lookup
-//!   `expr.rename` calls
 
 const std = @import("std");
 const ir = @import("ir");
@@ -67,7 +52,7 @@ pub const Known = struct { name: []const u8, variants: *const Variants };
 
 const Splitter = struct {
     arena: Allocator,
-    form: ?expr.ChoiceForm,
+    choice: bool,
     params: []const ir.Param,
     list: std.ArrayList(Variant) = .empty,
     line: u32 = 0,
@@ -94,12 +79,12 @@ const Splitter = struct {
 
     /// `body` under `cond`, once for every choice of a branch in each block
     /// of it that is refused; or false with `sp.why`.
-    // tidy: allow(recursion) bounded by the body's blocks, nested too: each call takes one out
+    // Recursion: bounded by the body's blocks, nested too: each call takes one out
     fn expand(sp: *Splitter, body: []ir.Stmt, cond: []const u8) Allocator.Error!bool {
         std.debug.assert(sp.list.items.len <= max_variants);
         const at = for (body, 0..) |*s, i| {
             if (s.kind != .cond_if) continue;
-            if (sp.form) |f| if (try merging.merge(sp.arena, s, f) == .merged) continue;
+            if (sp.choice and try merging.merge(sp.arena, s) == .merged) continue;
             break i;
         } else {
             if (sp.list.items.len == max_variants)
@@ -169,14 +154,14 @@ const Splitter = struct {
 };
 
 /// The subcircuit `st` as one subcircuit for each branch of the conditional
-/// blocks in its body that `merge` refuses (every block when `form` is
-/// null: the target has no choice either). Only when the subcircuit's own
+/// blocks in its body that `merge` refuses (every block when `choice` is
+/// false: the target has no choice either). Only when the subcircuit's own
 /// parameters decide every condition; `declared` holds the names taken,
 /// lower-cased.
 pub fn split(
     arena: Allocator,
     st_in: *const ir.Stmt,
-    form: ?expr.ChoiceForm,
+    choice: bool,
     declared: *const std.StringHashMapUnmanaged(void),
     known: []const Known,
 ) Allocator.Error!Split {
@@ -203,7 +188,7 @@ pub fn split(
         };
         try params.append(arena, p);
     };
-    var sp: Splitter = .{ .arena = arena, .form = form, .params = params.items };
+    var sp: Splitter = .{ .arena = arena, .choice = choice, .params = params.items };
     if (!try sp.expand(st.body, "")) return .{ .refused = sp.why };
     if (sp.list.items.len < 2) return .none;
     const name = st.get("name").atom;
@@ -256,7 +241,7 @@ pub fn choose(
 // ---- private ----
 
 /// Only devices, comments and blocks of those.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 fn onlyDevices(stmts: []const ir.Stmt) bool {
     for (stmts) |*s| switch (s.kind) {
         .comment, .cond_elif, .cond_else => {},

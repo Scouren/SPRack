@@ -1,12 +1,5 @@
 //! Directives whose text is a pattern: `rule`, `read` and `write`, `block
 //! kind ... end`, and `define`, a named fragment of one.
-//!
-//! Contents:
-//! - `pub fn rule(c: *C, g: *Grammar, no: u32, head: []const u8, rest: []const u8,
-//!   defs: []const Def) Error!void`
-//! - `pub fn block(c: *C, g: *Grammar, lines: *Lines, rest: []const u8,
-//!   defs: []const Def) Error!void`
-//! - `pub fn define(c: *C, no: u32, rest: []const u8, defs: *[]const Def) Error!void`
 
 const std = @import("std");
 const schema = @import("schema");

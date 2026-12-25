@@ -1,4 +1,5 @@
-//! Translation as a stream: the netlist is read and written one top-level
+//! A netlist of ordinary size is read and written whole. One that is large
+//! is translated as a stream: it is read and written one top-level
 //! statement at a time, so that what it takes is bounded by its largest
 //! statement and by tables of names, not by its size.
 //!
@@ -25,16 +26,6 @@
 //! are kept from one more pass, between the survey and the writing.
 //!
 //! The survey itself is `survey.zig`.
-//!
-//! Contents:
-//! - `pub const Options = struct`
-//! - `pub const Hook = struct`
-//! - `pub const Error`
-//! - `pub fn translate(arena: Allocator, gf: *const Grammar, gt: *const Grammar, src: []const u8,
-//!   out: *std.Io.Writer, report: *ir.Report, caps: ?*const writer.Caps,
-//!   opts: Options) Error!?[]const u8`
-//! - the statements read again for the topology check (`Rescan`, private), with `pub fn run`
-//!   for `writer.Driver.end`
 
 const std = @import("std");
 const ir = @import("ir");
@@ -54,9 +45,15 @@ pub const Options = struct {
     /// Run on each statement after it is read, before it is resolved and
     /// written (`sprack project` rewrites include paths so).
     hook: ?Hook = null,
-    /// Read and write the netlist whole, as `reader.read` and `writer.write`.
-    whole: bool = false,
+    /// Read and write the netlist whole, as `reader.read` and `writer.write`;
+    /// null: by its size (`stream_from`). The output is the same.
+    whole: ?bool = null,
 };
+
+/// A netlist of this many bytes or more is streamed. A smaller one is read
+/// once, not three times: up to twice as fast, for some twenty times its
+/// size in memory.
+pub const stream_from = 8 << 20;
 
 pub const Hook = struct {
     ctx: *anyopaque,
@@ -110,8 +107,6 @@ const Rescan = struct {
 
 /// Read `src` as `gf` and write it as `gt`, as `reader.read` then
 /// `writer.write` would. Null when it was streamed, else why it was not.
-// tidy: allow(too-many-parameters) the signature `sprack.translate`, the command line and the
-// tests call; grouping its arguments is a change to each of them.
 pub fn translate(
     arena: Allocator,
     gf: *const Grammar,
@@ -129,9 +124,10 @@ pub fn translate(
         .caps = caps,
         .env = opts.env,
     };
-    if (opts.whole or (gf.switches.len > 0 and std.mem.indexOf(u8, src, "lang") != null)) {
+    const small = opts.whole orelse (src.len < stream_from);
+    if (small or (gf.switches.len > 0 and std.mem.indexOf(u8, src, "lang") != null)) {
         try whole(arena, gf, src, to, opts);
-        return if (opts.whole) "asked to" else "a change of language";
+        return if (small) "it is small, or asked to be" else "a change of language";
     }
     const keep: ir.Keep = .{ .perm = arena, .src = src };
     const start = report.items.items.len;

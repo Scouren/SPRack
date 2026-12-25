@@ -4,13 +4,6 @@
 //! (`invalid`), and a value the target says on another statement (`move`).
 //! Each is a pass over the statements: statements in, statements or report
 //! entries out.
-//!
-//! Contents:
-//! - `pub fn check(w: *Writer, g: *const Grammar, stmts: []const ir.Stmt,
-//!   before: ?*const Grammar) Allocator.Error!void`
-//! - `pub fn fill(w: *Writer, stmts: []ir.Stmt, all: []const ir.Stmt) Allocator.Error![]ir.Stmt`
-//! - `pub fn applyMoves(w: *Writer, stmts: []const ir.Stmt) Allocator.Error![]const ir.Stmt`
-//! - `pub fn firstValue(stmts: []const ir.Stmt, kind: Kind, slot: u8) ?Value`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -45,7 +38,7 @@ const Terms = struct {
 /// something else there. A slot `before`'s own line already says
 /// something about (the source dialect's, checked after) is said once,
 /// in the source's words.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn check(
     w: *Writer,
     g: *const Grammar,
@@ -80,7 +73,7 @@ pub fn check(
 /// written out where this dialect needs it. Where the netlist has
 /// nothing to take a `default` from, nothing is filled and the dialect's
 /// `invalid` line says why.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn fill(w: *Writer, stmts: []ir.Stmt, all: []const ir.Stmt) Allocator.Error![]ir.Stmt {
     var list: ?[]ir.Stmt = null;
     for (stmts, 0..) |*st, i| {
@@ -192,7 +185,7 @@ pub fn applyMoves(w: *Writer, stmts: []const ir.Stmt) Allocator.Error![]const ir
 }
 
 /// The value of `slot` on the first statement of `kind` that has one.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn firstValue(stmts: []const ir.Stmt, kind: Kind, slot: u8) ?Value {
     for (stmts) |*s| {
         if (s.kind == kind and s.at(slot) != .none) return s.at(slot);
@@ -309,7 +302,7 @@ fn omittedBySource(
         const cx: Terms = .{ .arena = w.arena, .sg = s, .st = st, .all = all, .missing = &missing };
         const val = (try omittedValue(cx, o, 0)) orelse {
             if (missing) |k|
-                w.report.add(.@"error", .invalid, st.line, "{s}.{s} {s}: {s} means {s} by " ++
+                w.report.add(.warning, .invalid, st.line, "{s}.{s} {s}: {s} means {s} by " ++
                     "that and {s} does not, and this netlist has no {s} to take it from", .{
                     @tagName(st.kind), sl[o.slot].name,
                     if (v != .none)
@@ -424,7 +417,7 @@ fn omittedByTarget(
 /// What the `omitted` line `o` of `cx.sg` gives for `cx.st`. Null where the
 /// netlist has no statement of a kind it counts from (`cx.missing` names
 /// it) or the statement no value for a slot it counts from.
-// tidy: allow(recursion) bounded by `depth`, which stops at 4
+// Recursion: bounded by `depth`, which stops at 4
 fn omittedValue(cx: Terms, o: *const grammar.Omitted, depth: u8) Allocator.Error!?Value {
     assert(depth <= 4);
     var stack: [3]Value = undefined;

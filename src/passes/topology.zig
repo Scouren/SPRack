@@ -328,7 +328,6 @@ const DefMap = std.HashMapUnmanaged(
 /// summarized when the netlist is read as a stream.
 /// `early`: kept from before the stream, its definition not yet met.
 /// `owed`: summarized with the report muted, so not yet reported on.
-// tidy: allow(bool-heavy-struct) one per subcircuit, each allocated alone: no array to pack
 const Def = struct {
     stmt: ?*const Stmt,
     known: bool = false,
@@ -491,7 +490,7 @@ fn instanceSummary(cx: *Cx, s: *const Stmt) Allocator.Error!?Summary {
 /// Joins what conducts at DC and gathers the voltage sources and inductors.
 /// The branches of a conditional all join (fewer alarms), but give no loop:
 /// only one of them is in the circuit.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 fn walk(cx: *Cx, sc: *Scope, stmts: []const Stmt, branch: bool) Allocator.Error!void {
     // Ground, node 0, is in every scope from `newScope` on.
     std.debug.assert(sc.names.items.len > 0);
@@ -644,7 +643,7 @@ fn summarize(cx: *Cx, d: *Def) Allocator.Error!?Summary {
 
 /// Adds the subcircuits `stmts` define to `cx.subckts`, each new one to
 /// `defs` too, and its global nodes to `cx.globals`.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 fn collect(cx: *Cx, stmts: []const Stmt, defs: *std.ArrayList(*Def)) Allocator.Error!void {
     for (stmts) |*s| {
         if (s.kind == .subckt) {

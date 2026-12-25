@@ -1,16 +1,5 @@
 //! The report: every entry a translation makes where it was not exact, with
 //! its severity, its code and the pass that made it.
-//!
-//! Contents:
-//! - `pub const Severity = enum`
-//! - `pub const Code = enum`
-//! - `pub const Phase = struct`: the passes in order, `read`, `finish`,
-//!   `bodies`, `bins`, `segments`, `kinds`, `project`, `case`, `params`,
-//!   `renames`, `masters`, `topology`, `fill`, `checks`, `checks_source`,
-//!   `options`, `devlot`, `stats`, `pz`, `ceilings`, `write`, `caveat`
-//! - `pub const Diag = struct`
-//! - `pub const Report = struct`: `init`, `add`, `sortPhases`, `countCode`,
-//!   `count`, `hasErrors`, `contains`, `print`
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;

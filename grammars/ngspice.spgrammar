@@ -7,7 +7,7 @@
 # N devices are instances of Verilog-A models compiled to OSDI, loaded with
 # `pre_osdi` inside a .control block. The block is a script of ngspice's
 # control language: its analyses and outputs are read as such, every other
-# command as a `simctl` line, kept as written (docs/src/simulators.md).
+# command as a `simctl` line, kept as written.
 
 dialect ngspice
 
@@ -23,13 +23,17 @@ lexer
   expr      "{" "}"
   expr      "'" "'"
   expr      after-equals
-  quotes    '"' string           # .param t="a*3", r1 n 0 "2*rv" and r="2*rv" are refused
+  quotes    '"' string unquoted-in-expr  # .param t="a*3", r1 n 0 "2*rv" and r="2*rv" are refused
+                                 # ... but dw={"a/2+b"} is dw={a/2+b} (run; sky130's resistor cards)
   values    strict
   scale     meg=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
   oddscale  mil=25.4e-6
   units     ignore
   end       ".end"
 end
+
+verilog-a compiled : pre_osdi loads the OSDI file OpenVAF compiles a .va source to
+verilog   modules : a d_cosim model runs a module compiled by Verilator or Icarus Verilog beside the circuit
 
 # The control script. Inside it only the rules marked @script read a line;
 # the last of them takes any command.
@@ -43,14 +47,23 @@ block subckt
   close  ".ends" [name]
 end
 
+# A name is looked for in the subcircuit, then in each one it is called
+# from, then in the netlist (numparam/xpressn.c:369-386, and measured: a
+# subcircuit reads its caller's w before the netlist's).
+lookup own caller top
+# inpcom.c, inp_fix_subckt_multiplier, and measured: with m=2 on a device
+# and m=3 on the instance of its subcircuit there are 3 of it, where Xyce
+# has 6. ngbehavior=hs multiplies them too.
+multiplier replaces : ngspice takes the instance's m in place of a device's own inside the subcircuit, where others multiply the two
+
 # ngspice 45 opens the includes of every section of a library file, not only
 # those of the section a netlist asks for, and stops at the first missing
-# file (docs/verification.md 4.24); Xyce 7.10 opens only the one asked for.
+# file; Xyce 7.10 opens only the one asked for.
 libsections opened : ngspice 45 opens them all and stops at a missing file
 
 # Options that change no result, measured: an RC and a diode with .tran 10u 2m,
 # plain, with noacct and with klu, all give vmax 6.695435e-01 and vavg
-# 4.137450e-01 (docs/verification.md 4.27).
+# 4.137450e-01.
 inert options noacct : ngspice's NOACCT only leaves out the accounting printout; no result depends on it
 inert options klu : ngspice's KLU only picks the sparse solver; no result depends on it
 inert options in : ngspice's .width in= only sets the columns of printed input; no result depends on it
@@ -88,14 +101,14 @@ rule  hdl@script = "pre_osdi" path!
 
 # .opt and .opts are .options too (ngspice 45 applied `.opt temp=127` and
 # `.opts tnom=77`: i(v1) = -6.66667e-04 through a 1k of tc1=0.01).
-read  options   = ".opt" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
-read  options   = ".opts" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
+read  options   = ".opt" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
+read  options   = ".opts" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
 # .width sets the columns of printed output; read as an option no result
 # depends on (inert below).
 read  options   = ".width" {...params}
 rule  options   = ".temp" temp
-rule  options   = ".options" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
-read  options   = ".option" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
+rule  options   = ".options" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
+read  options   = ".option" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
 rule  save      = ".save" signals+
 rule  print     = ( style:".print"=print | style:".plot"=plot | style:".probe"=probe ) [analysis] signals+
 rule  ic        = ".ic" { v(*)=values }
@@ -143,7 +156,7 @@ rule  bjt       = name~"Q" c b e s tj master [area] { area=area ...params? }
 # A transistor of a model that is a compiled Verilog-A module (PSP103) is
 # an N device; read as `device`, it is a MOSFET once its model is known.
 write mosfet[psp103] = name~"N" d g s b master {...params}
-# BSIM-CMG likewise, as the module given with --provide (4.43).
+# BSIM-CMG likewise, as the module given with --provide.
 write mosfet[bsimcmg] = name~"N" d g s b master {...params}
 rule  mosfet    = name~"M" d g s b master {...params}
 # Three-terminal power MOSFETs (VDMOS) have no bulk node.
@@ -177,8 +190,7 @@ rule  instance  = name~"X" nodes+ master {...params}
 
 rule  op        = ".op"
 rule  tf        = ".tf" "v" ~"(" out [ ~"," ref ] ~")" src
-# A current as the output: ngspice 45 runs `.tf i(Vmeasure) Vin`
-# (docs/verification.md 4.29).
+# A current as the output: ngspice 45 runs `.tf i(Vmeasure) Vin`.
 rule  tf        = ".tf" "i" ~"(" iout ~")" src
 # A source, a resistor or the temperature, in each of the two loops.
 rule  dc        = ".dc" ( var:"temp" | src ) start stop step [ ( var2:"temp" | src2 ) start2 stop2 step2 ]
@@ -198,8 +210,23 @@ enum dc var : temp=temp
 # Measured with a 1k resistor of tc1=0.01: 27 each, and independent.
 implied options tnom = 27
 implied options temp = 27
+implied options gmin = 1e-12
+# Measured: C1 b 0 1n ic=0.25 under 1 V is at 1 V in .op, .dc, .ac and a
+# .tran, and at 0.25 V with `uic`.
+initial ic tran : ngspice starts a .tran from an .ic, and .op, .dc and .ac take none
+initial uic : ngspice starts a device from its ic= in a .tran with UIC alone
+# What ngspice holds errors to when a netlist sets nothing (ngspice 45,
+# cktntask.c:94-105). `trtol` becomes 1 by itself with an XSPICE device in
+# the circuit (cktdojob.c:81).
+tolerances
+  reltol = 1e-3
+  abstol = 1e-12
+  vntol  = 1e-6
+  chgtol = 1e-14
+  trtol  = 7
+end
 # What an EXP source means by a value left out, or given as 0, which ngspice
-# reads as left out (measured in ngspice 45: docs/verification.md 4.12, 4.18).
+# reads as left out (measured in ngspice 45).
 # A TD1 of 1e-18 is taken as given (measured at `.tran 2n 50n` and
 # `.tran 1u 1m`: the curve of a TD1 of 0), so that is written for a 0 delay
 # crossing in. A TAU1, TD2 or TAU2 of 0 has no ngspice form.
@@ -211,6 +238,12 @@ omitted vsource td2=0 wave=exp : td1 + tran.step
 omitted isource td2=0 wave=exp : td1 + tran.step
 omitted vsource tau2=0 wave=exp : tran.step
 omitted isource tau2=0 wave=exp : tran.step
+# A pulse of width 0 stays up to the end of the run and a sine of frequency 0
+# has one period in it, where others take the 0 as it is (measured).
+omitted vsource width=0 wave=pulse : tran.stop
+omitted isource width=0 wave=pulse : tran.stop
+omitted vsource freq=0 wave=sine : 1 / tran.stop
+omitted isource freq=0 wave=sine : 1 / tran.stop
 # ngspice has no step-ceiling option; HSPICE's DELMAX is the .tran maximum step.
 move options.delmax -> tran.maxstep oneway
 # ngspice's own gshunt does not load the nodes in an operating point
@@ -218,6 +251,9 @@ move options.delmax -> tran.maxstep oneway
 convert options : gshunt = 1 / gshunt
 # SFFM(VO VA FM MDI FC [TD [PHASEM [PHASEC]]]): the modulating frequency is
 # third and the carrier fifth, the reverse of HSPICE and Xyce (measured).
+# Run: area=0.3 gives 0.09 of the base-collector current of area=1.
+caveat read bjt area : ngspice takes the area twice for the base-collector junction, and {to} once: the two differ where that junction conducts (saturation) and the area is not 1
+caveat read vsource mdi : ngspice limits it to the carrier over the modulating frequency; {to} takes it as given
 caveat vsource mdi : ngspice limits the SFFM modulation index to the carrier over the modulating frequency
 caveat isource mdi : ngspice limits the SFFM modulation index to the carrier over the modulating frequency
 
@@ -251,6 +287,7 @@ caveat tran step : the first .tran number is a suggested step for ngspice, not a
 inert diode off : OFF only sets where ngspice starts the operating-point iteration; the solution is the same
 # A Verilog-A source is named by the file OpenVAF compiles it to: `openvaf
 # x.va` writes x.osdi beside it. Read back, `pre_osdi x.osdi` stays x.osdi.
+modulecard : N1 a b name takes the name of a .model card, never that of a module
 caveat hdl path=*.va -> *.osdi : ngspice loads compiled OSDI files with pre_osdi; compile the Verilog-A source with OpenVAF (openvaf x.va writes x.osdi)
 caveat model type=*psp103va : ngspice has PSP103 only as a compiled Verilog-A module; the deck must load psp103.osdi with pre_osdi
 
@@ -301,11 +338,36 @@ signals
   hierl = "."
   expr  = "%"
 end
+
+# Measured, a sine, a pulse and a PWL each with a DC value and without one.
+wavedc start : a source with no DC value is its waveform's at time 0
+
+# The console is the log (-o). A drain current is recorded as a current.
+run ngspice
+  command -b -r {raw} -o {log} {deck}
+  raw     *=out.raw
+  sweep   "v(v-sweep)" "i(i-sweep)"
+  case    lower
+  vector  p.id  = "i(@%1[id])"
+  vector  p.ids = "i(@%1[ids])"
+  vector  p.ig  = "i(@%1[ig])"
+  vector  p.ib  = "i(@%1[ib])"
+  vector  p.is  = "i(@%1[is])"
+  vector  p     = "@%[%]"
+  vector  hierl = "."
+  vector  i     = "i(%)"
+  vector  i     = "%#branch"
+  vector  vdiff = "v(%,%)"
+  vector  v     = "v(%)"
+end
 functions
   same abs min max sqrt exp pow pwr floor ceil int sgn sin cos tan asin acos atan sinh cosh tanh
   same limit agauss gauss aunif unif v i
-  same nint sqr asinh acosh atanh
-  # ddt: the time derivative, in a behavioural source (docs/verification.md 4.16).
+  # pwl: in a B source, the line of the last two points going on past them
+  # (measured: 5 at 2 for (0,1) (1,3)).
+  same nint sqr asinh acosh atanh uramp pwl
+  stp   = u
+  # ddt: the time derivative, in a behavioural source.
   same ddt
   ln    = ln log
   log10 = log10
@@ -320,23 +382,72 @@ operators
   pow "**" "^"
   ternary "?"
   not "!"
+  ne "!=" "<>"
   mod "%"
-  # `\` divides and drops the fraction: 10 \ 3 is 3 (docs/verification.md 4.29).
-  idiv "\\"
+  # `\` divides and drops the fraction: 10 \ 3 is 3.
+  idiv "\"
 end
 
-# Measured with ngspice 45 on decks written for it (.param and a B source).
-differs pow    : a negative base loses its sign, in .param and B sources alike: (-2)**3 is 8
-differs pwr    : in .param the sign of a negative base is dropped (pwr(-2,3) is 8); B sources keep it (-8)
-# What pwr means, for a target without it (docs/verification.md 4.26).
+# How the operators bind, the tightest first: inpptree-parser.y:61-68 (B
+# sources) and numparam/xpressn.c:709-740 (.param), ngspice 45. A power is
+# taken from the left: 2**3**2 is 64. `alone`:
+# in .param a minus after another operator is read its own way (2*-x**2 is
+# 2*x**-2), so such an operand is written in parentheses.
+precedence
+  pow
+  sign not alone
+  mul div mod idiv
+  add sub
+  lt gt le ge
+  eq ne
+  and
+  or
+  ternary right
+end
+
+# What ngspice computes by its own functions and operators, .param and B
+# source apart where they differ (measured, ngspice 45; ptfuncs.c and
+# numparam/xpressn.c): a power drops the sign of its base, as does a
+# B source's pow(); pwr() keeps it in a B source only.
+means x ** y = x ** y when y even
+means x ** y = x ** y when x positive
+means x ** y = pow(abs(x),y)
+means bsource pow(x, y) = pow(x, y) when y even
+means bsource pow(x, y) = pow(x, y) when x positive
+means bsource pow(x, y) = pow(abs(x),y)
 means pwr(x, y) = pow(abs(x),y)
 means bsource pwr(x, y) = sign2(pow(abs(x),y),x)
-# ** and ^ drop the sign too, in .param and B sources: b**2.5 is 4.051 for
-# b=-1.75, (-8)**(1/3) is 2; the others keep it (docs/verification.md 4.44).
-means x ** y = pow(abs(x),y)
-differs int    : only .param expressions have int(); a B source refuses it
-differs mod    : only .param expressions have %; a B source refuses it
+means x \ y = int(abs(x/y))
+means sqr(x) = x*x
+means u2(x) = min(max(x,0),1)
+means eq0(x) = x==0
+means ne0(x) = x!=0
+means gt0(x) = x>0
+means lt0(x) = x<0
+means ge0(x) = x>=0
+means le0(x) = x<=0
 differs negpow : in .param a minus right after another operator binds before the power: 1+-2**2 is 5, not -3
+differs idiv : a minus before the division is taken after it: -10\3 is -3, (-10)\3 is 3
+differs stp : u(0) is 0.5 here, 0 elsewhere
+differs bsource pow(x, y) unless y number : a B source drops the sign of a negative base: pow(-2,3) is 8
+
+# How what ngspice lacks is written, in a form both .param and a B source
+# take (measured; a choice in .param refuses a minus after its `?`).
+says x ** y = x ** y when x number
+says x ** y = pow(x,y) unless y even
+says bsource x ** y = x ** y when x number
+says bsource x ** y = pwr(x,y) when y odd
+says bsource pow(x, y) = pwr(x,y) when y odd
+says bsource int(x) = sgn(x)*floor(abs(x))
+says bsource x % y = x-y*sgn(x/y)*floor(abs(x/y))
+says fmod(x, y) = x-y*sgn(x/y)*floor(abs(x/y))
+says sign2(x, y) = abs(x)*(1-2*(y<0))
+says hypot(x, y) = sqrt(x*x+y*y)
+says db(x) = 20*log10(abs(x))
+says uramp(x) = max(x,0)
+says stp(x) = x>0
+says limit(x, y, z) = min(max(x,y),z)
+says atan2(y, x) = atan(y/(x+(x==0)*1e-30))+(x<0)*(1-2*(y<0))*3.141592653589793
 
 models
   resistor   = r
@@ -360,7 +471,7 @@ models
   hfet n     = nhfet level=5 | nhfet level=6
   hfet p     = phfet level=5 | phfet level=6
   # A level of 99 or more: ngspice warns "Illegal value for level" and runs
-  # level 1 (docs/verification.md 4.33).
+  # level 1.
   mos1 n     = nmos level=1 | nmos !level | nmos level>=99
   mos1 p     = pmos level=1 | pmos !level | pmos level>=99
   mos2 n     = nmos level=2
@@ -373,7 +484,7 @@ models
   bsim4 p    = pmos level=14 | pmos level=54
   bsimsoi n  = nmos level=10 | nmos level=58
   bsimsoi p  = pmos level=10 | pmos level=58
-  # Measured with `show` in ngspice 45 (docs/verification.md 4.33).
+  # Measured with `show` in ngspice 45.
   bsim1 n    = nmos level=4
   bsim1 p    = pmos level=4
   bsim2 n    = nmos level=5
@@ -398,7 +509,7 @@ models
   psp103 n   = psp103va type=1
   psp103 p   = psp103va type=-1
   # ngspice has no BSIM-CMG in C: only the compiled module `bsimcmg` given
-  # with --provide bsimcmg=FILE (docs/verification.md 4.43). Polarity is
+  # with --provide bsimcmg=FILE. Polarity is
   # DEVTYPE, 1 or 0: 107.0.0 has no TYPE, and ngspice ignored `type=-1` on
   # it with a warning and ran the p-type card as n-type.
   bsimcmg n  = bsimcmg devtype=1 provided
@@ -420,7 +531,7 @@ rule  lossyline[ltra] = name~"O" nodes+ master {...params}
 rule  lossyline[txl]  = name~"Y" nodes+ master {...params}
 rule  lossyline[cpl]  = name~"P" nodes+ master {...params}
 # U for the uniform RC line: ngspice 45 expands `U1 in out 0 umod L=100u N=10`
-# into ten lumps (docs/verification.md 4.29).
+# into ten lumps.
 rule  lossyline[urc]  = name~"U" nodes+ master {...params}
 # Controlled sources in POLY and TABLE form; checked to load in ngspice 45.
 rule  ctlsrc    = name~"E" pos neg form:"poly" ~"(" dim?1 ~")" ( cpos cneg )#dim coeffs+
@@ -472,6 +583,26 @@ end
 params jfet
   same area dtemp ic m off temp
 end
+# The width it picks a bin of `nch.1`, `nch.2`, ... by. Run (45): two bins that
+# meet at 1u, a device of w=1.6u nf=2 gets the second, with `.option wnflag=1`
+# (or `set ngbehavior=hs`, `hsa`, `spe`) the first.
+bins total
+# Sizes `.options scale` does not multiply (measured in ngspice 45: a device
+# with its sizes in microns and scale=1u against one in metres); `^2` an area.
+# Where another simulator does, the size is written with the factor.
+unscaled bsim4   xgw
+unscaled bsim4   sa sb sd sc unless version<4.6
+unscaled bsimsoi sa sb sd
+unscaled b3soifd w l pd ps ad^2 as^2
+unscaled b3soidd w l pd ps ad^2 as^2
+unscaled b3soipd w l pd ps ad^2 as^2
+unscaled mesa    w l
+unscaled hfet    w l
+unscaled psp103  w l pd ps ad^2 as^2 sa sb sd sc
+unscaled bsimcmg l pdeo pseo pdej psej adeo^2 aseo^2 adej^2 asej^2
+# Measured in ngspice 45, a card with KU0 or KU0WE against one without, at
+# every mobility mode.
+edge bsim4 device sa sc sca when version<4.8 : the BSIM4 of ngspice below version 4.8 takes from a diffusion's length (SA, SB) and a well's distance (SC, or SCA to SCC) what they do to the threshold (KVTH0, KVTH0WE), not to the mobility (KU0, KU0WE); Xyce, HSPICE, Spectre and ngspice's BSIM4 4.8 take both: up to 14 % of the current of a sky130 transistor
 # alter (c2)
 # A .control block per run: alterparam (one parameter each), reset to apply
 # it, the temperature again (reset forgets it; alterparam values stay),
@@ -485,17 +616,19 @@ write alter     = ".control" / ( "alterparam" keys ~"=" vals / )* "reset" / [ "o
 # own): a card crossing to or from a dialect that has the table for the family
 # gets each in the first spelling and the number of the target; the rest of a
 # card is copied as written. A resistor's NARROW and SHORT, with RSH=1000 at
-# five L and W, which DW and DLR also name (docs/verification.md 4.13); an
-# inductor's IND, the inductance of a line that gives none, and its TC1
-# (docs/verification.md 9.1).
-modelparams resistor
+# five L and W, which DW and DLR also name; an
+# inductor's IND, the inductance of a line that gives none, and its TC1.
+# A resistor's are all it has (ngspice 45 devhelp); it warns of any other and
+# leaves it out, as the sw_et, p2 and q2 of sky130's cards.
+modelparams resistor only
   narrow = narrow dw
   short  = short dlr
-  # ngspice 45 devhelp: one parameter under two names (docs/verification.md 4.22).
+  # ngspice 45 devhelp: one parameter under two names.
   tc1    = tc1 tc1r
   tc2    = tc2 tc2r
   defw   = defw w
   r      = r res
+  same rsh tce l kf af tnom bv_max lf wf ef
 end
 modelparams capacitor
   cj     = cj cox
@@ -507,15 +640,14 @@ end
 modelparams inductor
   same ind tc1
 end
-noparam inductor lscale error : Xyce's inductor card L multiplies the line's inductance (docs/verification.md 9.1); ngspice's card has no such multiplier, so the inductance is the line's alone
+noparam inductor lscale error : Xyce's inductor card L multiplies the line's inductance; ngspice's card has no such multiplier, so the inductance is the line's alone
 # BSIM-CMG modules declare no version (107.0.0, 108.0.0 and 112.1.0
 # sources); a version 107 card on the 107.0.0 module gives Xyce's level 107
-# to 9 digits, another version was not measured (docs/verification.md 4.43).
-noparam bsimcmg version=107 warning : the module given has no version parameter; BSIM-CMG 107.0.0 compiled with openvaf-r (tools/bsimcmg-osdi.sh) runs version 107 cards as Xyce's level 107 does (docs/verification.md 4.43), which module was given is not checked
-noparam bsimcmg version error : the module given has no version parameter, and only version 107 cards were measured against a built-in BSIM-CMG (docs/verification.md 4.43)
+# to 9 digits, another version was not measured.
+noparam bsimcmg version=107 warning : the module given has no version parameter; BSIM-CMG 107.0.0 compiled with openvaf-r runs version 107 cards as Xyce's level 107 does, which module was given is not checked
+noparam bsimcmg version error : the module given has no version parameter, and only version 107 cards were measured against a built-in BSIM-CMG
 # One parameter under several names, as ngspice's devhelp gives them (one id),
-# and the names ngspice 45 adds to a diode's (tcv, vjsw, isw): made by
-# `tools/param_lists.py ngspice` (docs/verification.md 4.23).
+# and the names ngspice 45 adds to a diode's (tcv, vjsw, isw).
 modelparams diode
   is = is js
   jsw = jsw isw
@@ -606,9 +738,96 @@ rule  csparam   = ".csparam" {...params}
 no native : the statement is another dialect's own, which no kind holds; only that dialect writes it
 no embed : VACASK embeds a file (a post-processing script) in the netlist; this dialect has no such statement, so save the file next to the netlist
 
-# The module given for BSIM-CMG (4.43), loaded as any OSDI file.
+# The module given for BSIM-CMG, loaded as any OSDI file.
 needs bsimcmg
   .control
   pre_osdi {file}
   .endc
 end
+
+
+# Structural Verilog (IEEE 1364): the netlist as modules that instantiate
+# each other, for the digital side of a co-simulation, a digital flow or a
+# viewer of the hierarchy. It is written, never read.
+#
+# The top level is a module named by the first word of the title (`top`
+# without one), then a module for each subcircuit, ports in pin order. A
+# port's direction is what the instances inside do with it, through every
+# level: an output where one drives it, an input where all only read it, an
+# inout where nothing says. Each module declares a wire for each of its other
+# nets, sorted. An instance names its connections by port, `.P(net)`; the
+# bits of a bus port are joined `{a, b}`. The leaves are `verilog` instances,
+# whose module's text, where the netlist gives it, is written once after the
+# modules. Any other device has no form here: an error. What describes a
+# simulation is left out with a note, and so are an instance's parameters.
+format verilog
+
+lexer
+  case      sensitive
+  title     yes "// "
+  comment   line "//"
+end
+
+verilog-a none : structural Verilog connects digital modules
+verilog   modules : it is Verilog
+
+modules
+  open     "module {name} ({ports});"
+  port     "  {dir} {port};"
+  net      "  wire {net};"
+  instance "  {master} {name} ({pins});"
+  pin      ".{port}({net})"
+  join     ", "
+  bus      "{" "}"
+  close    "endmodule"
+  dirs     "input" "output" "inout"
+end
+
+# A name: an identifier, else escaped whole. The keywords are IEEE 1800-2017's
+# (Annex B), which hold IEEE 1364-2005's.
+names
+  ident    "A-Za-z_" "A-Za-z0-9_$"
+  escape   whole "\" " "
+  keywords accept_on alias always always_comb always_ff always_latch and assert assign
+  keywords assume automatic before begin bind bins binsof bit break buf bufif0 bufif1 byte
+  keywords case casex casez cell chandle checker class clocking cmos config const constraint
+  keywords context continue cover covergroup coverpoint cross deassign default defparam
+  keywords design disable dist do edge else end endcase endchecker endclass endclocking
+  keywords endconfig endfunction endgenerate endgroup endinterface endmodule endpackage
+  keywords endprimitive endprogram endproperty endspecify endsequence endtable endtask enum
+  keywords event eventually expect export extends extern final first_match for force foreach
+  keywords forever fork forkjoin function generate genvar global highz0 highz1 if iff ifnone
+  keywords ignore_bins illegal_bins implements implies import incdir include initial inout
+  keywords input inside instance int integer interconnect interface intersect join join_any
+  keywords join_none large let liblist library local localparam logic longint macromodule
+  keywords matches medium modport module nand negedge nettype new nexttime nmos nor
+  keywords noshowcancelled not notif0 notif1 null or output package packed parameter pmos
+  keywords posedge primitive priority program property protected pull0 pull1 pulldown pullup
+  keywords pulsestyle_ondetect pulsestyle_onevent pure rand randc randcase randsequence rcmos
+  keywords real realtime ref reg reject_on release repeat restrict return rnmos rpmos rtran
+  keywords rtranif0 rtranif1 s_always s_eventually s_nexttime s_until s_until_with scalared
+  keywords sequence shortint shortreal showcancelled signed small soft solve specify
+  keywords specparam static string strong strong0 strong1 struct super supply0 supply1
+  keywords sync_accept_on sync_reject_on table tagged task this throughout time timeprecision
+  keywords timeunit tran tranif0 tranif1 tri tri0 tri1 triand trior trireg type typedef union
+  keywords unique unique0 unsigned until until_with untyped use uwire var vectored virtual
+  keywords void wait wait_order wand weak weak0 weak1 while wildcard wire with within wor
+  keywords xnor xor
+end
+
+inert instance params : structural Verilog connects modules; a module's parameters (`#(...)`) are not written
+inert verilog params : structural Verilog connects modules; a bridge's parameters are the simulator's
+inert hdl : {to} is the circuit's structure; a Verilog-A source is a simulator's
+inert vsource : {to} is the circuit's structure; a source is a stimulus of its simulation
+inert isource : {to} is the circuit's structure; a source is a stimulus of its simulation
+inert model : {to} is the circuit's structure; a leaf is a Verilog module, not a model card
+no include : structural Verilog is written as one file; translate the project with `sprack project`, or inline the include
+no lib : structural Verilog is written as one file; translate the project with `sprack project`, or inline the library
+no libsection : structural Verilog has no library sections
+no library : structural Verilog has no library sections
+no cond_if : structural Verilog has no conditional blocks
+no cond_elif : structural Verilog has no conditional blocks
+no cond_else : structural Verilog has no conditional blocks
+no native : the statement is another dialect's own, which no kind holds; only that dialect writes it
+no *device : structural Verilog holds only modules; its leaves are digital Verilog modules (verilog instances)
+inert * : {to} is the circuit's structure; this describes its simulation

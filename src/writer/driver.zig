@@ -11,165 +11,48 @@
 //!
 //! Report entries come out in pass order: as made, for a netlist written
 //! whole; once sorted by `Report.phase`, for one written in groups.
-//!
-//! Contents:
-//! - `pub const Survey = struct`, with `add(sv, g, k, stmts)` and
-//!   `addStreamed(sv, g, gf, k, stmts)`
-//! - `pub const Target = struct`
-//! - `pub const Mode = union(enum)`
-//! - `pub const Driver = struct`, with `begin(s, to, k, sv, mode)`,
-//!   `group(s, arena, stmts)`, `end(s, rescan)` and `deinit(s)`
-//! - `pub fn needsAll(g: *const Grammar, st: *const ir.Stmt) ?[]const u8`
-//! - `pub fn write(to: Target, arena: Allocator, nl: *const ir.Netlist) Writer.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
 const schema = @import("schema");
+const dialects = @import("dialects");
 const ir = @import("ir");
 const expr = @import("expr");
 const stats = @import("stats");
 const alter = @import("alter");
 const topology = @import("topology");
 const spread = @import("spread.zig");
+const survey = @import("survey.zig");
 const blocks = @import("blocks.zig");
 const variants = @import("variants.zig");
+const wavedc = @import("wavedc.zig");
 const defaults = @import("defaults.zig");
 const bins = @import("bins.zig");
-const card_facts = @import("facts.zig");
 const emit = @import("emit.zig");
 const statement = @import("statement.zig");
 const analysis_passes = @import("analyses.zig");
 const name_passes = @import("names.zig");
 const rewrite = @import("rewrite.zig");
 const frame = @import("frame.zig");
+const initial = @import("initial.zig");
 const annotations = @import("annotations.zig");
 const structural = @import("modules.zig");
+const plugins = @import("plugins.zig");
+const repeated = @import("repeated.zig");
 const respell = @import("respell.zig");
+const multiplier = @import("multiplier.zig");
+const scope = @import("scope.zig");
 const Refs = @import("refs.zig").Refs;
 
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 const Grammar = grammar.Grammar;
-const Kind = schema.Kind;
 const Caps = emit.Caps;
 const Writer = statement.Writer;
 const Analysis = name_passes.Analysis;
 const CaselessMap = name_passes.CaselessMap;
 
-/// What writing needs to know of the whole netlist before its first
-/// statement. Names are in `perm` or the source.
-// tidy: allow(bool-heavy-struct) one a netlist, not a row of a table
-pub const Survey = struct {
-    title: []const u8 = "",
-    dialect: []const u8,
-    library: bool = false,
-    folds_case: bool = false,
-    declared: std.StringHashMapUnmanaged(void) = .empty,
-    families: std.StringHashMapUnmanaged([]const u8) = .empty,
-    modules: std.StringHashMapUnmanaged([]const u8) = .empty,
-    funcs: expr.Funcs = .empty,
-    used: [schema.kind_count]bool = @splat(false),
-    fams: [schema.families.len]bool = @splat(false),
-    models: ir.CaselessSet = .empty,
-    subckts: ir.CaselessSet = .empty,
-    /// One statement per `default` source the target's grammar names,
-    /// holding the first value of it in the netlist.
-    fill_from: std.ArrayList(ir.Stmt) = .empty,
-    /// The top-level option statements, as a netlist read whole has them.
-    options: []ir.Stmt = &.{},
-    /// The subcircuits an instance names before their definitions come.
-    early: std.ArrayList(ir.Stmt) = .empty,
-    /// Top-level analyses.
-    analyses: usize = 0,
-    /// `names.collectAnalyses`.
-    counted: std.ArrayList(Analysis) = .empty,
-    /// Two names differing only by case may be in it: the check runs.
-    check_case: bool = true,
-    facts: topology.Facts = .{},
-    globals: std.ArrayList([]const u8) = .empty,
-    refs: Refs = .{},
-    /// `names.collectReserved`.
-    reserved: ir.CaselessSet = .empty,
-    /// `rewrite.collectClashKeys`.
-    clash_keys: ir.CaselessSet = .empty,
-    /// `card_facts.collectTerminals`.
-    terminals: card_facts.TerminalMap = .empty,
-
-    /// Learn what `stmts`, the next top-level statements, hold: what the
-    /// writing of any netlist asks.
-    pub fn add(
-        sv: *Survey,
-        g: *const Grammar,
-        k: ir.Keep,
-        stmts: []const ir.Stmt,
-    ) Allocator.Error!void {
-        const a = k.perm;
-        try name_passes.collectDeclared(a, stmts, &sv.declared);
-        try ir.collectFamilies(a, stmts, &sv.families, k.src);
-        try card_facts.collectModules(a, stmts, &sv.modules);
-        try name_passes.collectFuncs(a, stmts, &sv.funcs);
-        statement.markUsed(stmts, &sv.used);
-        rewrite.markUsed(g, sv.dialect, stmts, &sv.used);
-        try rewrite.collectClashKeys(a, g, stmts, &sv.clash_keys, k.src);
-        ir.markFamilies(stmts, &sv.fams);
-        try name_passes.collectMasters(a, stmts, &sv.models, &sv.subckts, k.src);
-        try card_facts.collectTerminals(a, stmts, &sv.terminals, k.src);
-        try name_passes.collectReserved(a, g, stmts, &sv.reserved, k.src);
-        try name_passes.collectAnalyses(a, g, stmts, &sv.counted);
-    }
-
-    /// As `add`, with what only a netlist written a group at a time asks,
-    /// since the statements that hold it are gone when it is wanted: the
-    /// values a later statement is filled from, the count of analyses, the
-    /// facts of the topology check and the names references point at.
-    /// `gf`: the grammar the netlist is read with.
-    pub fn addStreamed(
-        sv: *Survey,
-        g: *const Grammar,
-        gf: *const Grammar,
-        k: ir.Keep,
-        stmts: []const ir.Stmt,
-    ) Allocator.Error!void {
-        try sv.add(g, k, stmts);
-        for (g.fills) |f| try sv.takeFirst(k, stmts, f.from, f.from_slot);
-        for (gf.omitted) |o| for (o.terms) |t| {
-            if (t == .first) try sv.takeFirst(k, stmts, t.first.kind, t.first.slot);
-        };
-        sv.analyses += countRuns(stmts);
-        sv.facts.add(stmts);
-        try sv.addGlobals(k, stmts);
-        try sv.refs.want(k, stmts);
-    }
-
-    /// Keeps the value of `slot` on the netlist's first statement of `kind`
-    /// that has one, for `defaults.fill`.
-    fn takeFirst(
-        sv: *Survey,
-        k: ir.Keep,
-        stmts: []const ir.Stmt,
-        kind: Kind,
-        slot: u8,
-    ) Allocator.Error!void {
-        for (sv.fill_from.items) |*s| {
-            if (s.kind == kind and s.at(slot) != .none) return;
-        }
-        const v = defaults.firstValue(stmts, kind, slot) orelse return;
-        var st = try ir.newStmt(k.perm, kind, 0);
-        try st.set(k.perm, slot, try ir.cloneValue(k, v));
-        try sv.fill_from.append(k.perm, st);
-    }
-
-    // tidy: allow(recursion) bounded by the depth of blocks, ir.max_depth
-    fn addGlobals(sv: *Survey, k: ir.Keep, stmts: []const ir.Stmt) Allocator.Error!void {
-        for (stmts) |*s| {
-            if (s.kind == .global and s.get("nodes") == .list) {
-                for (s.get("nodes").list) |v|
-                    if (v == .atom) try sv.globals.append(k.perm, try k.text(v.atom));
-            }
-            try sv.addGlobals(k, s.body);
-        }
-    }
-};
+pub const Survey = survey.Survey;
 
 /// Where a netlist is written to, and with what.
 pub const Target = struct {
@@ -186,7 +69,6 @@ pub const Mode = union(enum) { groups, whole: *const ir.Netlist };
 
 /// One netlist being written: `group` is given its top-level statements,
 /// and each pass runs on them before the next come.
-// tidy: allow(bool-heavy-struct) one a netlist, not a row of a table
 pub const Driver = struct {
     w: Writer,
     /// The netlist's own facts; its statements are those of the group.
@@ -196,6 +78,8 @@ pub const Driver = struct {
     /// have them.
     whole: bool,
     foreign: bool,
+    /// The analyses of the netlist.
+    runs: initial.Runs = .{},
     case: bool = false,
     seen: name_passes.CaseMaps = .{},
     params: ir.CaselessSet = .empty,
@@ -203,6 +87,8 @@ pub const Driver = struct {
     told: ir.CaselessSet = .empty,
     /// `names.reservedRenames`, and those of them reported.
     param_renames: CaselessMap = .empty,
+    /// The parameters several files define (`repeated.find`).
+    repeated: CaselessMap = .empty,
     param_told: ir.CaselessSet = .empty,
     models: ir.CaselessSet = .empty,
     subckts: ir.CaselessSet = .empty,
@@ -216,6 +102,8 @@ pub const Driver = struct {
     /// The statements a control block of the target holds: written last.
     wrapped: std.ArrayList(ir.Stmt) = .empty,
     refs: Refs = .{},
+    scoping: ?scope.Scoping = null,
+    multiplied: multiplier.Multiplied = .empty,
     lower: ?stats.Stream = null,
     /// How many `dev/gauss=` are random functions now (`stats.asFunctions`).
     functions: usize = 0,
@@ -237,14 +125,23 @@ pub const Driver = struct {
                 .report = to.report,
                 .caps = to.caps,
                 .source = sv.dialect,
+                .library = sv.library,
                 .scratch = .init(ir.big),
                 .env = to.env,
                 .declared = sv.declared,
                 .families = sv.families,
+                .versions = sv.versions,
                 .modules = sv.modules,
                 .funcs = sv.funcs,
+                .meanings = .{ .perm = perm },
                 .clash_keys = sv.clash_keys,
                 .terminals = sv.terminals,
+                .dotted = sv.dotted,
+                .bins = sv.bins,
+                .subckts = sv.subckts,
+                .scale = sv.scale,
+                .by_finger = byFinger(sv, to.env, if (mode == .whole) mode.whole.defaults else ""),
+                .fingered = sv.fingered,
             },
             .nl = switch (mode) {
                 .whole => |nl| nl.*,
@@ -266,8 +163,8 @@ pub const Driver = struct {
             var it = e.declared.keyIterator();
             while (it.next()) |n|
                 try w.declared.put(perm, try std.ascii.allocLowerString(perm, n.*), {});
-            var fi = e.funcs.keyIterator();
-            while (fi.next()) |n| try w.funcs.put(perm, n.*, {});
+            var fi = e.funcs.iterator();
+            while (fi.next()) |f| try w.funcs.put(perm, f.key_ptr.*, f.value_ptr.*);
         }
         if (to.caps) |c| for (c.grammars) |*sg| {
             if (std.mem.eql(u8, sg.name, sv.dialect)) s.source = sg;
@@ -287,6 +184,12 @@ pub const Driver = struct {
             .globals = sv.globals.items,
             .early = sv.early.items,
         });
+        if (s.foreign) {
+            s.w.initial = initial.plan(dialects.find(sv.dialect), g, &sv.runs, false);
+            s.runs = sv.runs;
+            s.w.initial_node = initial.plan(dialects.find(sv.dialect), g, &sv.runs, true);
+        }
+        try s.beginScopes(sv, mode);
         if (!s.whole) try s.assumedFirst(sv);
     }
 
@@ -304,7 +207,13 @@ pub const Driver = struct {
             try s.noteForeign(stmts_in);
             try s.refs.add(s.keep, stmts_in);
         }
-        const named = try s.names(stmts_in);
+        var scoped = stmts_in;
+        if (s.scoping) |*sc| {
+            scoped = try scope.apply(w, sc, stmts_in);
+            if (g.multiplier_declared.len > 0)
+                scoped = try multiplier.apply(w, &s.multiplied, sc.scopes, scoped);
+        }
+        const named = try s.names(scoped);
         report.phase = ir.Phase.topology;
         try s.checkTopology(named);
         report.phase = ir.Phase.fill;
@@ -354,6 +263,25 @@ pub const Driver = struct {
 
     // ---- private ----
 
+    /// What is to be done with the parameters of subcircuits, where the
+    /// target looks them up otherwise (`scope.zig`).
+    fn beginScopes(s: *Driver, sv: *Survey, mode: Mode) Allocator.Error!void {
+        const from = dialects.find(sv.dialect);
+        if (!(sv.scoped orelse false)) return;
+        assert(s.foreign);
+        // The files of a project declare what this one calls.
+        const scopes = if (s.w.env) |e|
+            (if (e.scopes.subs.count() > 0) @constCast(&e.scopes) else &sv.scopes)
+        else
+            &sv.scopes;
+        s.scoping = try scope.settle(s.keep.perm, s.w.g, from, scopes, switch (mode) {
+            .whole => |nl| nl.stmts,
+            .groups => sv.options,
+        });
+        if (s.w.g.multiplier_declared.len > 0)
+            s.multiplied = try multiplier.find(s.keep.perm, scopes, s.w.g.multiplier_kinds);
+    }
+
     /// What a netlist written in groups needs before its first: the
     /// references a device may still answer, the values statements are
     /// filled from, the statistics lowered a group at a time, and the
@@ -381,12 +309,16 @@ pub const Driver = struct {
         const g = w.g;
         const perm = s.keep.perm;
         s.param_renames = try name_passes.reservedRenames(perm, g, &sv.reserved, w.env);
+        if (g.unique_param.len > 0) if (w.env) |e| {
+            s.repeated = try repeated.find(perm, e);
+        };
         if (g.unique_master.len == 0) return;
         s.renames = try name_passes.renamesOf(perm, &sv.models, &sv.subckts, w.env);
         // A renamed model is declared under the name it is written as.
         var ri = s.renames.valueIterator();
         while (ri.next()) |v|
             try w.declared.put(perm, try std.ascii.allocLowerString(perm, v.*), {});
+        try bins.renamed(w, &s.renames);
         // The models and subcircuits there are after the renames.
         var it = sv.models.keyIterator();
         while (it.next()) |m| try s.models.put(perm, s.renames.get(m.*) orelse m.*, {});
@@ -408,8 +340,68 @@ pub const Driver = struct {
         var opts = s.nl;
         opts.stmts = sv.options;
         s.w.report.phase = ir.Phase.options;
-        const d = try frame.assumedOptions(&s.w, &opts) orelse return;
-        try s.tail(try s.keep.perm.dupe(ir.Stmt, &.{d}));
+        const list = try s.before(&opts);
+        if (list.len > 0) try s.tail(list);
+    }
+
+    /// The statements that go before the netlist's first: the options its
+    /// simulator assumes, and what its scopes ask for.
+    fn before(s: *Driver, nl: *const ir.Netlist) Allocator.Error![]const ir.Stmt {
+        const a = s.keep.perm;
+        var out: std.ArrayList(ir.Stmt) = .empty;
+        if (try frame.assumedOptions(&s.w, nl)) |d| try out.append(a, d);
+        if (s.scoping) |*sc| if (!nl.library) try out.appendSlice(a, try scope.first(&s.w, sc));
+        if (try s.libraryScale(nl)) |d| try out.append(a, d);
+        if (try s.binWidth(nl)) |d| try out.append(a, d);
+        return out.items;
+    }
+
+    /// The factor of sizes a library sets, on the netlist that includes it:
+    /// where options stand in a control block there is one block, the
+    /// netlist's (`apartFromLibrary`).
+    fn libraryScale(s: *Driver, nl: *const ir.Netlist) Allocator.Error!?ir.Stmt {
+        const e = s.w.env orelse return null;
+        if (nl.library or !s.foreign or e.scale == 1 or s.w.scale != null) return null;
+        if (s.w.g.wrapOf(.options) == null) return null;
+        var st = try ir.newStmt(s.keep.perm, .options, 0);
+        const scale: ir.Value = .{ .num = try .of(s.keep.perm, e.scale) };
+        try st.set(s.keep.perm, schema.slot(.options, "scale"), scale);
+        return st;
+    }
+
+    /// The option by which width a bin is picked, where the netlist has
+    /// binned models, does not say it, and the target assumes the other.
+    fn binWidth(s: *Driver, nl: *const ir.Netlist) Allocator.Error!?ir.Stmt {
+        const w = &s.w;
+        const slot = schema.slot(.options, "wnflag");
+        if (nl.library or !s.foreign or w.by_finger == w.g.by_finger) return null;
+        if (!w.g.writesSlot(.options, slot) or ir.optionOf(nl.stmts, "wnflag") != null) return null;
+        if (w.bins.count() == 0 and (w.env == null or w.env.?.bins.count() == 0)) return null;
+        var st = try ir.newStmt(s.keep.perm, .options, 0);
+        const flag: ir.Value = .{ .num = .init(if (w.by_finger) "1" else "0", 0) };
+        try st.set(s.keep.perm, slot, flag);
+        w.report.add(.info, .oneway, 0, "options: {s} picks a bin of a model by the {s} of a " ++
+            "device by itself, which is not the source's rule: wnflag says that one", .{
+            w.g.name, if (w.g.by_finger) "width of one finger" else "whole width",
+        });
+        return st;
+    }
+
+    /// The options `st` of a library where only the netlist may set any:
+    /// left out, the factor of sizes for `libraryScale` to say.
+    fn apartFromLibrary(s: *Driver, st: *const ir.Stmt) void {
+        const w = &s.w;
+        const scale = schema.slot(.options, "scale");
+        const flag = schema.slot(.options, "wnflag"); // `bins.chosen` goes by it
+        const other = for (0..schema.info(.options).slots.len) |i| {
+            if (i != scale and i != flag and st.at(i) != .none) break true;
+        } else false;
+        if (other) w.report.add(.warning, .loss, st.line, "options of a library are not " ++
+            "written: {s} takes one control block, the netlist's; set them there", .{w.g.name});
+        if (st.at(scale) != .none) w.report.add(.info, .oneway, st.line, "options.scale of a " ++
+            "library is written on the netlist that includes it: {s} takes one control block", .{
+            w.g.name,
+        });
     }
 
     /// The first instance that gives parameters to a subcircuit of another
@@ -456,6 +448,7 @@ pub const Driver = struct {
             const p: name_passes.Pass = .{ .arena = perm, .perm = perm, .g = g, .report = report };
             try name_passes.clashes(p, stmts, &s.models, &s.subckts, &s.clashed);
         }
+        if (s.repeated.count() > 0) stmts = try repeated.inlined(w, stmts, &s.repeated);
         if (s.param_renames.count() > 0)
             stmts = try name_passes.renameParams(w.pass(), stmts, &s.param_renames, &s.param_told);
         return stmts;
@@ -498,12 +491,7 @@ pub const Driver = struct {
         // temperature is at the source's.
         var nl = s.nl;
         nl.stmts = named;
-        if (try frame.assumedOptions(w, &nl)) |d| {
-            const list = try a.alloc(ir.Stmt, stmts.len + 1);
-            list[0] = d;
-            @memcpy(list[1..], stmts);
-            stmts = list;
-        }
+        stmts = try std.mem.concat(a, ir.Stmt, &.{ try s.before(&nl), stmts });
         stmts = try alter.prepare(a, g, stmts, w.report);
         stmts = try analysis_passes.foldMaxord(a, g, stmts, w.report);
         stmts = try defaults.applyMoves(w, stmts);
@@ -521,7 +509,11 @@ pub const Driver = struct {
         // one group where it has one (`needsAll`), a subcircuit always is.
         w.report.phase = ir.Phase.renames;
         stmts = try respell.apply(w, stmts);
-        if (g.converts.len > 0 and analysis_passes.anyConverted(g, stmts)) {
+        if (s.foreign) {
+            stmts = try analysis_passes.shaped(a, g, stmts);
+            stmts = try wavedc.apply(a, s.source, g, &s.runs, stmts, w.report);
+        }
+        if (analysis_passes.anyConverted(g, stmts)) {
             const list = try a.dupe(ir.Stmt, stmts);
             try expr.convert(a, g, list, true);
             stmts = list;
@@ -561,7 +553,7 @@ pub const Driver = struct {
         if (s.whole) {
             // What a netlist in groups takes from its survey and its
             // first statements, this one has here, as it is written.
-            s.analyses = countRuns(stmts);
+            s.analyses = survey.countRuns(stmts);
             try s.noteForeign(stmts);
             if (!g.canWrite(.cond_if)) try variants.noteAllSplits(w, stmts, w.env);
         }
@@ -569,6 +561,10 @@ pub const Driver = struct {
         if (g.modules) |*m| return structural.write(w, m, s.nl.title, stmts);
         for (stmts) |*st| {
             if (g.wrapOf(st.kind) != null) {
+                if (st.kind == .options and s.nl.library) {
+                    s.apartFromLibrary(st);
+                    continue;
+                }
                 try s.wrapped.append(s.keep.perm, try ir.cloneStmt(s.keep, st));
                 continue;
             }
@@ -593,11 +589,17 @@ const no_rescan: NoRescan = .{};
 /// netlist with one is written whole. Null where it holds none. A pass
 /// added there says here what its work is.
 pub fn needsAll(g: *const Grammar, st: *const ir.Stmt) ?[]const u8 {
+    assert(st.kind != .comment or st.body.len == 0);
     // `structural.write`: every statement is in a module the netlist decides.
     if (g.modules != null) return "a netlist written as modules";
     // `respell.apply`: the net is renamed wherever the top level names it.
     if (g.respells.len > 0 and respell.holds(g, st)) return "a net the target respells";
     return switch (st.kind) {
+        // `plugins.withCards`: a module may be named by any instance.
+        // `wavedc.apply`: its waveform is switched between the analyses.
+        .vsource, .isource => if (g.wave_dc != null and g.wave_dc.?.how == .ignored and
+            st.get("wave") != .none) "a source whose waveform is switched off" else null,
+        .hdl => if (g.module_card.len > 0) "a Verilog-A file, its modules given cards" else null,
         // `alter.prepare`.
         .alter => "an alter",
         // `annotations.renamed`: it names devices anywhere in its scope.
@@ -621,9 +623,13 @@ pub fn needsAll(g: *const Grammar, st: *const ir.Stmt) ?[]const u8 {
 /// Write `nl`, a netlist held in memory, to `to`: every statement in one
 /// group, so the passes that need them all run. `to.env`: the environment
 /// of the project the netlist is a file of, else the netlist's own.
-pub fn write(to_in: Target, arena: Allocator, nl: *const ir.Netlist) Writer.Error!void {
+pub fn write(to_in: Target, arena: Allocator, given: *const ir.Netlist) Writer.Error!void {
     var to = to_in;
-    to.env = to_in.env orelse nl.env;
+    to.env = to_in.env orelse given.env;
+    var with = given.*;
+    with.env = to.env;
+    with.stmts = try plugins.withCards(arena, to.g, &with, to.report);
+    const nl = &with;
     // The statements outlive the writing: no name of theirs is copied.
     const keep: ir.Keep = .{ .perm = arena, .src = null };
     var sv: Survey = .{
@@ -638,6 +644,11 @@ pub fn write(to_in: Target, arena: Allocator, nl: *const ir.Netlist) Writer.Erro
     defer d.deinit();
     // Its topology is checked at once: `no_rescan` is never run.
     assert(d.topo == null);
+    // About a name a statement of each: the tables grow once, not twenty times.
+    const names: u32 = @intCast(nl.stmts.len);
+    try d.w.instances.ensureTotalCapacity(ir.big, names);
+    if (d.case) for ([_]*ir.CaselessSet{ &d.seen.instances, &d.seen.nodes }) |set|
+        try set.ensureTotalCapacity(ir.big, names);
     try name_passes.collectInstances(nl.stmts, &d.w.instances);
     try d.group(arena, nl.stmts);
     try d.end(no_rescan);
@@ -645,6 +656,15 @@ pub fn write(to_in: Target, arena: Allocator, nl: *const ir.Netlist) Writer.Erro
 }
 
 // ---- private ----
+
+/// Whether the source picks a bin by the width of one finger: as its options
+/// say or its library's, else as its dialect does (`dialect` of a circuit
+/// built in Python on a PDK), else, where there is none, by the finger.
+fn byFinger(sv: *const Survey, env: ?*const ir.Env, dialect: []const u8) bool {
+    if (sv.by_finger orelse if (env) |e| e.by_finger else null) |f| return f;
+    const g = dialects.find(if (dialect.len > 0) dialect else sv.dialect) orelse return true;
+    return g.by_finger;
+}
 
 /// The kinds and the model families in use: the netlist's and its
 /// environment's.
@@ -660,11 +680,4 @@ fn frameFacts(sv: *const Survey, env: ?*const ir.Env) frame.Facts {
     for (&facts.used, sv.used) |*u, x| u.* = u.* or x;
     for (&facts.families, sv.fams) |*f, x| f.* = f.* or x;
     return facts;
-}
-
-/// How many of `stmts` are analyses the simulator runs.
-fn countRuns(stmts: []const ir.Stmt) usize {
-    var n: usize = 0;
-    for (stmts) |*st| n += @intFromBool(schema.runs(st.kind));
-    return n;
 }

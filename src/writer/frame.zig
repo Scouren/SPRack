@@ -2,16 +2,6 @@
 //! title, its header, the boilerplate the kinds in use need, the options
 //! the source assumes) and after them (the control blocks, the end marker,
 //! the notes said once a file). Both drivers write it, so it is here once.
-//!
-//! Contents:
-//! - `pub const Facts = struct`
-//! - `pub fn foldsHeader(g: *const Grammar, dialect: []const u8, folds_case: bool) bool`
-//! - `pub fn open(w: *Writer, f: *const Facts) Writer.Error!void`
-//! - `pub fn assumedOptions(w: *Writer, nl: *const ir.Netlist) Allocator.Error!?ir.Stmt`
-//! - `pub fn markSole(w: *Writer, st: *const ir.Stmt, analyses: usize) void`
-//! - `pub fn wrapped(w: *Writer, stmts: []const ir.Stmt, analyses: usize) Writer.Error!void`
-//! - `pub fn onceLines(w: *Writer) Writer.Error!void`
-//! - `pub fn close(w: *Writer, library: bool) Writer.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -72,7 +62,7 @@ pub fn open(w: *Writer, f: *const Facts) Writer.Error!void {
     for (g.needs) |n| {
         if (!needed(f, n)) continue;
         // A needs line stays whole: ngspice lowercases a continuation
-        // line inside .control, and so a path given with --provide (4.43).
+        // line inside .control, and so a path given with --provide.
         w.nowrap = true;
         defer w.nowrap = false;
         for (n.lines) |l| try output.line(w, try statement.needLine(w.arena, l, n.family, w.env));
@@ -89,20 +79,26 @@ pub fn assumedOptions(w: *Writer, nl: *const ir.Netlist) Allocator.Error!?ir.Stm
     // assumes that PDK simulator's defaults.
     var as = nl.*;
     if (nl.defaults.len > 0) as.dialect = nl.defaults;
-    const d = try analysis_passes.defaultOptions(a, w.g, &as) orelse return null;
-    var names: std.ArrayList(u8) = .empty;
-    for (schema.info(.options).slots, 0..) |sl, i| {
-        if (d.at(i) == .none) continue;
-        try names.print(a, "{s}{s}", .{ if (names.items.len > 0) ", " else "", sl.name });
-    }
-    assert(names.items.len > 0);
-    w.report.add(
+    var d = try analysis_passes.defaultOptions(a, w.g, &as);
+    if (d) |*st| w.report.add(
         .warning,
         .caveat,
         0,
         "options: {s} assumes other defaults for {s} than {s} does; they are written out",
-        .{ as.dialect, names.items, w.g.name },
+        .{ as.dialect, try setNames(a, st), w.g.name },
     );
+    const t = try analysis_passes.tolerances(a, w.g, &as, &w.used) orelse return d;
+    w.report.add(
+        .info,
+        .oneway,
+        0,
+        "options: {s} holds {s} looser than {s} does by itself, which is stated",
+        .{ w.g.name, try setNames(a, &t), as.dialect },
+    );
+    if (d == null) return t;
+    assert(d.?.kind == t.kind);
+    for (0..schema.info(.options).slots.len) |i|
+        if (t.at(i) != .none) try d.?.set(a, i, t.at(i));
     return d;
 }
 
@@ -114,15 +110,16 @@ pub fn markSole(w: *Writer, st: *const ir.Stmt, analyses: usize) void {
 
 /// The statements of `stmts` the target writes inside a control block
 /// (`wrap`), each block after everything else. A control block runs in
-/// order (VACASK), so its settings come before every analysis: SPICE
-/// applies them wherever they stand.
+/// order (VACASK), so its settings come before every analysis (SPICE applies
+/// them wherever they stand), and its commands stay where they stand.
 pub fn wrapped(w: *Writer, stmts: []const ir.Stmt, analyses: usize) Writer.Error!void {
     const g = w.g;
     for (g.wraps) |*wr| {
         var any = false;
         for ([_]bool{ false, true }) |runs| for (stmts) |*st| {
             if (g.wrapOf(st.kind) != wr) continue;
-            if ((schema.info(st.kind).class == .analysis) != runs) continue;
+            const placed = st.kind == .simctl or schema.info(st.kind).class == .analysis;
+            if (placed != runs) continue;
             if (!any) try output.line(w, wr.open);
             any = true;
             markSole(w, st, analyses);
@@ -151,6 +148,8 @@ pub fn onceLines(w: *Writer) Writer.Error!void {
 pub fn close(w: *Writer, library: bool) Writer.Error!void {
     const g = w.g;
     if (g.lex.end_marker.len > 0 and !library) try output.line(w, g.lex.end_marker);
+    try notes.meaningsNote(w);
+    notes.multiplierNote(w);
     notes.refusals(w);
     notes.keptNote(w);
     notes.foreignNote(w);
@@ -158,6 +157,18 @@ pub fn close(w: *Writer, library: bool) Writer.Error!void {
 }
 
 // ---- private ----
+
+/// The names of the options `st` sets.
+fn setNames(a: Allocator, st: *const ir.Stmt) Allocator.Error![]const u8 {
+    assert(st.kind == .options);
+    var names: std.ArrayList(u8) = .empty;
+    for (schema.info(.options).slots, 0..) |sl, i| {
+        if (st.at(i) == .none) continue;
+        try names.print(a, "{s}{s}", .{ if (names.items.len > 0) ", " else "", sl.name });
+    }
+    assert(names.items.len > 0);
+    return names.items;
+}
 
 /// Does the netlist use what the boilerplate `n` is for: a model family,
 /// or a kind?

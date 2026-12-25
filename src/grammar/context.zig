@@ -1,23 +1,6 @@
 //! What every part of the compiler shares: the context `C` that allocates
 //! and reports, the error and the diagnostic, the line reader, and the
 //! small parsers of words, kinds, slots and numbers a directive is made of.
-//!
-//! Contents:
-//! - `pub const Error`
-//! - `pub const Diag = struct`
-//! - `pub const C = struct`: `fail`, `add`, `cat`, `lower`, `foldIf`
-//! - `pub const Lines = struct`: `next`
-//! - `pub fn parseDecimal(c: *C, line: u32, text: []const u8) Error!struct`
-//! - `pub fn stripComment(line: []const u8) []const u8`
-//! - `pub fn args(c: *C, line_no: u32, line: []const u8) Error![]const []const u8`
-//! - `pub fn splitHead(line: []const u8) struct`
-//! - `pub fn kindOf(c: *C, line: u32, name: []const u8) Error!Kind`
-//! - `pub fn kindSlot(c: *C, line: u32, kind_name: []const u8, slot_name: []const u8) Error!struct`
-//! - `pub fn dotted(c: *C, line: u32, text: []const u8) Error!struct`
-//! - `pub fn literalLines(c: *C, lines: *Lines) Error![]const []const u8`
-//! - `pub fn slotNamed(c: *C, line: u32, kind: Kind, s: []const u8) Error!u8`
-//! - `pub fn condition(c: *C, line: u32, kind: Kind, text: []const u8) Error!struct`
-//! - `pub fn isNumber(text: []const u8) bool`
 
 const std = @import("std");
 const schema = @import("schema");

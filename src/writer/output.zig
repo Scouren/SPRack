@@ -1,11 +1,6 @@
 //! The output itself: a statement as one line or broken with the
 //! dialect's continuation mark, a comment, a statement with the comment
 //! that trailed it.
-//!
-//! Contents:
-//! - `pub fn lineTail(w: *Writer, text: []const u8, tail: []const u8) Error!void`
-//! - `pub fn line(w: *Writer, text: []const u8) Error!void`
-//! - `pub fn comment(w: *Writer, text: []const u8) Error!void`
 
 const std = @import("std");
 const statement = @import("statement.zig");

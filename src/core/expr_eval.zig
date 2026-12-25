@@ -1,9 +1,5 @@
 //! The value of a condition over parameters whose values are known
 //! (`eval`), and whether text is a plain number.
-//!
-//! Contents:
-//! - `pub fn isPlainNumber(text: []const u8) bool`
-//! - `pub fn eval(text: []const u8, params: []const ir.Param, stop: *[]const u8, depth: u8) ?f64`
 
 const std = @import("std");
 const ir = @import("ir");
@@ -114,7 +110,7 @@ const Eval = struct {
     }
 };
 
-/// Every function name an expression calls that is not a canonical one.
+/// Is `text` a number written out, a sign included?
 pub fn isPlainNumber(text: []const u8) bool {
     if (text.len == 0) return false;
     for (text) |c| if (!(std.ascii.isDigit(c) or c == '.' or c == 'e' or c == '-')) return false;

@@ -1,12 +1,6 @@
 //! Lines that hold more than one statement: a keyword that starts rules of
 //! two kinds (HSPICE's `.param f(x)='x*2' k=1`), and an analysis that ends
 //! with the rule of a block kind (`.tran 1n 1u sweep monte=30`).
-//!
-//! Contents:
-//! - `pub fn splitAt(self: *Reader, ti: usize, line_no: u32, out: anytype)
-//!   Allocator.Error!bool`
-//! - `pub fn ruleAt(self: *Reader, ti: usize, line_no: u32) Allocator.Error!?ir.Stmt`
-//! - `pub fn spreadAt(self: *Reader, ti: usize, line_no: u32) Allocator.Error!?ir.Stmt`
 
 const std = @import("std");
 const grammar = @import("grammar");

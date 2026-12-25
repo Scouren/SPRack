@@ -5,18 +5,6 @@
 //! The logical lines are `lines.zig`, cutting one into tokens `tokens.zig`,
 //! numbers and their scale factors `numbers.zig`. This file holds the
 //! tokens themselves and the window of them a reader looks at.
-//!
-//! Contents:
-//! - `pub const TokTag = enum`
-//! - `pub const Tok = struct`, with `pub const Flags = bitpack struct(u8)`
-//! - `pub const LineKind = enum`
-//! - `pub const Line = struct`
-//! - `pub const Window = struct`, with `pub fn init`, `pub fn deinit`, `pub fn has`,
-//!   `pub fn rewind`, `pub fn drop`
-//! - `pub const Lines = lines.Lines` (`lines.zig`)
-//! - `pub const isIdent`, `pub const isNameLike`, `pub const unwrapWhole`,
-//!   `pub const unescaped` (`tokens.zig`)
-//! - `pub const parseNumber`, `pub const renderNumber` (`numbers.zig`)
 
 const std = @import("std");
 const grammar = @import("grammar");

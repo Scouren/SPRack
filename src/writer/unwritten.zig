@@ -1,11 +1,5 @@
 //! A statement the target cannot write: the report entry that says why,
 //! and the statement and what it holds in the output as comments.
-//!
-//! Contents:
-//! - `pub fn bodyComments(w: *Writer, a: Allocator, stmts: []const ir.Stmt) Error!void`
-//! - `pub fn bodyCount(stmts: []const ir.Stmt) usize`
-//! - `pub fn unsupported(w: *Writer, a: Allocator, st: *const ir.Stmt,
-//!   also: []const u8) Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -19,7 +13,7 @@ const Writer = statement.Writer;
 const Error = Writer.Error;
 
 /// The statements of a block not written, each as a comment.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn bodyComments(w: *Writer, a: Allocator, stmts: []const ir.Stmt) Error!void {
     for (stmts) |*s| {
         if (s.kind == .comment) continue;
@@ -30,7 +24,7 @@ pub fn bodyComments(w: *Writer, a: Allocator, stmts: []const ir.Stmt) Error!void
 }
 
 /// The statements a block holds, at any depth, comments aside.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn bodyCount(stmts: []const ir.Stmt) usize {
     var n: usize = 0;
     for (stmts) |*s| {
@@ -66,7 +60,9 @@ pub fn unsupported(w: *Writer, a: Allocator, st: *const ir.Stmt, also: []const u
         .device => "device",
         else => "statement",
     };
-    const reason = try absentReason(w, a, st.kind);
+    const reason = try std.mem.concat(a, u8, &.{
+        try absentReason(w, a, st.kind), try bothLanguages(w, a, st.kind),
+    });
     w.report.add(.@"error", .unsupported, st.line, "{s} '{s}' cannot be written for {s}: " ++
         "{s}{s}. Dialects that define it: {s}{s}", .{
         what,  @tagName(st.kind), w.g.name, reason, also,
@@ -87,6 +83,21 @@ pub fn unsupported(w: *Writer, a: Allocator, st: *const ir.Stmt, also: []const u
 }
 
 // ---- private ----
+
+/// For a statement of one hardware language in a netlist that holds the
+/// other too: the dialects that take the two together.
+fn bothLanguages(w: *Writer, a: Allocator, kind: Kind) Allocator.Error![]const u8 {
+    const analog = w.used[@backingInt(Kind.hdl)] or w.used[@backingInt(Kind.device)];
+    if (kind != .hdl and kind != .verilog and kind != .device) return "";
+    if (!analog or !w.used[@backingInt(Kind.verilog)]) return "";
+    var names: std.ArrayList(u8) = .empty;
+    for (if (w.caps) |c| c.grammars else &.{}) |*g| {
+        if (g.verilog_a.?.how == .none or g.verilog.?.how == .none) continue;
+        try names.print(a, "{s}{s}", .{ if (names.items.len > 0) ", " else "", g.name });
+    }
+    return a.dupe(u8, try a.print(". The netlist has Verilog-A and Verilog, which only {s} " ++
+        "takes together", .{names.items}));
+}
 
 /// Why the target has no rule for `kind`: its grammar's reason, the kind
 /// it says it as, or that it defines none.

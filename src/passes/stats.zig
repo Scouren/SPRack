@@ -18,19 +18,6 @@
 //! What cannot be turned (a mismatch variation of a global parameter, a
 //! correlation, a model parameter's variation) is left for the writer to
 //! report.
-//!
-//! Contents:
-//! - `pub const Stream`
-//! - `pub fn prepare(arena: Allocator, g: *const Grammar, source: []const u8,
-//!   stmts_in: []const Stmt, report: *ir.Report) Allocator.Error![]const Stmt`
-//! - `pub fn asFunctions(g: *const Grammar, n: usize, report: *ir.Report) void`
-//! - `pub fn changes(g: *const Grammar, stmts: []const Stmt) bool`
-//! - `pub fn devLots(g: *const Grammar, source: []const u8) bool`
-//! - `pub fn devLotKey(key: []const u8) ?enum`
-//! - `pub fn usesDevLot(stmts: []const Stmt) bool`
-//! - `pub fn devLot(arena: Allocator, stmts: []const Stmt, report: *ir.Report,
-//!   n: *usize) Allocator.Error![]const Stmt`
-//! - `pub fn checkReserved(g: *const Grammar, stmts: []const Stmt, report: *ir.Report) void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -105,7 +92,7 @@ pub fn devLotKey(key: []const u8) ?enum { gauss, unif } {
     return null;
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 pub fn usesDevLot(stmts: []const Stmt) bool {
     for (stmts) |*s| {
         if (s.kind == .param and s.get("params") == .params) {
@@ -119,7 +106,7 @@ pub fn usesDevLot(stmts: []const Stmt) bool {
 /// `p=nom dev/gauss=s` as `p=agauss(nom, s, 1)`, which the rest of this
 /// file and every dialect with agauss() understand.
 /// `n` counts them, for `asFunctions`.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 pub fn devLot(
     arena: Allocator,
     stmts: []const Stmt,
@@ -172,7 +159,7 @@ pub fn devLot(
 /// A parameter named like a variable the target keeps for itself is
 /// refused there. What is left of them after `writer.renameParams`: a name
 /// that is a variable everywhere (`time`).
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 pub fn checkReserved(g: *const Grammar, stmts: []const Stmt, report: *ir.Report) void {
     if (g.reserved.len == 0) return;
     for (stmts) |*s| {
@@ -200,7 +187,7 @@ fn reservedIn(g: *const Grammar, line: u32, params: []const ir.Param, report: *i
     };
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 fn usesKind(stmts: []const Stmt, kind: schema.Kind) bool {
     for (stmts) |*s| if (s.kind == kind or usesKind(s.body, kind)) return true;
     return false;
@@ -209,7 +196,7 @@ fn usesKind(stmts: []const Stmt, kind: schema.Kind) bool {
 /// Process variations of parameters defined in the same list, as random
 /// functions in their definitions. Whatever is left keeps its statistics
 /// block, for the writer to report.
-// tidy: allow(recursion) bounded by the nesting of blocks, which the reader caps at ir.max_depth
+// Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth
 fn fold(
     arena: Allocator,
     g: *const Grammar,

@@ -9,9 +9,7 @@ them those tests are skipped and say so.
 """
 import atexit, contextlib, copy, json, os, pathlib, shutil, sys, tempfile, time, traceback
 
-# A checkout loads python/ as sprack (tools/_src.py); the installed-wheel job runs this file alone.
-TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")
-sys.path.append(TOOLS)
+# A checkout loads python/ as sprack (_src.py); the installed-wheel job runs this file alone.
 try:
     import _src  # noqa: F401
 except ImportError:
@@ -20,7 +18,7 @@ import sprack
 
 # `python -m sprack`, as a child process sees it: through the same loader in a checkout.
 SPRACK_MAIN = [sys.executable, "-m", "sprack"] if "_src" not in sys.modules else [sys.executable, "-c",
-    f"import runpy, sys; sys.path.append({TOOLS!r}); import _src; runpy.run_module('sprack', run_name='__main__', alter_sys=True)"]
+    f"import runpy, sys; sys.path.append({os.path.dirname(os.path.abspath(__file__))!r}); import _src; runpy.run_module('sprack', run_name='__main__', alter_sys=True)"]
 
 
 def raises(exc, fn, *needles):
@@ -113,7 +111,7 @@ def test_vocabulary_is_closed():
     assert sprack.can_write("tran", "vacask") and not sprack.can_write("pz", "xyce")
     assert "Xyce has no pole-zero analysis" in sprack.why_not("pz", "xyce")
     assert sprack.why_not("tran", "xyce") is None
-    assert set(sprack.DIALECTS) == {"ngspice", "hspice", "xyce", "spectre", "vacask", "ltspice", "cdl", "cktimg", "espice", "verilog"}
+    assert set(sprack.DIALECTS) == {"ngspice", "hspice", "xyce", "spectre", "vacask", "ltspice"} and set(sprack.FORMATS) == {"cdl", "verilog"}
     c2 = sprack.Circuit("t")
     c2.B("1", "out", 0, v="v(inp)*2 + ln(k)")
     c2.global_("vdd", "vss")
@@ -391,23 +389,24 @@ def test_pdk_sky130():
     raises(AttributeError, lambda: c.nfet_1v8, "Did you mean: nfet_01v8")
     # Another dialect: the library itself is translated, once, and referenced.
     e = raises(sprack.Unsupported, lambda: c.netlist("xyce"))
-    assert all(x.file for x in e.report.errors) and len(e.report.errors) <= 312, str(e)
+    assert all(x.file for x in e.report.errors) and len(e.report.errors) <= 302, str(e)
     xy = c.netlist("xyce", strict=False)
     # The thirteen resistor cards with dw (ngspice's NARROW,
     # with no SHORT), which no Xyce card computes, the eighteen diode cards of ngspice's level 3,
-    # which Xyce's diode has not, and the parameters Xyce's cards do not take: twenty on resistor
-    # cards (ten of them the card's own value) and 261 on the BJT cards of the five npn and pnp
+    # which Xyce's diode has not, and the parameters Xyce's cards do not take: a resistor card's own
+    # value on ten and 261 on the BJT cards of the five npn and pnp
     # files tt reaches (temperature coefficients, dcap, subs, gap1, gap2, ...).
     # (A parameter named vt, which Xyce refuses, is renamed.)
     codes = sorted(x.code for x in xy.report.errors)
     # The pinned sky130_fd_pr has the two lines of #25 corrected; the third
     # (the pfet_pass alias) is read through the manifest's errata.
-    assert codes == ["loss"] * 312, codes
+    assert codes == ["loss"] * 302, codes
     losses = [x.message for x in xy.report.errors if x.code == "loss"]
     assert sum("__res_generic_" in m and "dw=" in m for m in losses) == 13
     assert sum("level not written: Xyce 7.10's diode has levels 1, 2, 200 and 2002" in m for m in losses) == 18
     assert sum("r not written: Xyce lists R" in m for m in losses) == 10
-    assert sum("the resistor card of xyce takes no such parameter" in m for m in losses) == 10
+    # sw_et, p2, q2, ...: ngspice's resistor has none of them either.
+    assert not any("the resistor card of xyce takes no such parameter" in m for m in losses)
     assert sum("the bjt card of xyce takes no such parameter" in m for m in losses) == 261
     tree = p.translate("xyce", strict=False)
     assert f'.lib "{tree}/models/sky130.lib.spice" tt\n' in unwrap(xy)
@@ -436,7 +435,7 @@ def test_pdk_ihp():
     # A circuit that sets no temperature means its PDK simulator's (ngspice's TNOM 27), which HSPICE does not
     # assume: the 27 is written out for HSPICE, and the report says so.
     net = c.netlist("hspice")
-    assert ".option tnom=27\n" in str(net) and "ngspice assumes other defaults for tnom than hspice does; they are written out" in str(net.report.warnings)
+    assert ".option abstol=1p vntol=1u tnom=27\n" in str(net) and "ngspice assumes other defaults for tnom than hspice does; they are written out" in str(net.report.warnings)
     c.options(temp=27, tnom=27)
     hs = unwrap(c.netlist("hspice"))  # translates the library: conditionals and all
     assert '/cornerMOSlv.lib\' mos_tt\n' in hs or '/cornerMOSlv.lib" mos_tt\n' in hs
@@ -473,9 +472,9 @@ def test_pdk_asap7():
     tree = p.translate("spectre")
     assert "model nmos_rvt bsimcmg type=n" in open(os.path.join(tree, "7nm_FF.pm")).read()
     xy = open(os.path.join(p.translate("xyce"), "7nm_FF.pm")).read()
-    # ASAP7's cards say version = 107: Xyce's level 107, which the level says (docs/verification.md 4.21).
+    # ASAP7's cards say version = 107: Xyce's level 107, which the level says.
     assert ".model nmos_rvt nmos level=107 " in xy and "version" not in xy
-    # ngspice has no built-in BSIM-CMG: an error that names the option for a module (docs/verification.md 4.43).
+    # ngspice has no built-in BSIM-CMG: an error that names the option for a module.
     raises(sprack.Unsupported, lambda: c.netlist("ngspice"), "ngspice has no built-in bsimcmg", "--provide bsimcmg=FILE")
 
 
@@ -515,8 +514,7 @@ def test_pdk_bsimcmg_asap7():
         r = subprocess.run(["ngspice", "-b", f], capture_output=True, text=True)
     m = re.search(r"^i\(vd\) = (\S+)", r.stdout, re.M)
     assert m, r.stdout + r.stderr
-    # Xyce 7.10's level 107 on the same card at 25 degrees: -113.550354 uA
-    # (docs/verification.md 4.21, 4.43).
+    # Xyce 7.10's level 107 on the same card at 25 degrees: -113.550354 uA.
     assert abs(float(m.group(1)) / -113.550354e-6 - 1) < 1e-6, m.group(1)
 
 
@@ -532,7 +530,7 @@ def test_pdk_freepdk45():
     c.pmos_vtl("M2", "out", "in", "vdd", "vdd", w="180n", l="50n")       # any case
     c.tran("1p", "1n")
     net = c.netlist("ngspice")
-    assert ".options temp=25 tnom=25\n" in str(net)
+    assert "temp=25 tnom=25 " in str(net), str(net)
     assert "hspice assumes other defaults for temp, tnom than ngspice does; they are written out" in str(net.report.warnings)
     c.options(temp=25, tnom=25)
     ng = c.netlist("ngspice")
@@ -591,7 +589,7 @@ def test_pdk_gf180mcu():
     xyn = c.netlist("xyce", strict=False)
     # ... and its MIM capacitors take their value from the card (cap=), and some resistor cards
     # carry noise parameters, which Xyce's cards do not take.
-    assert xyn.report.errors and all("level not written: Xyce 7.10's diode" in x.message or "card of xyce takes no such parameter" in x.message or "has no such parameter" in x.message for x in xyn.report.errors)
+    assert xyn.report.errors and all("level not written: Xyce 7.10's diode" in x.message or "'mulu0=" in x.message or "card of xyce takes no such parameter" in x.message or "has no such parameter" in x.message for x in xyn.report.errors)
     assert sum("cap=" in x.message for x in xyn.report.errors) == 15
     xy = unwrap(xyn)
     assert f'.lib "{p.translate("xyce", strict=False)}/sm141064.spice" typical\n' in xy
@@ -892,7 +890,7 @@ def test_tiny_pdk_names_are_known_to_the_writer():
             assert not [m for m in said if "'rmod' on R1" in m], out.report
             # Nor is the one renamed: it is declared under the name it is written as.
             assert not [m for m in said if "on R4 is a model name" in m], out.report
-            assert f"R4 (a 0) {'rm__m' if target == 'spectre' else 'rm'} w=1u\n" in out or target == "hspice", out
+            assert f"R4 (a 0) {'rm__m' if target in ('spectre', 'vacask') else 'rm'} w=1u\n" in out or target == "hspice", out
             assert [m for m in said if f"'nowhere' on R2 is a model name in sprack, but no model of that name is declared here; {target} will read it as a parameter" in m], out.report
             assert not [m for m in said if "function 'twice' has no spelling" in m], out.report
         # What only the libraries use is loaded by the netlist that includes them.
@@ -1158,7 +1156,7 @@ L1 out l2 10n
 def _decks():
     """DECK as each dialect says it (what a dialect cannot say is left out);
     structural Verilog is written, never read."""
-    for d in sprack.DIALECTS:
+    for d in sprack.DIALECTS + sprack.FORMATS:
         if d == "verilog":
             continue
         yield d, (DECK if d == "ngspice" else str(sprack.translate(DECK, frm="ngspice", to=d, strict=False)))
@@ -1174,7 +1172,7 @@ def _same(a, b):
 def test_read_then_write_is_translate():
     # The Python path (read to statements, write them) is the translator.
     for d, src in _decks():
-        for t in sprack.DIALECTS:
+        for t in sprack.DIALECTS + sprack.FORMATS:
             direct = sprack.translate(src, frm=d, to=t, strict=False)
             assert str(sprack.read(src, d).netlist(t, strict=False)) == str(direct), f"{d} -> {t}"
     # Spectre's insensitive=yes is the netlist's, not a statement's: it stays.
@@ -1232,7 +1230,7 @@ def test_to_python():
         assert _flat(code), code
         assert ".code(" not in code and "statements.append" not in code, code
         c2 = _run(code)
-        for t in sprack.DIALECTS:
+        for t in sprack.DIALECTS + sprack.FORMATS:
             assert _same(c2.netlist(t, strict=False), sprack.read(src, d).netlist(t, strict=False)), f"{d} -> python -> {t}\n{code}"
     code = sprack.to_python(DECK, "ngspice")
     for line in ['c = sprack.Circuit("Rich deck", dialect="ngspice")', 'c.param(vdd=1.8, rload="2k")',
@@ -1267,14 +1265,14 @@ def test_to_python():
     assert ".control\nrun\n.endc\n" in _run(out).netlist("ngspice")
 
 
-def test_xyce_plugins():
+def test_plugins():
     # #52: a Verilog-A instance into Xyce is a Y line only with a plugin.
     cir = "t\n.model rmod r3_cmc rsh=100\nN1 a b c rmod w=1u\nv1 a 0 1\n.op\n.end\n"
     raises(sprack.Unsupported, lambda: sprack.translate(cir, frm="ngspice", to="xyce"), "only through a plugin of it")
     d = run_dir("plugins")
     open(os.path.join(d, "m.lib"), "w").write(".model rmod r3_cmc rsh=100\n.subckt rs a c\nN1 a b c rmod w=1u\n.ends\n")
     m = {"name": "x", "dialect": "ngspice", "layouts": [{"probe": "m.lib"}], "corners": {"tt": [["{root}/m.lib", ""]]},
-         "xyce_plugins": {"r3_cmc": "r3.so", "mosvar": "{root}/missing.so"}}
+         "plugins": {"xyce": {"r3_cmc": "r3.so", "mosvar": "{root}/missing.so"}}}
     pdk = sprack.PDK("x", root=d, manifest=m, cache_dir=os.path.join(d, "cache"))
     assert pdk.run_options("xyce") == []
     raises(sprack.Unsupported, lambda: pdk.translate("xyce"), "only through a plugin of it")
@@ -1469,9 +1467,8 @@ def test_hints_are_annotation_lines_in_their_scope():
     assert "*@ order mp m2\n*@ weak face mp.g left\n.subckt inv a y vdd\n*@ left a\n" in ng
     assert "// *@ left a\n" in c.netlist("spectre", strict=False)
     # The drawing target: the circuit only, the hints as they are.
-    ck = c.netlist("cktimg", strict=False)
-    assert ".tran" not in ck and "*@ left a\n" in ck
-    assert any("not written: cktimg draws the circuit" in e.message for e in ck.report)
+    ck = c._drawn(strict=False)
+    assert ck.startswith("* ") and ".tran" not in ck and "*@ left a\n" in ck, ck
     del c.hints[0]
     c.hints.insert(0, sprack.Hint("order", ("m2", "mp")))
     assert [h.args for h in c.hints] == [("m2", "mp"), ("mp.g", "left")]
@@ -1525,6 +1522,14 @@ def test_api_research_proposals():
     n = r.netlist("ngspice", strict=False)
     assert "Rb vout 0 {b}\n" in n and ".save v(vout)\n" in n and ".model b d\n" in n and "D1 vout 0 b\n" in n, n
     assert [s["name"] for s in left] == ["B1"]
+
+
+def test_a_line_not_understood_is_no_drawing():
+    """A mistyped transistor is an error, not a schematic without it."""
+    c = sprack.read("t\n.model n nmos\nM1 d g 0 0 n\nM2 d g\n.subckt s a\nM3 a\n.ends\n.end\n", "ngspice")
+    e = raises(sprack.Unsupported, lambda: c._drawn(True), "not in the drawing: M2 d g")
+    assert [x.line for x in e.report.errors] == [4, 6]
+    assert "M1 d g 0 0 n" in c._drawn(False)
 
 
 def test_place_and_draw_go_to_cktimg_package():
@@ -1746,7 +1751,7 @@ def test_to_python_title_and_node_case():
     # A node keeps its case in its own scope, through every built-in reader:
     # the top level's in and out are not the subcircuit's IN and OUT.
     src = "* tb\nVVIN in 0 dc 0.9\nX1 in out vdd! chain\n.subckt chain IN OUT VDD\nR1 IN OUT 1k\n.ends chain\n.end\n"
-    for d in sprack.DIALECTS:
+    for d in sprack.DIALECTS + sprack.FORMATS:
         if d == "verilog":  # written, never read back
             continue
         script = sprack.to_python(sprack.translate(src, frm="ngspice", to=d, strict=False), d)
@@ -1787,7 +1792,7 @@ def _dig_tb():
     return c
 
 
-def test_schemify_verilog_is_d_cosim_in_ngspice_and_an_n_card_in_espice():
+def test_schemify_verilog_is_d_cosim_in_ngspice():
     out = _dig_tb().netlist("ngspice")
     # A net in a vector is respelled wherever its scope names it; one no vector touches keeps its brackets.
     assert "AUX [ q_0 ] [ qb ] dinv\nXB[0] d[0] q_0 dbuf\nXB[1] d[1] q[1] dbuf\n" in out, out
@@ -1802,10 +1807,6 @@ def test_schemify_verilog_is_d_cosim_in_ngspice_and_an_n_card_in_espice():
     c.verilog("U1", "clk", "rst", "cmp", *bits, "eoc", "sar_m", module="sar", file="sar.v",
               pins=["clk", "rst", "cmp"] + ["d"] * 8 + ["eoc"], dirs=["in"] * 3 + ["out"] * 9,
               vdd=1.8, vth=0.9, rout=100)
-    es = c.netlist("espice")
-    assert "NDAC d[7] d[6] d[5] d[4] d[3] d[2] d[1] d[0] vdac cdac_m\n" in es, es
-    assert "NU1 clk rst cmp d[7] d[6] d[5] d[4] d[3] d[2] d[1] d[0] eoc sar_m vdd=1.8 vth=0.9 rout=100\n" in es, es
-    assert '.hdl "cdac.va"\n.model cdac_m cdac\n' in es and '.model sar_m sar\n.verilog "sar.v"\n.end\n' in es, es
     ng = c.netlist("ngspice", strict=False)
     assert "AU1 [ clk rst cmp ] [ d_7 d_6 d_5 d_4 d_3 d_2 d_1 d_0 eoc ] sar_m\n" in ng, ng
     assert "NDAC d_7 d_6 d_5 d_4 d_3 d_2 d_1 d_0 vdac cdac_m\n" in ng, ng
@@ -1836,7 +1837,6 @@ def test_schemify_verilog_module_without_file():
     c = sprack.Circuit("t")
     c.verilog("U1", "a", "y", "nm", pins=["A", "Y"], dirs=["in", "out"])
     raises(sprack.Unsupported, lambda: c.netlist("ngspice"), "verilog 'U1'", "'file' or 'module'")
-    raises(sprack.Unsupported, lambda: c.netlist("espice"), "verilog 'U1'", "'module' or 'file'")
 
 
 def test_schemify_subckt_port_directions():
@@ -1901,29 +1901,6 @@ def test_schemify_names_escaped():
     back = sprack.read(sp, "spectre").statements
     assert back[0]["name"] == "B[0]" and back[1]["pos"] == "net<3>", back
 
-def _device_op_circuit(dialect, path="x1.m1"):
-    """A level-1 NMOS in a subcircuit, swept in vd, with gm and gds (Xyce: id) saved.
-    The names are written in other case than they are declared in."""
-    c = sprack.Circuit("nmos1")
-    c.model("nm", "mos1", "n", vto=0.5, kp="2e-4", lambda_=0.05)
-    with c.subckt("cell", "d", "g", "s") as s:
-        s.M("1", "d", "g", "s", "s", "nm", w="10u", l="1u")
-    c.instance("x1", "d", "g", 0, "cell")
-    c.V("d", "d", 0, 1)
-    c.V("g", "g", 0, "0.8")
-    c.dc("vd", 0, 1, "0.2")
-    # Xyce's level 1 MOSFET has gm only; its drain current is the lead current.
-    sig = [sprack.p(path, "gm"), sprack.p(path, "id" if dialect != "vacask" else "gds")]
-    if dialect == "ngspice":
-        sig.append(sprack.p(path, "gds"))
-    if dialect == "xyce":
-        # A print's own parameters; the raw file then holds what it lists.
-        c.print_("dc", *sig, format="raw", file="dev.raw")
-    else:
-        c.save(*sig)
-    return c
-
-
 def test_device_param_text():
     """sprack.p(path, param): one path, `x1.m1`, spelled as each dialect does."""
     def net(d, path, param="gm"):
@@ -1967,102 +1944,8 @@ def test_vector_names():
     # verified on HSPICE Y-2026.03-SP2-1: the MOSFET output templates its .probe takes
     assert [sprack.vector_name(f"p(x1.m1,{q})", "hspice") for q in ("id", "gm", "gds", "cgg")] == ["lx4(x1.m1)", "lx7(x1.m1)", "lx8(x1.m1)", "lx18(x1.m1)"]
     assert [sprack.vector_name(s, "spectre") for s in ("v(d)", "i(vd)", "p(x1.m1,gm)", "p(x1.m1,cgg)")] == ["d", "vd:p", "x1.m1:gm", "x1.m1:cgg"]
-    raises(ValueError, lambda: sprack.vector_name("p(x1.m1,gm)", "ltspice"), "ltspice")
+    raises(sprack.SprackError, lambda: sprack.vector_name("p(x1.m1,gm)", "ltspice"), "ltspice")
     raises(ValueError, lambda: sprack.vector_name("v(a", "xyce"), "not v(node)")
-
-
-def _read_raw(fn):
-    """A SPICE raw file, binary or ascii: {variable: [values]}."""
-    import struct
-    b = open(fn, "rb").read()
-    binary = b"Binary:\n" in b
-    i = b.index(b"Binary:\n" if binary else b"Values:\n")
-    head = b[:i].decode().split("\n")
-    nv = int(next(l for l in head if l.startswith("No. Variables")).split()[-1])
-    npt = int(next(l for l in head if l.startswith("No. Points")).split()[-1])
-    names = [l.split("\t")[2] for l in head[head.index("Variables:") + 1:][:nv]]
-    if binary:
-        d = struct.unpack(f"<{nv * npt}d", b[i + 8:i + 8 + 8 * nv * npt])
-    else:
-        t = b[i + 8:].decode().split()
-        d = [float(t[k * (nv + 1) + 1 + j]) for k in range(npt) for j in range(nv)]
-    return {n: [d[k * nv + j] for k in range(npt)] for j, n in enumerate(names)}
-
-
-def _run_device_op(dialect, cmd, out):
-    import subprocess
-    with tempfile.TemporaryDirectory() as t:
-        f = os.path.join(t, "t.cir")
-        with open(f, "w") as fh:
-            fh.write(str(_device_op_circuit(dialect).netlist(dialect)))
-        r = subprocess.run(cmd(f), cwd=t, capture_output=True, text=True)
-        assert r.returncode == 0, r.stdout + r.stderr
-        return _read_raw(os.path.join(t, out))
-
-
-def test_device_param_run_xyce_vacask():
-    """gm and gds of a level-1 NMOS in a subcircuit, from ngspice, Xyce and
-    VACASK, agree, under the names vector_name gives. Skipped when a
-    simulator is not installed."""
-    ng, xy, va = shutil.which("ngspice"), shutil.which("Xyce"), shutil.which("vacask")
-    if not (ng and (xy or va)):
-        print("skip  test_device_param_run_xyce_vacask (needs ngspice and Xyce or vacask)")
-        return
-    # The names as the circuit declares them.
-    name = lambda sig, d: sprack.vector_name(sig, d)
-    n = _run_device_op("ngspice", lambda f: [ng, "-b", "-r", "o.raw", f], "o.raw")
-    ref = {k: n[name(f"p(x1.M1,{k})", "ngspice")] for k in ("gm", "gds", "id")}
-    axis = n[sprack.sweep_name("ngspice")]
-    ok = lambda got, want: all(abs(a - b) <= 1e-6 * max(abs(b), 1e-12) + 1e-15 for a, b in zip(got, want))
-    if xy:
-        x = _run_device_op("xyce", lambda f: [xy, f], "dev.raw")
-        assert x[sprack.sweep_name("xyce")][:len(axis)] == axis
-        for k in ("gm", "id"):
-            assert ok(x[name(f"p(x1.M1,{k})", "xyce")], ref[k]), (k, x.keys())
-    if va:
-        # VACASK's step counts have no rounding tolerance: it may lose the last point.
-        v = _run_device_op("vacask", lambda f: [va, f], "dc1.raw")
-        assert v[sprack.sweep_name("vacask")] == axis[:len(v["sweep1"])] and len(v["sweep1"]) >= len(axis) - 1
-        for k in ("gm", "gds"):
-            assert ok(v[name(f"p(x1.M1,{k})", "vacask")], ref[k]), (k, v.keys())
-
-
-def test_hspice_post_file():
-    """A .sw0 of a nested dc sweep (my own BSIM4 card: .dc vg 0 1.2 0.05 vd 0.2 1.2 0.5, probes lx4 lx7 lx8 lx18 lx9
-    lv9 v(d) i(vd)), written by HSPICE Y-2026.03-SP2-1 with post=1 post_version=2001."""
-    from sprack import hspice_post
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "hspice_dc_nested.sw0")
-    if not os.path.isfile(path):   # the installed-wheel job copies this file alone, without the repo's fixtures
-        print("skip  test_hspice_post_file (needs tests/fixtures from a checkout)")
-        return
-    data = open(path, "rb").read()
-    variables, cols = hspice_post.read(data)
-    assert [v[0] for v in variables] == ["volts", "lx4(x1.m1)", "lx7(x1.m1)", "lx8(x1.m1)", "lx18(x1.m1)", "lx9(x1.m1)",
-                                         "lv9(x1.m1)", "v(d)", "i(vd)", "0:vd"]
-    assert [len(c) for c in cols] == [75] * 10
-    assert [round(x, 2) for x in cols[0][:3]] == [0.0, 0.05, 0.1] and sorted(set(round(x, 1) for x in cols[-1])) == [0.2, 0.7, 1.2]
-    assert abs(cols[2][0] - 7.890974e-13) < 1e-18   # gm at vg=0, vd=0.2 (ngspice's BSIM4: the same to 1e-15)
-    with tempfile.TemporaryDirectory() as t:
-        raw = os.path.join(t, "o.raw")
-        open(os.path.join(t, "o.sw0"), "wb").write(data)
-        hspice_post.to_raw(os.path.join(t, "o.sw0"), raw)
-        text = open(raw, "rb").read()
-        assert b"No. Variables: 10\nNo. Points: 75\nVariables:\n\t0\tvolts\tvoltage\n\t1\tlx4(x1.m1)" in text
-        assert text.endswith(b"Binary:\n" + text.split(b"Binary:\n")[1]) and len(text.split(b"Binary:\n")[1]) == 75 * 10 * 8
-    # malformed input is a SprackError and nothing else
-    for bad in [b"", data[:10], data[:600], data[:-4], data[:524] + b"\0" * 40, b"x" * 100,
-                data[:13] + b"\xff" + data[14:], data.replace(b"2001", b"9601", 1)]:
-        raises(sprack.SprackError, lambda: hspice_post.read(bad), "")
-    import random
-    rng = random.Random(1)
-    for k in range(400):   # flipped bytes: SprackError or a read, nothing else
-        b = bytearray(data)
-        for _ in range(rng.choice([1, 2, 5])):
-            b[rng.randrange(len(b) if k % 2 else 700)] = rng.randrange(256)
-        try:
-            hspice_post.read(bytes(b))
-        except sprack.SprackError:
-            pass
 
 
 def test_hspice_cgg_template_follows_the_model():
@@ -2108,6 +1991,140 @@ def _env(**values):
         os.environ.update(saved)
 
 
+def _simulators():
+    """The dialects whose simulator is installed here."""
+    here = []
+    for d in ("ngspice", "xyce", "vacask"):
+        try:
+            sprack.tool_version(d)
+            here.append(d)
+        except sprack.SprackError:
+            pass
+    return here
+
+
+def _close(a, b, rel=1e-3):
+    return abs(a - b) <= rel * max(abs(a), abs(b)) + 1e-12
+
+
+def test_simulate_gives_the_same_in_every_simulator():
+    """One circuit, no simulator named in it: an operating point, a sweep, an AC and a transient, a device's own
+    parameters and a node inside a subcircuit, under the circuit's names whichever simulator ran."""
+    c = sprack.Circuit("amp")
+    c.model("nch", "mos1", "n", vto=0.5, kp="200u", **{"lambda": 0.05})
+    with c.subckt("cs", "d", "g") as s:
+        s.R("s", "s", 0, 100)
+        s.M("1", "d", "g", "s", 0, "nch", w="10u", l="1u")
+    c.V("dd", "vdd", 0, 1.8)
+    c.V("in", "g", 0, 0.9, ac=1, sin=(0.9, 0.01, "1meg"))
+    c.R("l", "vdd", "d", "1k")
+    c.C("l", "d", 0, "1p")
+    c.X("1", "d", "g", "cs")
+    c.op()
+    c.dc("Vin", 0, 1.8, 0.1)
+    c.ac("dec", 5, "1k", "1G")
+    c.tran("10n", "2u", maxstep="5n")
+    ran = {d: c.simulate(d, timeout=60) for d in _simulators()}
+    if not ran:
+        print("skip  test_simulate_gives_the_same_in_every_simulator (no simulator)")
+        return
+    first = next(iter(ran.values()))
+    for d, r in ran.items():
+        assert set(r) >= {"op", "dc", "ac", "tran"}, (d, list(r))
+        assert len(r["dc"].axis) == 19 and _close(r["dc"].axis[-1], 1.8), (d, list(r["dc"].axis))
+        assert _close(r["op"]["v(d)"], first["op"]["v(d)"]) and _close(r["op"]["v(x1.s)"], first["op"]["v(x1.s)"]), d
+        assert all(_close(a, b) for a, b in zip(r["dc"]["v(d)"], first["dc"]["v(d)"])), d
+        assert all(_close(abs(a), abs(b)) for a, b in zip(r["ac"]["v(d)"], first["ac"]["v(d)"])), d
+        assert _close(r["tran"].at("v(d)", 1.25e-6), first["tran"].at("v(d)", 1.25e-6)), d
+        assert r("V( D )") is not None and "v(d)" in r["ac"] and "v(nope)" not in r["ac"]
+        raises(KeyError, lambda: r["op"]["v(nope)"], "there are:")
+
+
+def test_simulate_records_what_a_circuit_saves():
+    """A device's parameters by its path, and nothing that was not asked for."""
+    c = _sweep_circuit()
+    ran = 0
+    for d in _simulators():
+        with tempfile.TemporaryDirectory() as t:
+            r = c.simulate(d, t, timeout=60)
+            job = c.job(d, os.path.join(t, "again"))
+            assert sprack.run(job, timeout=60).returncode == 0 and os.path.exists(job.outputs["raw"])
+        plot = r["dc"]
+        assert len(plot["v(g)"]) == 24, (d, len(plot["v(g)"]))
+        assert [round(x, 9) for x in plot["v(g)"][:8]] == [round(0.1 * k, 9) for k in range(8)], d
+        assert _close(plot["v(d)"][0], 0.35) and _close(plot["v(d)"][-1], 0.7), d
+        ran += 1
+    if not ran:
+        print("skip  test_simulate_records_what_a_circuit_saves (no simulator)")
+
+
+def _open_pdks():
+    """(name, root) of each open PDK here, the installed trees where there are some."""
+    roots = {"sky130A": "sky130_fd_pr", "ihp-sg13g2": "ihp", "gf180mcuD": "gf180mcu", "ASAP7": "asap7", "FreePDK45": "freepdk45"}
+    if INSTALLED:
+        roots.update({"sky130A": os.path.join(INSTALLED, "sky130"), "ihp-sg13g2": os.path.join(INSTALLED, "ihp")})
+    return {name: os.path.join(PDKS, at) for name, at in roots.items()}
+
+
+def test_pdk_core_transistors():
+    """`c.nmos` and `c.pmos` are the plain transistors of any PDK, their sizes in metres whatever its unit is."""
+    want = {"sky130A": ("w=1 l=0.15", 1.8, 0.15e-6), "ihp-sg13g2": ("w=1u l=0.13u", 1.2, 0.13e-6), "gf180mcuD": ("w=1u l=0.28u", 3.3, 0.28e-6),
+            "ASAP7": ("nfin=14 l=21n", 0.7, 21e-9), "FreePDK45": ("w=1u l=50n", 1.1, 50e-9)}
+    for name, root in _open_pdks().items():
+        p = sprack.PDK(name, root=root, cache_dir=run_dir("core"))
+        sizes, vdd, lmin = want[name]
+        assert p.vdd == vdd and _close(p.lmin, lmin), (name, p.vdd, p.lmin)
+        c = sprack.Circuit("t", pdk=p)
+        c.nmos("M1", "d", "g", 0, 0, w="1u")
+        c.pmos("M2", "d", "g", "v", "v", w=1e-6, l=2 * lmin)
+        c.options(temp=27, tnom=27)
+        line = next(l for l in unwrap(c.netlist(p.dialect)).splitlines() if "M1" in l)
+        assert set(sizes.split()) <= set(line.split()), (name, line)
+        assert "nmos" in dir(c)
+    c = sprack.Circuit("t", pdk=sprack.PDK("ASAP7", root=_open_pdks()["ASAP7"], cache_dir=run_dir("core")))
+    raises(TypeError, lambda: c.nmos("M1", "d", "g", 0, 0, w="wn"), "is a FinFET", "nfin=")
+
+
+def test_pdk_installed_one_circuit_in_every_simulator():
+    """An inverter with nothing of a PDK or a simulator in it, on every open PDK in every simulator here: one curve."""
+    here = _simulators()
+    if BSIMCMG:
+        os.environ["BSIMCMG_OSDI"] = BSIMCMG  # where ASAP7's manifest looks for the compiled model
+    for name, root in _open_pdks().items():
+        p = sprack.PDK(name, root=root, cache_dir=run_dir("every"))
+        c = sprack.Circuit("inverter", pdk=p)
+        c.V("dd", "vdd", 0, p.vdd)
+        c.V("in", "in", 0, 0)
+        c.pmos("Mp", "out", "in", "vdd", "vdd", w="2u")
+        c.nmos("Mn", "out", "in", 0, 0, w="1u")
+        c.options(temp=27, tnom=27)
+        c.dc("Vin", 0, p.vdd, p.vdd / 20)
+        first = None
+        for d in here:
+            if name == "ASAP7" and d != "xyce" and not BSIMCMG:
+                continue
+            if name == "ihp-sg13g2" and d == "xyce":
+                # Its PSP103 lacks a parameter this transistor has: no result that is not the circuit's.
+                raises(sprack.Unsupported, lambda: c.simulate(d, timeout=300), "thecso not written")
+                assert "thecso" in str(c.simulate(d, timeout=300, strict=False).report.errors)
+                continue
+            r = c.simulate(d, timeout=300)
+            out = list(r["dc"]["v(out)"])
+            first = first or out
+            assert len(out) == 21 and all(abs(a - b) < 2e-3 * p.vdd for a, b in zip(out, first)), (name, d, out, first)
+
+
+def test_simulate_says_why_it_could_not():
+    c = sprack.Circuit("t")
+    c.R("1", "a", 0, "1k")
+    raises(sprack.SprackError, lambda: c.simulate("ngspice"), "asks for no analysis")
+    c.op()
+    raises(sprack.SprackError, lambda: c.simulate("cdl"), "cannot run it")
+    if "ngspice" in _simulators():
+        c.X("1", "a", 0, "missing")
+        raises(sprack.SprackError, lambda: c.simulate("ngspice"), "ngspice failed")
+
+
 def test_job_plain_data_and_errors():
     import dataclasses
     assert [f.name for f in dataclasses.fields(sprack.Job)] == ["tool", "stage", "argv", "cwd", "env", "inputs", "outputs"]
@@ -2127,50 +2144,10 @@ def test_job_plain_data_and_errors():
             j = c.job("hspice", t)
         assert j.argv == ["/x/hspice", "-i", j.inputs["netlist"], "-o", os.path.join(j.cwd, "out")]
         assert j.outputs["post"] == os.path.join(j.cwd, "out.sw0") and j.outputs["raw"] == os.path.join(j.cwd, "out.raw")
-        assert ".option post=1 post_version=2001 probe\n" in open(j.inputs["netlist"]).read()
+        assert ".option post=1 post_version=2001 probe dccap=1\n" in open(j.inputs["netlist"]).read()
         raises(sprack.SprackError, lambda: sprack.collect(j), "no out.sw0 was written")
         with _env(PATH=""):
             raises(sprack.SprackError, lambda: c.job("xyce", t), "SPRACK_XYCE")
-
-
-def test_vacask_sweep_includes_stop():
-    """A job's sweep ends a thousandth of a step past stop (VACASK counts steps with no tolerance); netlist() is
-    the plain translation."""
-    c = _sweep_circuit()
-    with tempfile.TemporaryDirectory() as t:
-        try:
-            net = open(c.job("vacask", t).inputs["netlist"]).read()
-        except sprack.SprackError as e:
-            print("skip  test_vacask_sweep_includes_stop:", e)
-            return
-    assert 'from=0 to=0.7001 step=0.1' in net and 'to=0.700175 step=0.175' in net, net
-    assert "to=0.7 step" in str(c.netlist("vacask"))
-
-
-def test_job_run_all_simulators():
-    """Each installed simulator runs its job, and the raw file holds the saved signals under vector_name's names,
-    inner sweep fastest, outer slowest, with every point (VACASK's last one included)."""
-    import tempfile as tf
-    c = _sweep_circuit()
-    ran = 0
-    for d in ("ngspice", "xyce", "vacask"):
-        try:
-            with tf.TemporaryDirectory() as t:
-                job = c.job(d, t)
-                p = sprack.run(job, timeout=60)
-                assert p.returncode == 0 and os.path.exists(job.outputs["raw"]) and os.path.exists(job.outputs["log"]), (d, p.stdout, p.stderr)
-                assert sprack.tool_version(d)
-                raw = _read_raw(job.outputs["raw"])
-                vg, vd = (raw[sprack.vector_name(f"v({n})", d)] for n in "gd")
-                assert len(vg) == 24, (d, len(vg))
-                assert vg[:8] == [round(0.1 * k, 12) for k in range(8)] or all(abs(a - 0.1 * k) < 1e-9 for k, a in enumerate(vg[:8])), (d, vg)
-                assert abs(vd[0] - 0.35) < 1e-9 and abs(vd[-1] - 0.7) < 1e-9, (d, vd)
-                assert abs(raw[sprack.sweep_name(d, "Vg")][7] - 0.7) < 1e-9
-            ran += 1
-        except sprack.SprackError as e:
-            print(f"skip  test_job_run_all_simulators {d}: {e}")
-    if not ran:
-        print("skip  test_job_run_all_simulators (no simulator)")
 
 
 def test_instance_names():

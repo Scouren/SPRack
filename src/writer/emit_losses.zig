@@ -1,12 +1,6 @@
 //! Losses: what a written statement held and its pattern had no place
 //! for → counted (to choose between rules) and reported (once the rule
 //! is chosen), with the caveats either grammar attaches to a slot.
-//!
-//! Contents:
-//! - `pub fn lost(e: *Emit, idx: u8) Allocator.Error!bool`
-//! - `pub fn inert(e: *const Emit, key: []const u8) Allocator.Error!?[]const u8`
-//! - `pub fn lossCount(e: *Emit) Allocator.Error!usize`
-//! - `pub fn reportLosses(e: *Emit) Allocator.Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -22,7 +16,7 @@ const reasonFor = emit.reasonFor;
 pub fn lost(e: *Emit, idx: u8) Allocator.Error!bool {
     if (!e.present(idx) or e.isUsed(idx)) return false;
     // The heading alone carries nothing a foreign dialect needs.
-    if (e.foreign and std.mem.eql(u8, e.slot(idx).name, "package")) return false;
+    if (e.foreign and schema.eq(e.slot(idx).name, "package")) return false;
     // What this dialect assumes anyway need not be said.
     return !e.isImplied(idx);
 }
@@ -42,8 +36,25 @@ pub fn lossCount(e: *Emit) Allocator.Error!usize {
     return n;
 }
 
+/// The caveats on the slots a statement gives, of one written as another
+/// kind (a device as an instance of its model).
+pub fn reportGiven(e: *Emit) Allocator.Error!void {
+    if (!e.foreign) return;
+    const src: []const grammar.Caveat = if (e.sourceGrammar()) |sg| sg.caveats else &.{};
+    for ([_][]const grammar.Caveat{ e.g.caveats, src }, [_]bool{ false, true }) |cs, read|
+        for (cs) |c| {
+            if (c.read != read or c.kind != e.st.kind or c.suffix.len > 0) continue;
+            if (e.st.at(c.slot) == .none) continue;
+            e.report.add(.warning, .caveat, e.st.line, "{s}.{s}: {s}", .{
+                @tagName(e.st.kind),
+                e.slot(c.slot).name,
+                try reasonFor(e.arena, c.text, e.g.name),
+            });
+        };
+}
+
 pub fn reportLosses(e: *Emit) Allocator.Error!void {
-    reportCaveats(e);
+    try reportCaveats(e);
     if (e.lost_flags > 0) reportFlags(e);
     for (0..schema.info(e.st.kind).slots.len) |i| {
         const v = e.st.at(i);
@@ -76,7 +87,10 @@ pub fn reportLosses(e: *Emit) Allocator.Error!void {
             continue;
         }
         const why = e.g.slotAbsentReason(e.st.kind, idx);
-        e.report.add(.@"error", .loss, e.st.line, "{s}.{s} = {s} has no spelling in " ++
+        // A tolerance is no part of the circuit: how near the solution the
+        // simulator has to come, not which it is.
+        const sev: ir.Severity = if (isTolerance(e, idx)) .warning else .@"error";
+        e.report.add(sev, .loss, e.st.line, "{s}.{s} = {s} has no spelling in " ++
             "{s}{s}{s}", .{
             @tagName(e.st.kind), e.slot(idx).name, try e.describe(v), e.g.name,
             if (why != null)
@@ -88,11 +102,27 @@ pub fn reportLosses(e: *Emit) Allocator.Error!void {
     }
 }
 
+/// Is option `idx` one a simulator holds errors to (`tolerances`)?
+pub fn isTolerance(e: *const Emit, idx: u8) bool {
+    if (e.st.kind != .options) return false;
+    if (e.g.toleranceOf(idx) != null) return true;
+    const all: []const grammar.Grammar = if (e.caps) |c| c.grammars else &.{};
+    for (all) |*g| if (g.toleranceOf(idx) != null) return true;
+    return false;
+}
+
 // ---- private ----
 
-/// The target's caveats on writing a slot the rule wrote, the source's on
-/// reading it.
-fn reportCaveats(e: *Emit) void {
+/// A number the target does not take, the target's caveats on writing a slot
+/// the rule wrote, the source's on reading it.
+fn reportCaveats(e: *Emit) Allocator.Error!void {
+    if (e.foreign) for (e.g.takes) |*t| {
+        if (t.kind != e.st.kind or e.st.at(t.slot) != .num) continue;
+        if (t.has(e.st.at(t.slot).num.toFloat())) continue;
+        e.report.add(.@"error", .invalid, e.st.line, "{s}.{s} = {s}: {s}", .{
+            @tagName(t.kind), e.slot(t.slot).name, try e.describe(e.st.at(t.slot)), t.text,
+        });
+    };
     const src: []const grammar.Caveat = if (e.sourceGrammar()) |sg| sg.caveats else &.{};
     for ([_][]const grammar.Caveat{ e.g.caveats, src }, [_]bool{ false, true }) |cs, read|
         for (cs) |c| {
@@ -122,7 +152,11 @@ fn reportCaveats(e: *Emit) void {
                     .caveat,
                     e.st.line,
                     "{s}.{s}: {s}",
-                    .{ @tagName(e.st.kind), e.slot(c.slot).name, c.text },
+                    .{
+                        @tagName(e.st.kind),
+                        e.slot(c.slot).name,
+                        try reasonFor(e.arena, c.text, e.g.name),
+                    },
                 );
             }
         };

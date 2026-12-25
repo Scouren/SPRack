@@ -2,13 +2,6 @@
 //! the canonical slots: HSPICE's multi-segment `.tran`, `.sn tres= period=`,
 //! a Monte Carlo `list(...)` of trials, a percent glued to its number, and
 //! Xyce's `Yr3_cmc` modules.
-//!
-//! Contents:
-//! - `pub fn foldSegments(arena: Allocator, list: []ir.Stmt,
-//!   report: *ir.Report) Allocator.Error!void`
-//! - `pub fn foldModules(arena: Allocator, list: []ir.Stmt,
-//!   all: []const ir.Stmt) Allocator.Error!void`
-//! - `pub fn foldForms(arena: Allocator, list: []ir.Stmt, report: *ir.Report) Allocator.Error!void`
 
 const std = @import("std");
 const schema = @import("schema");
@@ -40,7 +33,7 @@ pub fn foldSegments(arena: Allocator, list: []ir.Stmt, report: *ir.Report) Alloc
 ///    one value to its lexer): the trials so numbered.
 /// Xyce's `Yr3_cmc n1 ...`: the module without its letter, and none at all
 /// where the model card the instance names says it.
-// tidy: allow(recursion) bounded by the nesting of bodies, which reading caps at ir.max_depth
+// Recursion: bounded by the nesting of bodies, which reading caps at ir.max_depth
 pub fn foldModules(arena: Allocator, list: []ir.Stmt, all: []const ir.Stmt) Allocator.Error!void {
     const mi = schema.slot(.device, "module");
     for (list) |*st| {
@@ -57,7 +50,7 @@ pub fn foldModules(arena: Allocator, list: []ir.Stmt, all: []const ir.Stmt) Allo
     }
 }
 
-// tidy: allow(recursion) bounded by the nesting of bodies, which reading caps at ir.max_depth
+// Recursion: bounded by the nesting of bodies, which reading caps at ir.max_depth
 pub fn foldForms(arena: Allocator, list: []ir.Stmt, report: *ir.Report) Allocator.Error!void {
     for (list) |*st| {
         if (st.body.len > 0) try foldForms(arena, @constCast(st.body), report);
@@ -151,7 +144,7 @@ fn startAndCeiling(
         return;
     }
     if (items.len > 0) try st.set(arena, schema.slot(.tran, "start"), items[0]);
-    // Measured (docs/verification.md 4.18): the same samples with
+    // Measured: the same samples with
     // and without it; `.option delmax` is what caps the step.
     if (items.len > 1)
         report.add(
@@ -164,7 +157,7 @@ fn startAndCeiling(
         );
 }
 
-// tidy: allow(recursion) bounded by the nesting of bodies, which reading caps at ir.max_depth
+// Recursion: bounded by the nesting of bodies, which reading caps at ir.max_depth
 fn modelType(stmts: []const ir.Stmt, name: []const u8) ?[]const u8 {
     for (stmts) |*s| {
         if (s.kind == .model and s.get("name") == .atom and std.ascii.eqlIgnoreCase(

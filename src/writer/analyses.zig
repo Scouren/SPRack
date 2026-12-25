@@ -6,26 +6,6 @@
 //!
 //! Each function is a pass of the writer (`root.zig` runs them in order):
 //! statements in, statements or report entries out.
-//!
-//! Contents:
-//! - `pub const PzForm = struct`
-//! - `pub fn anyConverted(g: *const Grammar, stmts: []const ir.Stmt) bool`
-//! - `pub fn idleCeilings(arena: Allocator, stmts: []const ir.Stmt,
-//!   report: *ir.Report) Allocator.Error![]const ir.Stmt`
-//! - `pub fn foldMaxord(arena: Allocator, g: *const Grammar, stmts: []const ir.Stmt,
-//!   report: *ir.Report) Allocator.Error![]const ir.Stmt`
-//! - `pub fn pzPorts(arena: Allocator, g: *const Grammar, origin: tables.Origin,
-//!   stmts: []const ir.Stmt, report: *ir.Report) Allocator.Error![]const ir.Stmt`
-//! - `pub fn topValue(stmts: []const ir.Stmt, slot: u8) ?Value`
-//! - `pub fn optionValue(arena: Allocator, sg: *const Grammar, stmts: []const ir.Stmt, slot: u8,
-//!   depth: u8) ?Value`
-//! - `pub fn defaultOptions(arena: Allocator, g: *const Grammar,
-//!   nl: *const ir.Netlist) Allocator.Error!?ir.Stmt`
-//! - `pub fn impliedValue(arena: Allocator, g: *const Grammar, sg: *const Grammar,
-//!   stmts: []const ir.Stmt, slot: u8, depth: u8) ?Value`
-//! - `pub fn pzForm(g: *const Grammar) ?PzForm`
-//! - `pub fn sameDialect(nl: *const ir.Netlist, g: *const grammar.Grammar) bool`
-//! - `pub fn allFrom(stmts: []const ir.Stmt, name: []const u8, tagged: *bool) bool`
 
 const std = @import("std");
 const grammar = @import("grammar");
@@ -49,13 +29,50 @@ pub const PzForm = struct { by_src: bool = false, by_sig: bool = false };
 
 /// Is there a statement a `convert` line applies to? Copying a large
 /// netlist's statement list to convert none of it costs its size again.
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn anyConverted(g: *const Grammar, stmts: []const ir.Stmt) bool {
+    if (g.converts.len == 0 and !g.poly_products and g.step_counts.len == 0) return false;
     for (stmts) |*s| {
+        if (g.poly_products and s.kind == .ctlsrc) return true;
         for (g.converts) |cv| if (cv.kind == s.kind) return true;
+        for (g.step_counts) |sc| if (sc.kind == s.kind) return true;
         if (anyConverted(g, s.body)) return true;
     }
     return false;
+}
+
+/// The statements in the shape the target can say them in: a device named by
+/// a digit with its letter before it (`digitname`), and a sweep of so many
+/// points by its step, where the target knows no number of points.
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+pub fn shaped(
+    a: Allocator,
+    g: *const Grammar,
+    stmts: []const ir.Stmt,
+) Allocator.Error![]const ir.Stmt {
+    const by_step = !g.writesSlot(.dc, schema.slot(.dc, "points"));
+    if (g.digit_letter.len == 0 and !by_step) return stmts;
+    var out: ?[]ir.Stmt = null;
+    for (stmts, 0..) |*st, i| {
+        const body = try shaped(a, g, st.body);
+        const letter = schema.letter(st.kind);
+        const name = if (letter.len > 0) st.get("name") else .none;
+        const digit = g.digit_letter.len > 0 and name == .atom and name.atom.len > 0 and
+            std.ascii.isDigit(name.atom[0]);
+        const points = by_step and st.kind == .dc and
+            (st.get("points") == .num or st.get("points2") == .num);
+        if (body.ptr == st.body.ptr and !digit and !points) continue;
+        if (out == null) out = try a.dupe(ir.Stmt, stmts);
+        const new = &out.?[i];
+        new.body = @constCast(body);
+        if (!digit and !points) continue;
+        try new.own(a);
+        if (digit) try new.set(a, schema.slotOf(st.kind, "name").?, .{
+            .atom = try std.mem.concat(a, u8, &.{ letter, name.atom }),
+        });
+        if (points) try ir.bySteps(a, new);
+    }
+    return out orelse stmts;
 }
 
 /// A `.tran` step ceiling at or above the stop time limits nothing, and in
@@ -93,8 +110,7 @@ pub fn idleCeilings(
 /// A maximum order of integration where the target has no option for it
 /// (Spectre): 1 is backward Euler, the method `euler`; 2 or more changes
 /// nothing beside the methods the target has (gear is order 2 there, and
-/// ngspice's gear of order 3 to 6 is measured to change nothing,
-/// docs/verification.md). Said as an info either way.
+/// ngspice's gear of order 3 to 6 is measured to change nothing). Said as an info either way.
 pub fn foldMaxord(
     arena: Allocator,
     g: *const Grammar,
@@ -142,7 +158,7 @@ pub fn foldMaxord(
 /// nodes are the input pair, `vol` for a voltage source and `cur` for a
 /// current source; a node pair is the one source of that kind across it.
 /// A signal-form dialect (HSPICE) takes the poles and zeros of the first
-/// node of v(a,b) only: measured, docs/verification.md.
+/// node of v(a,b) only: measured.
 pub fn pzPorts(
     arena: Allocator,
     g: *const Grammar,
@@ -253,6 +269,7 @@ pub fn defaultOptions(
 ) Allocator.Error!?ir.Stmt {
     if (nl.library or std.mem.eql(u8, nl.dialect, g.name) or !g.canWrite(.options)) return null;
     const sg = dialects.find(nl.dialect) orelse return null;
+    assert(sg != g);
     var st = try ir.newStmt(arena, .options, 0);
     var any = false;
     for (sg.implied) |im| {
@@ -260,6 +277,32 @@ pub fn defaultOptions(
         const want = optionValue(arena, sg, nl.stmts, im.slot, 0) orelse continue;
         if (impliedValue(arena, g, sg, nl.stmts, im.slot, 0)) |have| if (have.eql(want)) continue;
         try st.set(arena, im.slot, want);
+        any = true;
+    }
+    return if (any) st else null;
+}
+
+/// The tolerances the netlist's own simulator holds and the target would
+/// hold looser, in the analyses of `used`, as one statement; null when
+/// there are none. A looser one than the target's own is not stated: two
+/// simulators agree by being near the solution, not by being as far from it.
+pub fn tolerances(
+    arena: Allocator,
+    g: *const Grammar,
+    nl: *const ir.Netlist,
+    used: *const [schema.kind_count]bool,
+) Allocator.Error!?ir.Stmt {
+    if (nl.library or std.mem.eql(u8, nl.dialect, g.name) or !g.canWrite(.options)) return null;
+    const sg = dialects.find(nl.dialect) orelse return null;
+    assert(sg != g);
+    var st = try ir.newStmt(arena, .options, 0);
+    var any = false;
+    for (sg.tolerances) |t| {
+        const have = g.toleranceOf(t.slot) orelse continue;
+        if (!held(have, used) or topValue(nl.stmts, t.slot) != null) continue;
+        const n = lexer.parseNumber(arena, &sg.lex, t.value).?;
+        if (lexer.parseNumber(arena, &g.lex, have.value).?.toFloat() <= n.toFloat()) continue;
+        try st.set(arena, t.slot, .{ .num = n });
         any = true;
     }
     return if (any) st else null;
@@ -308,7 +351,7 @@ pub fn sameDialect(nl: *const ir.Netlist, g: *const grammar.Grammar) bool {
     return allFrom(nl.stmts, g.name, &tagged) and tagged;
 }
 
-// tidy: allow(recursion) bounded by the nesting of blocks, ir.max_depth
+// Recursion: bounded by the nesting of blocks, ir.max_depth
 pub fn allFrom(stmts: []const ir.Stmt, name: []const u8, tagged: *bool) bool {
     for (stmts) |*s| {
         if (s.dialect != 0) {
@@ -321,6 +364,16 @@ pub fn allFrom(stmts: []const ir.Stmt, name: []const u8, tagged: *bool) bool {
 }
 
 // ---- private ----
+
+/// Does the netlist run an analysis the tolerance is held in?
+fn held(t: *const grammar.Tolerance, used: *const [schema.kind_count]bool) bool {
+    for (used, 0..) |u, i| {
+        const kind: ir.Kind = @fromBackingInt(@intCast(i));
+        if (!u or !schema.runs(kind)) continue;
+        if (t.kinds.len == 0 or std.mem.indexOfScalar(ir.Kind, t.kinds, kind) != null) return true;
+    }
+    return false;
+}
 
 /// The voltage or current source a `.pz` names as its input, or null, with
 /// an entry, when this file has none of that name.

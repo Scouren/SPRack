@@ -1,18 +1,17 @@
 //! A statement without a body: the rule it is written by, chosen among
 //! the forms of its kind by what each loses, and the report of what that
 //! form does not carry back.
-//!
-//! Contents:
-//! - `pub fn leaf(w: *Writer, a: Allocator, st_in: *const ir.Stmt) Error!void`
 
 const std = @import("std");
 const grammar = @import("grammar");
 const schema = @import("schema");
 const ir = @import("ir");
 const output = @import("output.zig");
+const plugins = @import("plugins.zig");
 const unwritten = @import("unwritten.zig");
 const cards = @import("cards.zig");
 const selector = @import("selector.zig");
+const controlled = @import("controlled.zig");
 const instparams = @import("instparams.zig");
 const variants = @import("variants.zig");
 const rewrite = @import("rewrite.zig");
@@ -76,19 +75,15 @@ pub fn leaf(w: *Writer, a: Allocator, st_in: *const ir.Stmt) Error!void {
         );
         st = &mapped;
     }
-    var checked: ir.Stmt = undefined;
-    if (try instparams.instParams(w, a, st)) |c| {
-        checked = c;
-        st = &checked;
-    }
-    var valued: ir.Stmt = undefined;
-    if (try modelAsValue(w, a, st)) |v| {
-        valued = v;
-        st = &valued;
-    }
+    var checked = try instparams.instParams(w, a, st);
+    if (checked) |*c| st = c;
+    var valued = try modelAsValue(w, a, st);
+    if (valued) |*v| st = v;
 
     if (!w.canWriteHere(st.kind)) return notHere(w, a, st);
-    if (try apart(w, a, st) or try selector.unchosen(w, a, st)) return;
+    var parted = try apart(w, a, st);
+    if (parted == .done or try selector.unchosen(w, a, st)) return;
+    if (parted == .stmt) st = &parted.stmt;
     const choice = try choose(w, a, st);
     const rule = choice.rule orelse return noForm(w, a, st, choice.why);
     var e = choice.written orelse blk: {
@@ -138,7 +133,7 @@ fn rewritten(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!bool {
 
 /// A comment, or one blank line where the source had any.
 fn commentLine(w: *Writer, st: *const ir.Stmt) Error!void {
-    if (std.mem.eql(u8, st.raw, ir.blank_line)) {
+    if (schema.eq(st.raw, ir.blank_line)) {
         if (!w.last_blank) try w.out.writeByte('\n');
         w.last_blank = true;
         return;
@@ -174,7 +169,7 @@ fn annotationLine(w: *Writer, st: *const ir.Stmt) Error!void {
 /// the output as a comment.
 fn opaqueLine(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!void {
     assert(st.kind == .@"opaque");
-    if (std.mem.eql(u8, w.sourceOf(st), w.g.name)) {
+    if (schema.eq(w.sourceOf(st), w.g.name)) {
         // A statement the grammar names as its own is understood.
         if (w.g.ownReason(st.raw) == null) {
             if (w.kept.n == 0) w.kept.line = st.line;
@@ -184,7 +179,7 @@ fn opaqueLine(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!void {
     }
     // A region the source grammar keeps verbatim, and says why.
     if (w.caps) |c| for (c.grammars) |*sg| {
-        if (!std.mem.eql(u8, sg.name, w.sourceOf(st))) continue;
+        if (!schema.eq(sg.name, w.sourceOf(st))) continue;
         if (sg.ownReason(st.raw)) |why| return keptRefused(w, a, st, why);
         for (sg.raws) |rb| {
             if (rb.reason.len == 0 or !std.mem.startsWith(u8, st.raw, rb.open)) continue;
@@ -240,7 +235,7 @@ fn untranslated(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!void {
 fn saysAnything(st: *const ir.Stmt) bool {
     var any = false;
     for (schema.info(st.kind).slots, 0..) |sl, i| {
-        if (std.mem.eql(u8, sl.name, "package")) continue;
+        if (schema.eq(sl.name, "package")) continue;
         switch (st.at(i)) {
             .none => {},
             .list => |l| any = any or l.len > 0,
@@ -268,17 +263,20 @@ fn nameless(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!void {
 /// else unsupported.
 fn notHere(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!void {
     assert(!w.canWriteHere(st.kind));
+    if (try controlled.behavioural(w, st)) |b| return leaf(w, a, &b);
     if (w.g.absentReason(st.kind) == null) {
         if (try ir.demoteToInstance(a, st)) |inst| {
             if (w.g.canWrite(.instance)) {
                 // Written as an instance of its model: with no card for
                 // it in any file read, it reads back as a subcircuit's.
-                if (st.get("master") == .atom and !std.mem.eql(
-                    u8,
+                if (st.get("master") == .atom and !schema.eq(
                     w.sourceOf(st),
                     w.g.name,
                 )) try undeclaredModel(w, a, st);
                 w.ordinals[@backingInt(st.kind)] -= 1;
+                // What a line says of the kind is lost on the instance.
+                var e = w.emitter(a, st);
+                try e.reportGiven();
                 return leaf(w, a, &inst);
             }
         }
@@ -331,7 +329,7 @@ fn choose(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!Choice {
             if (rule.dir == .read) continue;
             if (!w.g.ruleHere(rule, w.within)) continue;
             if (spreads and w.g.isEnding(rule) != w.ending) continue;
-            if (rule.family.len > 0 and !std.mem.eql(u8, rule.family, fam) and !loose) {
+            if (rule.family.len > 0 and !schema.eq(rule.family, fam) and !loose) {
                 if (why.len == 0 and fam.len > 0)
                     why = try a.print("a model of family '{s}'", .{fam});
                 continue;
@@ -346,7 +344,7 @@ fn choose(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!Choice {
                 continue;
             }
             // The form of the model's own family, whatever a plain one keeps.
-            if (rule.family.len > 0 and std.mem.eql(u8, rule.family, fam)) {
+            if (rule.family.len > 0 and schema.eq(rule.family, fam)) {
                 best = rule;
                 if (first) written = e;
                 break;
@@ -376,6 +374,7 @@ fn choose(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!Choice {
 fn noForm(w: *Writer, a: Allocator, st: *const ir.Stmt, why: []const u8) Error!void {
     // The kind has rules here; none of them fits.
     assert(w.canWriteHere(st.kind));
+    if (try controlled.behavioural(w, st)) |b| return leaf(w, a, &b);
     for (0..schema.info(st.kind).slots.len) |i| {
         if (st.at(i) == .none) continue;
         const absent = w.g.slotAbsentReason(st.kind, @intCast(i)) orelse continue;
@@ -474,9 +473,16 @@ fn moreStatements(w: *Writer, a: Allocator, st: *const ir.Stmt, e: *Emit) Error!
 /// statement of another dialect that names no device here.
 fn unknownRefs(w: *Writer, st: *const ir.Stmt) Error!void {
     // Only a statement of another dialect is checked.
-    assert(!std.mem.eql(u8, w.sourceOf(st), w.g.name));
+    assert(!schema.eq(w.sourceOf(st), w.g.name));
     for (schema.info(st.kind).slots, 0..) |sl, i| {
         if (sl.ty != .ref or st.at(i) != .atom) continue;
+        for (w.g.takes) |*t| if (t.kind == st.kind and t.slot == i and t.names.len > 0) {
+            const name = st.at(i).atom;
+            if (w.instances.contains(name) and !t.hasName(name))
+                w.report.add(.@"error", .invalid, st.line, "{s}.{s} = {s}: {s}", .{
+                    @tagName(st.kind), sl.name, name, t.text,
+                });
+        };
         if (w.refs) |r| {
             if (r.found.contains(st.at(i).atom)) continue;
         } else if (w.instances.contains(st.at(i).atom)) continue;
@@ -498,18 +504,34 @@ fn unknownRefs(w: *Writer, st: *const ir.Stmt) Error!void {
 }
 
 /// A statement the target refuses beside one of another kind the netlist
-/// holds (`apart first second`): an error, and not written.
-fn apart(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!bool {
+/// holds (`apart first second`): an error, and not written. With a slot
+/// (`apart ac options.method`), the statement without it.
+fn apart(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!plugins.WithModule {
+    var without: ?ir.Stmt = null;
     for (w.g.aparts) |p| {
         if (p.second != st.kind or !w.used[@backingInt(p.first)]) continue;
+        if (p.slot) |slot| {
+            assert(slot < schema.info(st.kind).slots.len);
+            if (st.at(slot) == .none or std.mem.eql(u8, w.sourceOf(st), w.g.name)) continue;
+            if (without == null) {
+                without = st.*;
+                try without.?.own(a);
+            }
+            if (without.?.at(slot) == .none) continue;
+            try without.?.set(a, slot, .none);
+            w.report.add(.warning, .loss, st.line, "{s}.{s} is not written beside {s}: {s}", .{
+                @tagName(st.kind), schema.info(st.kind).slots[slot].name, @tagName(p.first), p.text,
+            });
+            continue;
+        }
         w.report.add(.@"error", .unsupported, st.line, "{s} beside {s}: {s}; the {s} is " ++
             "not written", .{
             @tagName(st.kind), @tagName(p.first), p.text, @tagName(st.kind),
         });
         try output.comment(w, try a.print("[sprack] not written: {s}", .{@tagName(st.kind)}));
-        return true;
+        return .done;
     }
-    return false;
+    return if (without) |st_without| .{ .stmt = st_without } else .keep;
 }
 
 /// A resistor or capacitor of another dialect whose value is a model name
@@ -535,7 +557,7 @@ fn modelOrParam(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!void {
 /// name is a model's: `modelOrParam`).
 fn modelAsValue(w: *Writer, a: Allocator, st: *const ir.Stmt) Error!?ir.Stmt {
     if (st.kind != .resistor and st.kind != .capacitor) return null;
-    if (std.mem.eql(u8, w.sourceOf(st), w.g.name)) return null;
+    if (schema.eq(w.sourceOf(st), w.g.name)) return null;
     const master = st.get("master");
     // Both kinds have their value (r, c) after the two nodes, and a master.
     const vi = 3;
