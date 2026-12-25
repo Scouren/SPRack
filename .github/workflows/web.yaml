@@ -28,17 +28,37 @@ jobs:
         id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
-      # mdBook from the nixpkgs the flake pins. The site URL is where Pages
-      # serves the book; only the 404 page needs it.
+      # The book is the README, the pages of docs/ and ISSUES.md; its contents
+      # are listed here. mdBook is from the nixpkgs the flake pins. The site URL
+      # is where Pages serves the book; only the 404 page needs it.
       - name: Build the book
         env:
+          MDBOOK_BOOK__TITLE: SPRack
           MDBOOK_OUTPUT__HTML__SITE_URL: ${{ steps.pages.outputs.base_path }}/
-        run: nix shell --inputs-from . nixpkgs#mdbook --command mdbook build docs
+        run: |
+          mkdir site
+          cp -r docs site/src
+          cp ISSUES.md CHANGELOG.md site/src/
+          sed -e 's#(docs/examples)#(https://github.com/${{ github.repository }}/tree/main/docs/examples)#' -e 's#(docs/#(#g' README.md > site/src/index.md
+          sed -i 's#(\.\./ISSUES\.md#(ISSUES.md#g' site/src/*.md
+          cat > site/src/SUMMARY.md <<'EOF'
+          [SPRack](index.md)
+
+          - [Command line](cli.md)
+          - [Python](python.md)
+          - [Simulators](simulators.md)
+          - [PDKs](pdks.md)
+          - [Adding a simulator](adding-a-simulator.md)
+          - [The .spgrammar reference](grammar-reference.md)
+          - [What simulators get wrong](ISSUES.md)
+          - [Changelog](CHANGELOG.md)
+          EOF
+          nix shell --inputs-from . nixpkgs#mdbook --command mdbook build site
 
       - name: Upload the book
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: docs/book
+          path: site/book
 
   deploy:
     needs: build

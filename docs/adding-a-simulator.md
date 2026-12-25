@@ -148,7 +148,7 @@ rc.sp	4	0	1	0	0	0	0	0	0	0	0	0	0	0	0
 The fourth column is `same`. It must be 1: what Mini's rules write, Mini's
 rules read back as the same circuit. A 0 with no error counted in the later
 columns means a rule writes something it cannot read; fix the rule. (The
-[columns](cli.md#audit) are on the command-line page.)
+[columns](cli.md#checking-a-translation) are on the command-line page.)
 
 ## 4. Blocks
 
