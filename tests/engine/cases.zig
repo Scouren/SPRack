@@ -423,7 +423,7 @@ const whole = [_]Case{
         ,
         .said =
         \\warning[synthesized]: line 3: vsource: xyce needs 'sinedc' but the source gave none; wrote 0
-        \\error[unsupported]: line 4: analysis 'pss' cannot be written for xyce: Xyce has no periodic steady-state (shooting) analysis; its periodic analyses are .HB and .MPDE. Dialects that define it: hspice, spectre, vacask
+        \\error[unsupported]: line 4: analysis 'pss' cannot be written for xyce: Xyce has no periodic steady-state (shooting) analysis; its periodic analyses are .HB and .MPDE. Dialects that define it: espice, hspice, spectre, vacask
         \\
         ,
     },

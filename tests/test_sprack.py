@@ -36,7 +36,7 @@ def test_translate():
     assert "R1 (a 0) resistor r=1m\n" in out and "tran1 tran step=1n stop=1u\n" in out
     assert out.report == []
     e = raises(sprack.Unsupported, lambda: sprack.translate("t\n.pz a 0 b 0 vol pz\n.end\n", frm="ngspice", to="xyce"),
-               "Xyce has no pole-zero analysis", "Dialects that define it: hspice, ngspice, spectre")
+               "Xyce has no pole-zero analysis", "Dialects that define it: espice, hspice, ngspice, spectre")
     assert "not written: analysis 'pz'" in e.text and e.report.errors[0].code == "unsupported"
     lax = sprack.translate("t\n.pz a 0 b 0 vol pz\n.end\n", frm="ngspice", to="xyce", strict=False)
     assert len(lax.report.errors) == 1
@@ -111,7 +111,7 @@ def test_vocabulary_is_closed():
     assert sprack.can_write("tran", "vacask") and not sprack.can_write("pz", "xyce")
     assert "Xyce has no pole-zero analysis" in sprack.why_not("pz", "xyce")
     assert sprack.why_not("tran", "xyce") is None
-    assert set(sprack.DIALECTS) == {"ngspice", "hspice", "xyce", "spectre", "vacask", "ltspice"} and set(sprack.FORMATS) == {"cdl", "verilog"}
+    assert set(sprack.DIALECTS) == {"ngspice", "hspice", "xyce", "spectre", "vacask", "ltspice", "espice"} and set(sprack.FORMATS) == {"cdl", "verilog"}
     c2 = sprack.Circuit("t")
     c2.B("1", "out", 0, v="v(inp)*2 + ln(k)")
     c2.global_("vdd", "vss")
@@ -1994,7 +1994,7 @@ def _env(**values):
 def _simulators():
     """The dialects whose simulator is installed here."""
     here = []
-    for d in ("ngspice", "xyce", "vacask"):
+    for d in ("ngspice", "xyce", "vacask", "espice"):
         try:
             sprack.tool_version(d)
             here.append(d)
@@ -2151,6 +2151,10 @@ def test_job_plain_data_and_errors():
         raises(sprack.SprackError, lambda: sprack.collect(j), "no out.sw0 was written")
         with _env(PATH=""):
             raises(sprack.SprackError, lambda: c.job("xyce", t), "SPRACK_XYCE")
+            raises(sprack.SprackError, lambda: c.job("espice", t), "$SPRACK_CIRCUIT_SPICE")
+        with _env(SPRACK_CIRCUIT_SPICE="/x/circuit-spice"):
+            j = c.job("espice", t)
+        assert j.argv == ["/x/circuit-spice", j.inputs["netlist"], f"out={j.outputs['raw']}", "format=raw"]
 
 
 def test_instance_names():

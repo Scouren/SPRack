@@ -37,6 +37,7 @@ test "what each simulator calls a node, a current and a device's parameter" {
     const asked = [_][]const u8{ "v(x1.n)", "i(vd)", "p(x1.m1,gm)" };
     inline for (.{
         .{ "ngspice", [_][]const u8{ "v(x1.n)", "i(vd)", "@m.x1.m1[gm]" } },
+        .{ "espice", [_][]const u8{ "v(x1.n)", "i(vd)", "@x1.m1[gm]" } },
         .{ "xyce", [_][]const u8{ "V(X1:N)", "I(VD)", "N(X1:M1:GM)" } },
         .{ "vacask", [_][]const u8{ "x1:n", "vd:flow(br)", "x1:m1.gm" } },
         .{ "spectre", [_][]const u8{ "x1.n", "vd:p", "x1.m1:gm" } },
@@ -68,12 +69,14 @@ test "ngspice's sweep of a resistor is a dc plot by its title" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
-    const file = "Title: t\nPlotname: DC transfer characteristic\nFlags: real\nNo. Variables: 2\nNo. Points: 2\n" ++
-        "Variables:\n\t0\tres-sweep\tvoltage\n\t1\tv(b)\tvoltage\nValues:\n 0\t1e3\n\t0.5\n 1\t3e3\n\t0.75\n";
-    const plots = try sprack.results.read(a, sprack.find("ngspice").?, file);
-    try testing.expectEqualStrings("dc", plots[0].kind);
-    try testing.expectEqualStrings("sweep", plots[0].names[0]);
-    try testing.expectEqualSlices(f64, &.{ 1e3, 3e3, 0.5, 0.75 }, plots[0].data);
+    inline for (.{ .{ "espice", "rload" }, .{ "ngspice", "res-sweep" } }) |row| {
+        const file = "Title: t\nPlotname: DC transfer characteristic\nFlags: real\nNo. Variables: 2\nNo. Points: 2\n" ++
+            "Variables:\n\t0\t" ++ row[1] ++ "\tvoltage\n\t1\tv(b)\tvoltage\nValues:\n 0\t1e3\n\t0.5\n 1\t3e3\n\t0.75\n";
+        const plots = try sprack.results.read(a, sprack.find(row[0]).?, file);
+        try testing.expectEqualStrings("dc", plots[0].kind);
+        try testing.expectEqualStrings("sweep", plots[0].names[0]);
+        try testing.expectEqualSlices(f64, &.{ 1e3, 3e3, 0.5, 0.75 }, plots[0].data);
+    }
 }
 
 test "HSPICE's POST file: an outer sweep is a plot for each of its values" {

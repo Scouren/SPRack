@@ -65,6 +65,7 @@ test "xyce: a tolerance is three options, and vntol, trtol and chgtol are none" 
             var stmts = [_]ir.Stmt{st};
             const nl: ir.Netlist = .{ .title = "t", .dialect = "sprack", .stmts = &stmts };
             var rr: ir.Report = .init(a);
+            errdefer std.debug.print("\n{s}: no report has: {s}\n", .{ g.name, no.reason });
             var w: std.Io.Writer.Allocating = .init(a);
             try sprack.write(a, g, &w.writer, &nl, &rr);
             const sev: ir.Severity = if (no.kind == .options) .warning else .@"error";

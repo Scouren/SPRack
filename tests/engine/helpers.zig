@@ -8,7 +8,7 @@ const ir = sprack.ir;
 const schema = sprack.schema;
 const Arena = std.heap.ArenaAllocator;
 
-pub const dialects = [_][]const u8{ "ngspice", "hspice", "spectre", "vacask", "xyce", "ltspice", "cdl" };
+pub const dialects = [_][]const u8{ "ngspice", "hspice", "spectre", "vacask", "xyce", "ltspice", "espice", "cdl" };
 
 /// Dialects only written, never read (structural Verilog): tested by what
 /// they write.
@@ -159,6 +159,28 @@ pub const core_ltspice =
     \\.end
 ;
 
+pub const core_espice =
+    \\Core test circuit
+    \\# comment line
+    \\.param rload=2k cval=10p
+    \\.subckt rcdiv in out vss r1=1k r2=1k
+    \\R1 in out r1 $ a bare name is a parameter
+    \\R2 out vss {r2}
+    \\C1 out vss 1.5p
+    \\.ends
+    \\V1 in 0 dc 1 ac 1 pulse(0 1.8 1n 100p 100p 5n 10n)
+    \\I1 0 out 1m ; one milliamp
+    \\X1 in out 0 rcdiv r1=1meg r2='rload*2'
+    \\Cl out 0 {cval}
+    \\Ll out 0 10n
+    \\.op
+    \\.dc V1 0 1.8 0.1
+    \\.ac dec 10 1 1g
+    \\.tran 10p 20n
+    \\.noise v(out) V1 dec 10 1k 1meg
+    \\.end
+;
+
 // CDL is connectivity only: the circuit without its sources and analyses.
 pub const core_cdl =
     \\* Core test circuit
@@ -179,6 +201,7 @@ pub const core_cdl =
 pub fn sample(name: []const u8) []const u8 {
     if (std.mem.eql(u8, name, "ngspice")) return core_ngspice;
     if (std.mem.eql(u8, name, "ltspice")) return core_ltspice;
+    if (std.mem.eql(u8, name, "espice")) return core_espice;
     if (std.mem.eql(u8, name, "cdl")) return core_cdl;
     if (std.mem.eql(u8, name, "hspice")) return core_hspice;
     if (std.mem.eql(u8, name, "xyce")) return core_xyce;

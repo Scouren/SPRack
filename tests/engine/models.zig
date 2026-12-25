@@ -122,11 +122,13 @@ test "a MESA or an HFET card keeps its level: each is a model of its own" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
-    for ([_][]const u8{ "nmf level=2", "nmf level=3", "nmf level=4 vto=-1", "nhfet level=5", "nhfet level=6 vto=0.1", "phfet level=6" }) |card| {
-        var r: ir.Report = .init(a);
-        const out = try tr(a, "ngspice", "ngspice", try a.print("t\n.model zm {s}\n.end\n", .{card}), &r);
-        try has(out, try a.print(".model zm {s}\n", .{card}));
-        try testing.expectEqual(0, r.count(.@"error") + r.countCode(.oneway) + r.countCode(.loss));
+    for ([_][2][]const u8{ .{ "ngspice", "ngspice" }, .{ "ngspice", "espice" }, .{ "espice", "ngspice" } }) |way| {
+        for ([_][]const u8{ "nmf level=2", "nmf level=3", "nmf level=4 vto=-1", "nhfet level=5", "nhfet level=6 vto=0.1", "phfet level=6" }) |card| {
+            var r: ir.Report = .init(a);
+            const out = try tr(a, way[0], way[1], try a.print("t\n.model zm {s}\n.end\n", .{card}), &r);
+            try has(out, try a.print(".model zm {s}\n", .{card}));
+            try testing.expectEqual(0, r.count(.@"error") + r.countCode(.oneway) + r.countCode(.loss));
+        }
     }
 }
 

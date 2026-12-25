@@ -1,0 +1,682 @@
+# ESpice
+#
+# The netlist language circuit-spice reads: ngspice's, as ESpice has it. The
+# guide in the engine's repository (docs/frontend/) is its specification and
+# circuit-spice the judge: every line below was run in it on circuits whose
+# answer is known by hand or from ngspice 47, and tests/espice.py holds them.
+# Where the guide has two forms of one thing, the one it teaches is written
+# and the other is read.
+#
+# It has no control language, no code models and no Verilog-A at run time,
+# and it refuses what it does not know instead of leaving it out. Its own are
+# .step, .mc, .fft, .trannoise and the periodic analyses (.pss, .hb and those
+# about them).
+#
+# What the engine is about to get is marked NOT YET: its line is there, and
+# turning it on is taking away the one that says no.
+
+dialect espice
+
+lexer
+  case      insensitive
+  title     yes
+  comment   line "*" "#"
+  annotation "*@"          # a line a tool reads (cktImg's `*@ order m1 m2`), whole, in its scope
+  comment   tail "$" ";" "//"
+  continue  lead "+"       # no `\` at the end of a line: the next one is refused as an element
+  parens    space
+  expr      "{" "}"
+  expr      "'" "'"
+  expr      after-equals
+  quotes    '"' expr-in-values     # .param t="a*3", r1 n 0 "2*rv" and r="2*rv" are expressions
+  values    idents         # a bare name is a parameter: r1 in out rtop
+  scale     meg=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
+  oddscale  mil=25.4e-6
+  units     ignore
+  end       ".end"
+end
+
+verilog-a none : ESpice runs the Verilog-A models compiled into it when it is built (-Dmodels= of its build); no line of a netlist loads one
+verilog   none : ESpice runs no digital Verilog
+
+# ---- structure ----
+
+block subckt
+  open   ".subckt" name ports* ( {...params} | "params:" {...params} ) -inline -dirs
+  close  ".ends" [name]
+end
+
+# As ngspice, measured: a subcircuit reads its caller's w before the netlist's.
+lookup own caller top
+# With m=2 on a device and m=3 on the call of its subcircuit there are 6 of it,
+# which is what SPRack takes for granted, so there is no `multiplier` line.
+
+block libsection
+  open   ".lib" name
+  close  ".endl" [name]
+end
+
+block cond_if
+  open   ".if" cond...
+  close  ".endif"
+end
+rule  cond_elif = ".elseif" cond...
+rule  cond_else = ".else"
+caveat cond_if cond : ESpice decides an .if once for the whole netlist: it refuses a condition on a parameter of the subcircuit the .if stands in, which differs from call to call
+
+rule  func      = ".func" name ~"(" ( args )*~"," ~")" expr
+read  func      = ".func" name args* "=" expr
+read  func      = ".param" name args+ "=" expr
+rule  param     = ".param" {...params}
+read  param     = ".params" {...params}
+read  param     = ".parameter" {...params}
+read  param     = ".parameters" {...params}
+rule  global    = ".global" nodes+
+rule  include   = ".include" path
+read  include   = ".inc" path
+read  include   = ".incl" path
+rule  lib       = ".lib" path section
+rule  model     = ".model" name type {...params?}
+no hdl    : ESpice runs the Verilog-A models compiled into it when it is built (-Dmodels= of its build); no line of a netlist loads one
+no script : ESpice sets a .control block aside with a warning; its analyses and outputs are netlist lines
+raw ".control" ".endc" : ESpice does not run a .control block, it sets it aside with a warning
+no simctl : ESpice has no control language besides its dot cards
+read  csparam   = ".csparam" {...params}
+inert csparam : only a control script reads a .csparam vector, and {to} is given none; ESpice reads the line and does nothing with it
+
+# ---- options and starts ----
+
+rule  options   = ".temp" temp
+rule  options   = ".option" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+read  options   = ".options" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+read  options   = ".opt" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+read  options   = ".opts" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+enum options method : trap=trap trap=trapezoidal gear=gear
+takes options maxord >= 2 : ESpice integrates a transient at order two alone
+implied options tnom = 27
+implied options temp = 27
+implied options gmin = 1e-12
+tolerances
+  reltol = 1e-3
+  abstol = 1e-12
+  vntol  = 1e-6
+  chgtol = 1e-14
+  trtol  = 7
+end
+inert options klu sparse acct noacct numdgt nopage list node nomod opts post probe ingold filetype : ESpice reads it for ngspice's sake; no answer of it depends on it
+inert options in out : .width sets the columns of printed output, and ESpice prints no table
+
+rule  ic        = ".ic" { v(*)=values }
+read  ic        = ".dcvolt" { v(*)=values }
+rule  nodeset   = ".nodeset" { v(*)=values }
+# Measured: 1 nF at .ic v(b)=0.25 under 1 V is at 1 V in .op, and starts a
+# .tran at 0.25 V, held there while the rest is solved.
+initial ic tran : ESpice starts a .tran from an .ic, and .op, .dc and .ac take none
+initial uic : ESpice starts a device from its ic= in a .tran with UIC alone
+
+# ---- outputs ----
+
+rule  save      = ".save" signals+
+rule  print     = ( style:".print"=print | style:".plot"=plot | style:".probe"=probe ) [analysis] signals+
+caveat print style : ESpice reads the line and prints nothing: its output file has every node, or what .save names
+
+# Measurements in their common forms, so that the probes and numbers in them
+# are translated; anything else (trig at=, min_at, max_at) is carried as text.
+rule  measure   = ( ".meas" | ".measure" ) analysis name op:"trig"=trig trig { val=trigval td=trigtd rise=trign@trigedge:rise fall=trign@trigedge:fall cross=trign@trigedge:cross } "targ" targ { val=targval td=targtd rise=targn@targedge:rise fall=targn@targedge:fall cross=targn@targedge:cross }
+rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"find"=find | op:"deriv"=deriv | op:"derivative"=deriv ) out "when" when ~"=" whenval { td=whentd rise=whenn@whenedge:rise fall=whenn@whenedge:fall cross=whenn@whenedge:cross }
+rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"find"=find | op:"deriv"=deriv | op:"derivative"=deriv ) out { at=at! }
+rule  measure   = ( ".meas" | ".measure" ) analysis name op:"when"=when when ~"=" whenval { td=whentd rise=whenn@whenedge:rise fall=whenn@whenedge:fall cross=whenn@whenedge:cross }
+rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"avg"=avg | op:"rms"=rms | op:"max"=max | op:"min"=min | op:"pp"=pp | op:"integ"=integ | op:"integral"=integ ) out { from=from to=to }
+rule  measure   = ( ".meas" | ".measure" ) analysis name op:"param"=param ~"=" expr
+rule  measure   = ( ".meas" | ".measure" ) analysis name spec...
+caveat measure spec : carried as text: the probes, expressions and numbers in it were not translated
+
+signals
+  vdiff = "v(%,%)"
+  v     = "v(%)"
+  i     = "i(%)"
+  vdb   = "vdb(%)"
+  vm    = "vm(%)"
+  vp    = "vp(%)"
+  vr    = "vr(%)"
+  vi    = "vi(%)"
+  all   = "all"
+  i     = "%#branch"
+  # A value inside a device, @m1[gm]; in a subcircuit @x1.m1[gm] (ngspice's
+  # @m.x1.m1[gm] is read by ESpice too).
+  p     = "@%[%]"
+  expr  = "par('%')"
+end
+
+# ---- devices ----
+
+# The model before the value or after it.
+rule  resistor  = name~"R" pos neg [r] [master] { r=r ...params }
+read  resistor  = name~"R" pos neg master r {...params}
+rule  capacitor = name~"C" pos neg [c] [master] { c=c ...params }
+read  capacitor = name~"C" pos neg master c {...params}
+rule  inductor  = name~"L" pos neg [l] [master] { l=l ...params }
+read  inductor  = name~"L" pos neg master l {...params}
+rule  mutual    = name~"K" l1 l2 k
+read  mutual    = name~"K" l1 l2 { k=k! }
+# The waveform of a V or I source; vsource and isource share these slots.
+define wave = ( wave:"pulse" ~"(" val0 val1 [delay [rise [fall [width [period]]]]] ~")" | wave:"sin"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" | wave:"exp" ~"(" val0 val1 [td1 [tau1 [td2 [tau2]]]] ~")" | wave:"pwl" ~"(" pwl+ ~")" )
+rule  vsource   = name~"V" pos neg [ ["dc"] dc ] [ "ac" acmag [acphase] ] [ <wave> ] [ "portnum" portnum [ "z0" z0 ] ] {...params}
+read  vsource   = name~"V" pos neg [ ["dc"] dc ] [ <wave> ] [ "ac" acmag [acphase] ] [ "portnum" portnum [ "z0" z0 ] ] {...params}
+read  vsource   = name~"V" pos neg "ac" acmag [acphase] "dc" dc [ <wave> ] [ "portnum" portnum [ "z0" z0 ] ] {...params}
+read  vsource   = name~"V" pos neg [ { dc=dc ac=acmag } ] [ ( "ac" acmag [acphase] | acmag:"ac"=1 ) ] [ <wave> ] [ "portnum" portnum [ "z0" z0 ] ] {...params}
+rule  isource   = name~"I" pos neg [ ["dc"] dc ] [ "ac" acmag [acphase] ] [ <wave> ] {...params}
+read  isource   = name~"I" pos neg [ ["dc"] dc ] [ <wave> ] [ "ac" acmag [acphase] ] {...params}
+read  isource   = name~"I" pos neg "ac" acmag [acphase] "dc" dc [ <wave> ] {...params}
+read  isource   = name~"I" pos neg [ { dc=dc ac=acmag } ] [ ( "ac" acmag [acphase] | acmag:"ac"=1 ) ] [ <wave> ] {...params}
+no isource portnum : a port of ESpice is a voltage source
+no vsource wave : ESpice has the shapes PULSE, SIN, EXP and PWL; write another one as a PWL
+no isource wave : ESpice has the shapes PULSE, SIN, EXP and PWL; write another one as a PWL
+no vsource count : ESpice has no pulse of a number of periods; write one as a PWL
+no isource count : ESpice has no pulse of a number of periods; write one as a PWL
+no vsource repeat : ESpice does not repeat a PWL; write its periods out, or a PULSE
+no isource repeat : ESpice does not repeat a PWL; write its periods out, or a PULSE
+inert vsource distof1 distof1ph distof2 distof2ph : only .disto reads it, and {to} has none
+inert isource distof1 distof1ph distof2 distof2ph : only .disto reads it, and {to} has none
+
+# Formulas: of voltages alone, and with no time in them.
+rule  bsource   = name~"B" pos neg { v=v i=i ...params }
+rule  bsource   = name~"E" pos neg { value=v! ...params }
+rule  bsource   = name~"G" pos neg { value=i! ...params }
+read  bsource   = name~"E" pos neg { vol=v! ...params }
+read  bsource   = name~"G" pos neg { cur=i! ...params }
+rule  vcvs      = name~"E" pos neg cpos cneg gain
+rule  vccs      = name~"G" pos neg cpos cneg gm {...params}
+rule  cccs      = name~"F" pos neg vsrc gain {...params}
+rule  ccvs      = name~"H" pos neg vsrc gain
+no ctlsrc : ESpice has linear controlled sources and formulas of voltages; a polynomial or a table is written as a formula, and a Laplace transform or poles have none
+rule  diode     = name~"D" pos neg master [area] { area=area ...params? }
+rule  bjt       = name~"Q" c b e [s] master [area] { area=area ...params? }
+no bjt tj : no bipolar transistor of ESpice names its temperature as a node; its VBIC does not heat itself
+rule  mosfet    = name~"M" d g s b master {...params}
+# Three-terminal power MOSFETs (VDMOS) have no bulk node.
+rule  mosfet    = name~"M" d g s master {...params}
+rule  jfet      = name~"J" d g s master [area] { area=area ...params }
+rule  mesfet    = name~"Z" d g s master [area] { area=area ...params }
+rule  vswitch   = name~"S" pos neg cpos cneg master [ ( state:"on" | state:"off" ) ]
+rule  cswitch   = name~"W" pos neg vsrc master [ ( state:"on" | state:"off" ) ]
+# The uniform RC line, a ladder of resistors and capacitors as in ngspice.
+rule  lossyline[urc] = name~"U" nodes+ master {...params}
+# NOT YET: the lines with inductance. For T, take away `no tline`.
+# rule  tline     = name~"T" p1 n1 p2 n2 { z0=z0 td=td f=f nl=nl ...params }
+no tline : ESpice has no T line in the engine yet
+# NOT YET: O, Y and P. Take away the `no model` line of each.
+# rule  lossyline[ltra] = name~"O" nodes+ master {...params}
+# rule  lossyline[txl]  = name~"Y" nodes+ master {...params}
+# rule  lossyline[cpl]  = name~"P" nodes+ master {...params}
+no model ltra : ESpice has no lossy line with inductance (O) in the engine yet; an RC line is a U with a urc model
+no model txl  : ESpice has no lossy line with inductance (Y) in the engine yet; an RC line is a U with a urc model
+no model cpl  : ESpice has no coupled lines (P) in the engine yet
+no model rlgc : ESpice has no W line in the engine yet
+read  instance  = name~"X" nodes+ master "params:" {...params}
+rule  instance  = name~"X" nodes+ master {...params}
+no device  : ESpice has no N element: a Verilog-A model built into it is a type or a level of an M, Q or D card
+no xspice  : ESpice has no XSPICE code models
+no relay   : ESpice has no relay element; a voltage-controlled switch (S) with a sw model is the closest form
+inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
+
+# The parameters each device takes, by canonical (ngspice) name: a deck with
+# one a line. One a netlist brings that a table lacks is a loss. A MOSFET's
+# and a MESFET's hang on the model, and ESpice refuses one its model lacks.
+# NOT YET: ic= under UIC. ESpice refuses it there; take away `without ic`.
+params resistor
+  same bv_max dtemp l m scale tc2 temp w
+  tc1   = tc1 tc
+  noisy = noisy noise
+end
+params capacitor
+  same bv_max dtemp ic l m q scale tc1 tc2 temp w
+end
+params inductor
+  same dtemp ic m nt scale tc1 tc2 temp
+end
+params vsource
+  same td
+end
+params isource
+  same m td
+end
+params diode
+  same area dtemp ic l lm lp m off perim pj temp w wm wp
+end
+params bjt
+  same area areab areac dtemp ic m off temp
+end
+params jfet
+  same area dtemp ic m off temp
+end
+inert diode off : OFF only sets where the operating point is searched from; the solution is the same
+inert bjt off : OFF only sets where the operating point is searched from; the solution is the same
+inert jfet off : OFF only sets where the operating point is searched from; the solution is the same
+inert mosfet off : OFF only sets where the operating point is searched from; the solution is the same
+inert mesfet off : OFF only sets where the operating point is searched from; the solution is the same
+
+# What a source means by a value left out or, where the slot says =0, given as
+# 0; measured, as in ngspice 47. A PULSE of five numbers has a width of 0, one
+# of four or fewer stays up to the end of the run: so one of another dialect is
+# written with its edges and its width.
+default vsource rise wave=pulse : tran.step
+default isource rise wave=pulse : tran.step
+default vsource fall wave=pulse : tran.step
+default isource fall wave=pulse : tran.step
+default vsource width wave=pulse : tran.stop
+default isource width wave=pulse : tran.stop
+omitted vsource td1=0 wave=exp : tran.step zero 1e-18
+omitted isource td1=0 wave=exp : tran.step zero 1e-18
+omitted vsource tau1=0 wave=exp : tran.step
+omitted isource tau1=0 wave=exp : tran.step
+omitted vsource td2=0 wave=exp : td1 + tran.step
+omitted isource td2=0 wave=exp : td1 + tran.step
+omitted vsource tau2=0 wave=exp : tran.step
+omitted isource tau2=0 wave=exp : tran.step
+omitted vsource width wave=pulse : 0 given fall
+omitted isource width wave=pulse : 0 given fall
+omitted vsource freq=0 wave=sine : 1 / tran.stop
+omitted isource freq=0 wave=sine : 1 / tran.stop
+# Measured, a sine and a pulse each with a DC value and without one.
+wavedc start : a source with no DC value is its waveform's at time 0
+
+# ---- analyses ----
+
+rule  op        = ".op"
+no op times : ESpice's .op is the operating point at rest; it takes no times of a transient
+rule  tf        = ".tf" "v" ~"(" out ~")" src
+rule  tf        = ".tf" "i" ~"(" iout ~")" src
+# A source, a resistor, a capacitor, a coil, a parameter or the temperature.
+define what  = ( var:"temp" | src | param )
+define what2 = ( var2:"temp" | src2 | param2 )
+rule  dc        = ".dc" <what> start stop step [ <what2> start2 stop2 step2 ]
+no dc sweep  : ESpice's .dc goes by a step; for DEC, OCT or a list put a .step around an .op
+no dc sweep2 : ESpice's .dc goes by a step; for DEC, OCT or a list put a .step around it
+no dc values : ESpice's .dc goes by a step; for a list put a .step around an .op
+enum dc var  : temp=temp
+rule  ac        = ".ac" ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
+no ac values : ESpice's .ac takes a sweep, not a list of frequencies
+# A bare name is a value, so UIC is looked for first.
+read  tran      = ".tran" step stop skip_dc:"uic"=yes
+read  tran      = ".tran" step stop start skip_dc:"uic"=yes
+rule  tran      = ".tran" step?'$stop/1000' stop [ start?0 [maxstep] ] [ skip_dc:"uic"=yes ]
+rule  noise     = ".noise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop -interval
+read  noise     = ".noise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop interval
+inert noise interval : ngspice's last number of a .noise only says how often the part of each device is written; ESpice writes all of them
+rule  pz        = ".pz" in_pos in_neg out_pos out_neg transfer:"vol" ( find:"pol" | find:"zer" | find:"pz" )
+rule  pz        = ".pz" out src
+no pz transfer : ESpice's .pz is of a transfer from a voltage source, `vol`
+rule  sens      = ".sens" out
+rule  four      = ".four" freq signals+
+rule  sp        = ".sp" ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
+no sp values : ESpice's .sp takes a sweep, not a list of frequencies
+rule  fft       = ".fft" out { np=np start=start from=start stop=stop to=stop window=window alfa=alfa format=format freq=freq }
+enum  fft window : rect=rect bart=bart hann=hann hamm=hamm black=black harris=harris kaiser=kaiser
+enum  fft format : norm=norm unorm=unorm
+no fft fmin : ESpice's .fft writes every bin
+no fft fmax : ESpice's .fft writes every bin
+no noise ref : ESpice takes the noise at one node, against ground
+no tf ref    : ESpice takes the transfer to one node, against ground
+implied noise ref = 0
+implied tf ref = 0
+
+# The periodic steady state. .PSS steps through one period, .HB solves for
+# harmonics, and .HBAC and .HBNOISE are about the .HB above them; .PAC and
+# .PNOISE name the tone themselves.
+rule  pss       = ".pss" fund [harms]
+caveat pss harms : ESpice's number is of the time steps in a period (256 unless given), as HSPICE's NHARMS of a .SN is, not of the harmonics that are kept
+takes pss harms whole >= 8 : ESpice computes a period in 8 steps or more
+rule  hb        = ".hb" freqs#1 [harms#1]
+read  hb        = ".hb" { tones=freqs! nharms=harms }
+no hb freqs  : ESpice's .hb takes one tone
+rule  pac       = engine:".hbac"=hb ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
+rule  pac       = ".pac" fund ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [harms]
+rule  pnoise    = engine:".hbnoise"=hb "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
+rule  pnoise    = ".pnoise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop fund
+no pnoise ref  : ESpice takes the noise at one node, against ground
+no pnoise band : ESpice refers a periodic noise to its output alone
+implied pnoise ref = 0
+rule  trannoise = ".trannoise" "v" ~"(" out ~")" { time=time ...params }
+no trannoise ref : ESpice takes the noise at one node, against ground
+no trannoise samples : ESpice works the noise at a moment out and draws no sample of it
+no trannoise seed    : ESpice works the noise at a moment out and draws no sample of it
+implied trannoise ref = 0
+# An oscillator: `.hb v(a) 1g 16`, `.pss v(a) 1g 256`.
+own ".hb" ".pss" : ESpice's .hb and .pss of an oscillator name a node of it before the frequency; SPRack has no place for that node
+
+# Every value of a .step runs the whole netlist again.
+define stepwhat = ( var:"temp" | "param" param | src | param )
+rule  step      = ".step" ( sweep:"dec" | sweep:"oct" ) <stepwhat> start stop points
+read  step      = ".step" "lin" <stepwhat> start stop step
+rule  step      = ".step" <stepwhat> "list" ( values )+
+rule  step      = ".step" <stepwhat> start stop step
+read  step      = var:".temp"=temp ( values )+
+# A Monte Carlo: every random function in the netlist drawn again each run.
+rule  montecarlo = ".mc" runs { seed=seed ...params }
+implied montecarlo variations = all
+no montecarlo variations : an ESpice run draws every random expression; it cannot vary the process or the mismatch ones alone (a kit has switches of its own for that)
+no montecarlo trials : ESpice runs a stretch of the sequence (`.mc 1 first=7`), not a list of its runs
+own ".mc" : the second number of ESpice's .mc lets every resistor, capacitor, coil and source stray by that share of itself; SPRack has no place for it
+
+takes ac points whole >= 1 : ESpice refuses a sweep whose number of points is not a whole one, 1 or more
+takes ac fstart > 0 : ESpice refuses a frequency not above 0
+takes tran maxstep >= 0 : ESpice refuses a negative step
+caveat tran skip_dc : UIC skips the DC solve: a node starts where an .ic puts it, and every other at 0 V; other simulators seed the first time point differently
+
+no disto      : ESpice has no .disto
+no stb        : ESpice has no loop-stability analysis
+no pxf        : ESpice has no periodic transfer-function analysis
+no psp        : ESpice has no periodic S-parameter analysis
+no xf         : ESpice has no AC transfer-function sweep
+no dcmatch    : ESpice has no DC mismatch analysis; .mc draws the mismatch
+no phasenoise : ESpice has no oscillator phase-noise analysis
+no envelope   : ESpice has no envelope-following analysis
+no qpss       : ESpice has no quasi-periodic steady-state analysis
+no optimize   : ESpice has no optimizer statement
+no data       : ESpice has no .data tables; .step lists the values of one thing with list
+no alter      : ESpice has no .alter; a rerun with other values is a .step
+no pattern    : ESpice has no pattern sources; a bit pattern is a PWL
+no native     : the statement is another dialect's own, which no kind holds; only that dialect writes it
+no embed      : VACASK embeds a file (a post-processing script) in the netlist; this dialect has no such statement, so save the file next to the netlist
+
+# A parameter of the netlist varies through agauss(), gauss(), aunif() or
+# unif() in its definition, as in ngspice; a statistics block's process
+# variations are written that way.
+no statistics : ESpice has no statistics block; a parameter varies through agauss(), gauss(), aunif() or unif() in its definition
+no statgroup  : ESpice has no statistics block; a parameter varies through agauss(), gauss(), aunif() or unif() in its definition
+no vary       : ESpice has no statistics block; a parameter varies through agauss(), gauss(), aunif() or unif() in its definition
+no correlate  : ESpice has no statement that correlates two random parameters
+block library
+  open   "*" "library" name
+  close  "*" "endlibrary"
+end
+caveat library name : ESpice has no library wrapper around its sections; it is written as a comment
+caveat subckt inline : ESpice has no inline subcircuits; the subcircuit is written as an ordinary one, so the devices in it are named one level deeper
+
+# Measured, each in .op, .dc, .ac, .noise, .tf and .tran. A node that only
+# capacitors hold stands where they divide the voltage, as in ngspice. An
+# unbalanced current into one, a coil straight across a source and coils side
+# by side end every analysis that solves an operating point.
+requires dc-path   warning [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice puts such a node where its capacitors divide the voltage when all start without charge, as ngspice does, with a warning
+requires cutset    error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE), unless the current is 0 at rest
+requires no-vloop  error   : ESpice finds no answer (NOT COMPLETE), equal volts or not
+requires no-vlloop error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE): at rest a coil is a wire; give it its resistance in series
+requires no-lloop  error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE): nothing says how the current divides; give a coil its resistance in series
+
+# ---- expressions ----
+
+# Each function and operator run in .param and in a B source, of numbers and
+# of a voltage at 2.5 and -1.5 V, against ngspice 47.
+functions
+  same abs min max sqrt exp pow pwr floor ceil int sgn sin cos tan asin acos atan sinh cosh tanh
+  # Not `i`: a formula of ESpice follows voltages alone and refuses a current.
+  # A 0 V source and an H in its place, or an F, say it.
+  same limit agauss gauss aunif unif v
+  same nint sqr asinh acosh atanh
+  ln    = ln log
+  log10 = log10
+  if    = ternary_fcn
+end
+
+# Not `time` nor `hertz`: a formula of ESpice follows voltages alone.
+variables
+  same temper
+end
+
+operators
+  pow "**" "^"
+  ternary "?"
+  not "!"
+  ne "!=" "<>"
+  mod "%"
+  # `\` divides and drops the fraction: 10 \ 3 is 3.
+  idiv "\"
+end
+
+# As ngspice: the power is taken from the left (2**3**2 is 64) and binds
+# before a sign, except one after another operator (1+-2**2 is 5).
+precedence
+  pow
+  sign not alone
+  mul div mod idiv
+  add sub
+  lt gt le ge
+  eq ne
+  and
+  or
+  ternary right
+end
+
+# A power in .param drops the sign of its base, `(-2)**3` is 8, and pow()
+# keeps it. In a formula both keep it for a whole exponent and give 0 for a
+# negative base under another; pwr() keeps the sign there and drops it in
+# .param.
+means bsource x ** y = pow(x,y)
+means x ** y = x ** y when y even
+means x ** y = x ** y when x positive
+means x ** y = pow(abs(x),y)
+means bsource pwr(x, y) = sign2(pow(abs(x),y),x)
+means pwr(x, y) = pow(abs(x),y)
+means x \ y = int(abs(x/y))
+means sqr(x) = x*x
+differs negpow : a minus right after another operator binds before the power: 1+-2**2 is 5, not -3
+differs idiv : a minus before the division is taken after it: -10\3 is -3, (-10)\3 is 3
+differs agauss : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
+differs gauss : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
+differs aunif : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
+differs unif : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
+differs bsource nint(x) when x live : halves go up (2.5 is 3), not to even
+
+says bsource x ** y = pow(x,y) unless x positive
+says x ** y = x ** y when x number
+says x ** y = pow(x,y) unless y even
+# A formula refuses the functions that round to a whole number, but floor and
+# ceil, and the remainder.
+says bsource int(x) = sgn(x)*floor(abs(x)) when x live
+says bsource nint(x) = floor(x+0.5) when x live
+says bsource x % y = x-y*sgn(x/y)*floor(abs(x/y))
+says bsource x \ y = sgn(x/y)*floor(abs(x/y))
+says fmod(x, y) = x-y*sgn(x/y)*floor(abs(x/y))
+says sign2(x, y) = abs(x)*(1-2*(y<0))
+says hypot(x, y) = sqrt(x*x+y*y)
+says db(x) = 20*log10(abs(x))
+says uramp(x) = max(x,0)
+says stp(x) = x>0
+says limit(x, y, z) = min(max(x,y),z)
+says atan2(y, x) = atan(y/(x+(x==0)*1e-30))+(x<0)*(1-2*(y<0))*3.141592653589793
+
+# ---- models ----
+
+# The reader's own table of types and levels, each run in a build with every
+# model (-Dmodels=all). A default build has BSIM4, PSP 103, MOS level 1 and
+# the diode, and refuses the others by name.
+models
+  resistor   = r | res
+  capacitor  = c | cap
+  inductor   = l | ind
+  # LEVEL stays on the card: 1 and 3 (by size) as in ngspice, and 6, which is
+  # JUNCAP here and no family of SPRack.
+  diode      = d
+  bjt npn    = npn !level | npn level=1 | npn level=2
+  bjt pnp    = pnp !level | pnp level=1 | pnp level=2
+  vbic npn   = npn level=4 | npn level=9
+  vbic pnp   = pnp level=4 | pnp level=9
+  hicum2 npn = npn level=8
+  hicum2 pnp = pnp level=8
+  jfet n     = njf
+  jfet p     = pjf
+  mesfet n   = nmf !level | nmf level=1 | nhfet !level | nhfet level=1
+  mesfet p   = pmf !level | pmf level=1 | phfet !level | phfet level=1
+  # Each level is a model of its own: the card keeps the number. MESA has no
+  # p-type.
+  mesa n     = nmf level=2 when level=2 | nmf level=3 when level=3 | nmf level=4 when level=4 | nhfet level=2 when level=2 | nhfet level=3 when level=3 | nhfet level=4 when level=4
+  hfet n     = nhfet level=5 when level=5 | nhfet level=6 when level=6 | nmf level=5 when level=5 | nmf level=6 when level=6
+  hfet p     = phfet level=5 when level=5 | phfet level=6 when level=6 | pmf level=5 when level=5 | pmf level=6 when level=6
+  mos1 n     = nmos level=1 | nmos !level
+  mos1 p     = pmos level=1 | pmos !level
+  mos2 n     = nmos level=2
+  mos2 p     = pmos level=2
+  mos3 n     = nmos level=3
+  mos3 p     = pmos level=3
+  bsim1 n    = nmos level=4
+  bsim1 p    = pmos level=4
+  bsim2 n    = nmos level=5
+  bsim2 p    = pmos level=5
+  mos6 n     = nmos level=6
+  mos6 p     = pmos level=6
+  mos9 n     = nmos level=9
+  mos9 p     = pmos level=9
+  bsim3 n    = nmos level=8 | nmos level=49
+  bsim3 p    = pmos level=8 | pmos level=49
+  bsim4 n    = nmos level=54 | nmos level=14
+  bsim4 p    = pmos level=54 | pmos level=14
+  b3soifd n  = nmos level=55
+  b3soifd p  = pmos level=55
+  b3soidd n  = nmos level=56
+  b3soidd p  = pmos level=56
+  bsimcmg n  = nmos level=72
+  bsimcmg p  = pmos level=72
+  # The name a deck written for OSDI loads it by is a type too.
+  psp103 n   = nmos level=1040 | psp103va type=1
+  psp103 p   = pmos level=1040 | psp103va type=-1
+  vdmos      = vdmos
+  vswitch    = sw
+  cswitch    = csw
+  urc        = urc
+end
+# The reader has a level for each of these four (10 and 58, 68, 73, 77), and
+# no build has the model yet: it does not go through the engine's compiler.
+no model bsimsoi  : ESpice's reader knows BSIM-SOI (levels 10 and 58), but no build of the engine has the model yet
+no model hisim2   : ESpice's reader knows HiSIM2 (level 68), but no build of the engine has the model yet
+no model hisimhv  : ESpice's reader knows HiSIM-HV (level 73), but no build of the engine has the model yet
+no model bsimbulk : ESpice's reader knows BSIM-BULK (level 77), but no build of the engine has the model yet
+no model b3soipd  : ESpice has ngspice's BSIM3SOI in its fully and its dynamically depleted form (levels 55 and 56), not the partially depleted one (57)
+
+# It picks a bin of `nch.1`, `nch.2`, ... by the whole width and, with
+# `.option wnflag=1`, by the width of one finger. `.option scale` multiplies
+# every size of a transistor, SA, SB and SD too, and not a URC line's length.
+bins total
+unscaled urc l
+
+# Second names, as ngspice's; each taken from ngspice.spgrammar and run here.
+modelparams resistor only
+  narrow = narrow dw
+  short  = short dlr
+  tc1    = tc1 tc1r
+  tc2    = tc2 tc2r
+  defw   = defw w
+  r      = r res
+  same rsh l kf af tnom bv_max lf wf ef
+end
+modelparams capacitor
+  cj     = cj cox
+  cjsw   = cjsw capsw
+  defw   = defw w
+  defl   = defl l
+  same cap
+end
+modelparams inductor
+  same ind tc1
+end
+modelparams diode
+  is = is js
+  jsw = jsw isw
+  tnom = tnom tref
+  trs = trs trs1
+  cjo = cjo cj0 cj
+  vj = vj pb
+  m = m mj
+  cjp = cjp cjsw
+  php = php vjsw
+  ikf = ikf ik
+  cta = cta ctc
+  tpb = tpb tvj
+  ibv = ibv ib
+  tbv1 = tbv1 tcv
+end
+modelparams bjt
+  tnom = tnom tref
+  vaf = vaf va
+  ikf = ikf ik
+  ise = ise c2
+  var = var vb
+  isc = isc c4
+  vje = vje pe
+  mje = mje me
+  vjc = vjc pc
+  mjc = mjc mc
+  cjs = cjs csub ccs
+  vjs = vjs ps
+  mjs = mjs ms
+  trb1 = trb1 trb
+  trc1 = trc1 trc
+  tre1 = tre1 tre
+  nkf = nkf nk
+end
+modelparams vbic
+  tnom = tnom tref
+  vo = vo v0
+  cbeo = cbeo cbe0
+  cbco = cbco cbc0
+  qco = qco qc0
+  xvo = xvo xv0
+  xrcx = xrcx xrc
+  xrbx = xrbx xrb
+end
+modelparams bsim3
+  vth0 = vth0 vtho
+  lvth0 = lvth0 lvtho
+  wvth0 = wvth0 wvtho
+  pvth0 = pvth0 pvtho
+end
+modelparams bsim4
+  vth0 = vth0 vtho
+  lvth0 = lvth0 lvtho
+  wvth0 = wvth0 wvtho
+  pvth0 = pvth0 pvtho
+end
+computes resistor narrow short : R = RSH (L - 2 SHORT) / (W - 2 NARROW)
+
+# What ngspice's model has and ESpice's does not: a card that gives it is refused.
+noparam diode rsw error : ESpice's diode has no RSW and refuses a card that gives it
+noparam diode ttt1 error : ESpice's diode has no TTT1 and refuses a card that gives it
+noparam diode ttt2 error : ESpice's diode has no TTT2 and refuses a card that gives it
+noparam diode vp error : ESpice's diode has no VP and refuses a card that gives it
+noparam vdmos vp error : ESpice's VDMOS has no VP and refuses a card that gives it
+noparam mos6 nvth error : ESpice's MOS6 has no NVTH and refuses a card that gives it
+noparam bsim3 lmlt error : ESpice's BSIM3 has no LMLT and refuses a card that gives it
+noparam bsim3 nqsmod=1 error : ESpice's BSIM3 has no charge-deficit (NQSMOD) model and refuses a card that asks for it
+noparam bsim3 version=3.0 error : ESpice's BSIM3 runs versions 3.1 to 3.3
+noparam bsim4 gidlclamp error : ESpice's BSIM4 has no GIDLCLAMP and refuses a card that gives it
+noparam bsim4 ketac error : ESpice's BSIM4 has no KETAC and refuses a card that gives it
+noparam b3soifd shmod error : ESpice's BSIM3SOI does not heat itself and refuses a card with SHMOD
+noparam b3soidd shmod error : ESpice's BSIM3SOI does not heat itself and refuses a card with SHMOD
+noparam hfet delf error : ESpice's HFET has no DELF and refuses a card that gives it
+noparam hfet fgds error : ESpice's HFET has no FGDS and refuses a card that gives it
+noparam hfet kappa error : ESpice's HFET has no KAPPA and refuses a card that gives it
+noparam hfet rf error : ESpice's HFET has no RF and refuses a card that gives it
+noparam hfet ri error : ESpice's HFET has no RI and refuses a card that gives it
+
+# Where its models leave ngspice's, by its guide (5-models.md); on the cards
+# that show it.
+edge diode isr : the recombination current of ESpice's diode grows with the reverse voltage, as in ngspice's source since release 47; the diode of ngspice 47 keeps it
+edge diode ibv : ESpice's diode counts IBV for each AREA, as ngspice's source does since release 47; ngspice 47 counts it once
+edge vbic rth : ESpice's VBIC does not heat itself: RTH is left out
+edge bsim4 device dtemp : ESpice warms a BSIM4 by its DTEMP, where ngspice reads it and leaves the transistor cold
+
+# ---- running it ----
+
+# The program looks at the name it is run by, so $SPRACK_CIRCUIT_SPICE must
+# end in circuit-spice. It prints no version; its help names it.
+run circuit-spice
+  version help
+  command {deck} out={raw} format=raw
+  raw     *=out.raw
+  sweep   "v(v-sweep)" "i(i-sweep)"
+  case    lower
+  vector  p     = "@%[%]"
+  vector  i     = "i(%)"
+  vector  vdiff = "v(%,%)"
+  vector  v     = "v(%)"
+end

@@ -39,18 +39,18 @@ pub fn add(c: Cli) void {
         "usage:\n  sprack translate --from <dialect> --to <dialect> [file] [-o out]",
     );
     c.run(&.{"dialects"}, "", 0).expectStdOutEqual(
-        "hspice\nltspice\nngspice\nspectre\nvacask\nxyce\n",
+        "espice\nhspice\nltspice\nngspice\nspectre\nvacask\nxyce\n",
     );
     c.run(&.{"info"}, "", 0).expectStdOutMatch(
-        "{\"dialects\":[\"hspice\",\"ltspice\",\"ngspice\",\"spectre\",\"vacask\",\"xyce\"]," ++
-            "\"formats\":[\"cdl\",\"verilog\"],\"hdl\":{\"hspice\":{\"verilog-a\":\"source\",\"compiled\":false,\"verilog\":\"none\"},",
+        "{\"dialects\":[\"espice\",\"hspice\",\"ltspice\",\"ngspice\",\"spectre\",\"vacask\",\"xyce\"]," ++
+            "\"formats\":[\"cdl\",\"verilog\"],\"hdl\":{\"espice\":{\"verilog-a\":\"none\",\"compiled\":false,\"verilog\":\"none\"},",
     );
     const caps = c.run(&.{"caps"}, "", 0);
     caps.expectStdOutMatch(
-        "            hspice   ltspice  ngspice  spectre  vacask   xyce     \n" ++
-            "verilog-a   source   none     compiled source   source   plugin   \n" ++
-            "modules     none     none     yes      none     none     none     \n" ++
-            "resistor    yes      yes      yes      yes      yes      yes      \n",
+        "            espice   hspice   ltspice  ngspice  spectre  vacask   xyce     \n" ++
+            "verilog-a   none     source   none     compiled source   source   plugin   \n" ++
+            "modules     none     none     none     yes      none     none     none     \n" ++
+            "resistor    yes      yes      yes      yes      yes      yes      yes      \n",
     );
     caps.expectStdOutMatch("\nnone: the simulator has no such thing; an error that says why.\n");
 
@@ -67,7 +67,7 @@ pub fn add(c: Cli) void {
     lost.expectStdOutEqual("t\n* [sprack] not written: analysis 'pz' has no xyce form\n.end\n");
     lost.expectStdErrEqual(
         "error[unsupported]: line 2: analysis 'pz' cannot be written for xyce: Xyce has no " ++
-            "pole-zero analysis. Dialects that define it: hspice, ngspice, spectre\n",
+            "pole-zero analysis. Dialects that define it: espice, hspice, ngspice, spectre\n",
     );
     // A warning alone is status 0.
     c.run(
@@ -134,7 +134,7 @@ pub fn add(c: Cli) void {
     ).expectStdErrMatch("--to is required\nusage:");
     c.run(&.{ "translate", "--to", "xyce" }, "", 2).expectStdErrMatch("--from is required\nusage:");
     c.run(&.{ "translate", "--from", "pspice", "--to", "xyce" }, "", 2).expectStdErrEqual(
-        "unknown dialect 'pspice'. Built in: hspice ltspice ngspice spectre vacask xyce; the formats cdl verilog, " ++
+        "unknown dialect 'pspice'. Built in: espice hspice ltspice ngspice spectre vacask xyce; the formats cdl verilog, " ++
             "or a path to a .spgrammar file\n",
     );
     c.run(

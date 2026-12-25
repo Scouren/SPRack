@@ -67,7 +67,7 @@ test "an analysis the target cannot express is an error naming who can, and why"
         \\.end
     , &report);
     try testing.expect(report.hasErrors());
-    try reported(&report, .@"error", "analysis 'pz' cannot be written for xyce: Xyce has no pole-zero analysis. Dialects that define it: hspice, ngspice, spectre");
+    try reported(&report, .@"error", "analysis 'pz' cannot be written for xyce: Xyce has no pole-zero analysis. Dialects that define it: espice, hspice, ngspice, spectre");
     // The rest of the netlist is still produced.
     try has(out, "R1 in out 1k\n");
     try has(out, "* [sprack] not written: analysis 'pz'");
