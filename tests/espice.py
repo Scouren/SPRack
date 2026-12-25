@@ -184,6 +184,10 @@ ANSWERS = [
 
 # (name, dialect, deck, {what: value}): said otherwise in ESpice.
 TRANSLATED = [
+    # Run in ngspice 47: 1.85 mA. A block on the netlist's parameters stays; of the others one is a choice in a value
+    # and one two subcircuits.
+    ("conditions of a call", "ngspice", ".param corner=1\n.subckt s a b k=1\n.if (corner==1)\nr0 a b 10k\n.else\nr0 a b 20k\n.endif\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\n"
+     ".subckt t a b k=1\n.if (k==1)\nr1 a b 1k\n.elseif (k==2)\nr1 a m 1k\nr2 m b 3k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 t k=2\nx3 a 0 t\n.op\n", {"i(v1)": -1.85e-3}),
     ("a polynomial is a formula", "ngspice", "v1 a 0 2\ne1 b 0 poly(1) a 0 1 2 3\nr1 b 0 1k\n.op\n", {"v(b)": 17}),
     ("step functions", "ngspice", "v9 c 0 2.5\nb1 a 0 v='u(v(c))+uramp(v(c)-1)+10*limit(v(c),0,1)'\nr1 a 0 1k\n.op\n", {"v(a)": 12.5}),
     ("rounding", "xyce", "v9 c 0 -2.7\nb1 a 0 v={int(v(c))}\nr1 a 0 1k\n.op\n", {"v(a)": -2}),

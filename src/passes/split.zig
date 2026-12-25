@@ -177,18 +177,8 @@ pub fn split(
     for (st.body) |*s| {
         if (s.kind == .cond_if and st.get("name") == .atom) break;
     } else return .none;
-    var params: std.ArrayList(ir.Param) = .empty;
-    try params.appendSlice(arena, merging.paramsOf(st.get("params")));
-    // A later value of a name is its default, the header's too (ngspice
-    // 45, measured), as where they are written on the header.
-    for (st.body) |*s| if (s.kind == .param) next: for (merging.paramsOf(s.get("params"))) |p| {
-        for (params.items) |*q| if (std.ascii.eqlIgnoreCase(q.key, p.key)) {
-            q.val = p.val;
-            continue :next;
-        };
-        try params.append(arena, p);
-    };
-    var sp: Splitter = .{ .arena = arena, .choice = choice, .params = params.items };
+    const params = try ownParams(arena, st);
+    var sp: Splitter = .{ .arena = arena, .choice = choice, .params = params };
     if (!try sp.expand(st.body, "")) return .{ .refused = sp.why };
     if (sp.list.items.len < 2) return .none;
     const name = st.get("name").atom;
@@ -198,7 +188,7 @@ pub fn split(
         var stop: []const u8 = "";
         // What the defaults select keeps the name: a netlist that relies
         // on them means what it meant.
-        if (!kept and (expr.eval(v.cond, params.items, &stop, 0) orelse 0) != 0) {
+        if (!kept and (expr.eval(v.cond, params, &stop, 0) orelse 0) != 0) {
             v.name = name;
             kept = true;
             continue;
@@ -210,12 +200,41 @@ pub fn split(
     }
     return .{
         .variants = .{
-            .params = params.items,
+            .params = params,
             .list = sp.list.items,
             .line = sp.line,
             .more = sp.more,
         },
     };
+}
+
+/// The parameters of subcircuit `st`: its header's, then its body's.
+pub fn ownParams(arena: Allocator, st: *const ir.Stmt) Allocator.Error![]const ir.Param {
+    std.debug.assert(st.kind == .subckt);
+    var params: std.ArrayList(ir.Param) = .empty;
+    try params.appendSlice(arena, merging.paramsOf(st.get("params")));
+    // A later value of a name is its default, the header's too (ngspice
+    // 45, measured), as where they are written on the header.
+    for (st.body) |*s| if (s.kind == .param) next: for (merging.paramsOf(s.get("params"))) |p| {
+        for (params.items) |*q| if (std.ascii.eqlIgnoreCase(q.key, p.key)) {
+            q.val = p.val;
+            continue :next;
+        };
+        try params.append(arena, p);
+    };
+    return params.items;
+}
+
+/// Does a condition of block `st` name one of `params`?
+pub fn asksFor(
+    arena: Allocator,
+    st: *const ir.Stmt,
+    params: []const ir.Param,
+) Allocator.Error!bool {
+    std.debug.assert(st.kind == .cond_if);
+    if (try asks(arena, st, params)) return true;
+    for (st.body) |*s| if (s.kind == .cond_elif and try asks(arena, s, params)) return true;
+    return false;
 }
 
 /// The name of the one of `vs` that an instance with `params` is. Null when
@@ -239,6 +258,12 @@ pub fn choose(
 }
 
 // ---- private ----
+
+fn asks(arena: Allocator, st: *const ir.Stmt, params: []const ir.Param) Allocator.Error!bool {
+    const text = try expr.canonText(arena, st.get("cond"));
+    for (params) |p| if (namesAny(text, p.key)) return true;
+    return false;
+}
 
 /// Only devices, comments and blocks of those.
 // Recursion: bounded by the nesting of blocks, which the reader caps at ir.max_depth

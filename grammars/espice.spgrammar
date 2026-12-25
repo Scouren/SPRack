@@ -62,7 +62,9 @@ block cond_if
 end
 rule  cond_elif = ".elseif" cond...
 rule  cond_else = ".else"
-caveat cond_if cond : ESpice decides an .if once for the whole netlist: it refuses a condition on a parameter of the subcircuit the .if stands in, which differs from call to call
+# A block in a subcircuit that asks for a parameter of it is written as a choice
+# in each value, or its subcircuit once for each branch.
+conditions global : ESpice decides an .if once for the whole netlist, and refuses a condition on a parameter of the subcircuit the .if stands in
 
 rule  func      = ".func" name ~"(" ( args )*~"," ~")" expr
 read  func      = ".func" name args* "=" expr

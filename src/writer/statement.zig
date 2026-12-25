@@ -114,6 +114,9 @@ pub const Writer = struct {
     splits: std.ArrayList(struct { name: []const u8, split: cond.Split }) = .empty,
     /// Why the subcircuit being written is not one of them.
     unsplit: []const u8 = "",
+    /// The parameters of the subcircuit being written, its header's and its
+    /// body's, where the target takes no condition on one (`conditions global`).
+    own_params: []const ir.Param = &.{},
     /// The next subcircuit is one of those `split` writes.
     variant: bool = false,
     /// The first instance that gives parameters to a subcircuit of another

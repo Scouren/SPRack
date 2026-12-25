@@ -123,7 +123,7 @@ The same line can mean different things. What SPRack does about it, each measure
 | a binned model, `nf=2` | HSPICE and Spectre pick the bin by the width of one finger; ngspice and Xyce by the whole width | `wnflag` in ngspice and HSPICE; in Xyce the bin by its name, or a warning in a subcircuit |
 | a pulse of five values, `pulse(0 1 1n 1n 1n)` | it falls at once in ESpice and ngspice 47, and stays up in ngspice 45 | the width, stated |
 | a power of a negative base in a B source | ngspice 45 drops its sign, ESpice and ngspice 47 keep it | what the source computes |
-| `.if` in a subcircuit, on a parameter of its own | ESpice refuses it: it decides an `.if` once for the netlist | the block as it is, with a warning |
+| `.if` in a subcircuit, on a parameter of its own | ESpice refuses it: it decides an `.if` once for the netlist | a choice in each value, or a subcircuit for each branch |
 | several analyses in a netlist | Xyce and LTspice run one | an error on each; `Circuit.simulate` runs them one at a time |
 
 What cannot be made the same is a warning in the report. Two simulators also ship their own versions of the device

@@ -140,6 +140,14 @@ pub fn multiplier(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     for (a[1..]) |k| g.multiplier_kinds = try c.add(Kind, g.multiplier_kinds, try kindOf(c, no, k));
 }
 
+/// `conditions global : reason`.
+pub fn conditions(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
+    const usage = "conditions is `conditions global : why`";
+    if (!std.mem.startsWith(u8, rest, "global : ")) return c.fail(no, usage, .{});
+    g.cond_global = rest["global : ".len..];
+    if (g.cond_global.len == 0) return c.fail(no, usage, .{});
+}
+
 /// `states default : reason`.
 pub fn states(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     if (!std.mem.startsWith(u8, rest, "default : "))
