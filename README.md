@@ -5,7 +5,7 @@
 One circuit, any SPICE simulator. SPRack translates netlists between ngspice, Xyce, VACASK, Spectre, HSPICE and
 LTspice, in any direction, and gives Python one way to describe a circuit, run it in any of them and read the results.
 
-    pip install sprack --find-links https://github.com/Scouren/SPRack/releases/expanded_assets/v0.9.0
+    pip install sprack --find-links https://github.com/Scouren/SPRack/releases/expanded_assets/v0.9.1
 
 That takes the wheel for Linux (x86_64), macOS (arm64) or Windows; anywhere else it builds with
 [Zig](https://ziglang.org) 0.18.0-dev.1151 on the `PATH`.
@@ -94,9 +94,12 @@ compared, to 0.1 % (transients to 1 %):
 |---|---|---|---|---|
 | ngspice | 581 | 0 | 29 | 0 |
 | Xyce | 436 | 26 | 203 | 0 |
-| VACASK | 378 | 31 | 254 | 0 |
+| VACASK | 392 | 17 | 254 | 0 |
 
 The few missing from a row draw random numbers, or meet a fault of the simulator that [ISSUES.md](ISSUES.md) lists.
+A warning does not always name the cause: a few of those netlists stop in the simulator over something the translation
+does not say yet, a noise output's name ([#79](https://github.com/Scouren/SPRack/issues/79)) or a parameter the model does
+not have ([#33](https://github.com/Scouren/SPRack/issues/33)).
 
 A netlist is refused where the simulator lacks an analysis or a model it uses. Spectre and HSPICE were compared the same
 way on an earlier build; LTspice was checked on netlists written for it.

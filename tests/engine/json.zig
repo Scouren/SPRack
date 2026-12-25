@@ -328,3 +328,17 @@ test "every field of Env is in its JSON form, and back (#71)" {
     try testing.expect(cell.derived.contains("l") and cell.header.contains("l") and !cell.derived.contains("w"));
     try testing.expect(cell.used.contains("vt") and cell.calls.contains("leaf") and cell.kinds.contains(.isource));
 }
+
+test "a probe is no node, and a node may have a bracket in its name" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const doc = "{{\"stmts\":[{{\"kind\":\"tf\",\"out\":\"{s}\",\"src\":\"V1\"}}]}}";
+    var r: ir.Report = .init(a);
+    _ = try sprack.json.parseNetlist(a, try a.print(doc, .{"v(out)"}), &r);
+    try reported(&r, .@"error", "'v(out)' is a signal, not a node: 'out' takes the node's name");
+    var r2: ir.Report = .init(a);
+    const nl = try sprack.json.parseNetlist(a, try a.print(doc, .{"ou("}), &r2);
+    try testing.expectEqual(0, r2.items.items.len);
+    try testing.expectEqualStrings("ou(", nl.stmts[0].get("out").atom);
+}

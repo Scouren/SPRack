@@ -260,7 +260,7 @@ const module_specs = [_]ModuleSpec{
     .{
         .name = "json",
         .path = "src/translate/json.zig",
-        .imports = &.{ "schema", "grammar", "ir", "dialects", "lexer", "reader" },
+        .imports = &.{ "schema", "grammar", "ir", "dialects", "lexer", "expr", "reader" },
     },
     .{
         .name = "project",

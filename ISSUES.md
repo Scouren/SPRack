@@ -15,6 +15,7 @@ run in the version named.
 | ngspice 45 | MOSFET | BSIM4 below 4.8 | The mobility part of the stress and well-proximity effects is computed and not used: `KU0` with `SA`, `SB`, and `KU0WE` with `SC` or `SCA`, change no current (309.22 uA with and without, where version 4.8 and Xyce go to 298.44; HSPICE and Spectre follow Xyce). sky130's cards give `KU0`. The threshold part is right |
 | VACASK b2c1551 | MOSFET | BSIM4 (`spice/bsim4v8.osdi`) | The same, at every version |
 | Xyce 7.10 | MOSFET | BSIM4 4.6.1 | `RGEOMOD` with `DMCG` and no `NRD`, `NRS` opens the device: no current. From version 4.7 the contact resistance is left out, 0.1 % |
+| VACASK b2c1551 | MOSFET | level 3 (`spice/mos3.osdi`) | Without `NSUB` on its card it has no operating point in saturation: `Homotopy failed` for `vto=0.4 kp=1e-4` at VDS 1.2 V and VGS 1.5 V, where at 1 V it agrees with ngspice. With `NSUB` it runs |
 | VACASK b2c1551 | behavioural source, `b` | none | An expression that names a parameter with a capital letter stops the run: `parameters Nx=2` with `i=v(a,b)*Nx` gives `Parameter '__p3_Nx' not found`; `nx` runs. IHP's `sg13_hv_svaricap` has one |
 
 ## Not translated yet

@@ -4,6 +4,7 @@ const std = @import("std");
 const schema = @import("schema");
 const ir = @import("ir");
 const dialects = @import("dialects");
+const expr = @import("expr");
 const grammar = @import("grammar");
 const lexer = @import("lexer");
 const reader = @import("reader");
@@ -258,8 +259,11 @@ const Parser = struct {
             .name, .node, .ident, .ref, .atom, .signal, .text => {
                 if (j == .bool) return .{ .atom = if (j.bool) "yes" else "no" };
                 const text = (try p.nameOf(j, line, sl.name)) orelse return .none;
-                // `v(out)` where a node is wanted: the node is `out`.
-                if (sl.ty == .node and std.mem.indexOfScalar(u8, text, '(') != null) {
+                // `v(out)` where a node is wanted: the node is `out`. A name
+                // between quotes in a netlist may hold any character.
+                if (sl.ty == .node and std.mem.endsWith(u8, text, ")") and
+                    expr.readsCircuit(text))
+                {
                     p.refused = true;
                     p.fail(line, "'{s}' is a signal, not a node: '{s}' takes the node's name", .{
                         text, sl.name,

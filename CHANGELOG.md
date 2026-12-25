@@ -3,11 +3,12 @@
 What changed for someone translating netlists or using the Python package.
 Newest first within each section.
 
-## Unreleased
+## 0.9.1 (2026-12-25)
 
 ### Fixed
 
 - A VACASK netlist with a `/* comment */` in its title crashed the reader (0.4.2 too).
+- A node whose name holds a bracket (`a(1`, between quotes in VACASK) was refused as a signal by the Python package.
 
 ## 0.9.0 (2026-12-24)
 

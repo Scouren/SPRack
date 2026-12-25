@@ -60,10 +60,24 @@ def column(name):
     return n if "(" in n or "#" in n or n.endswith("_spectrum") else f"v({n})"
 
 
+def transfer(name, cols):
+    """The names of a `.tf` result, ngspice's or VACASK's, as v(tf.v1) and v(zin.v1) of the source it is for."""
+    if name.lower() not in ("transfer function", "dc transfer function analysis"):
+        return name, cols
+    low = [c.lower() for c in cols]
+    source = next((m[1] for c in low if (m := re.fullmatch(r"(?:v\()?(.+?)#input_impedance\)?", c))), "")
+    names = []
+    for c in low:
+        m = re.fullmatch(r"(tf|zin)\((.+)\)", c)
+        names.append(f"v({m[1]}.{m[2]})" if m else f"v(tf.{source})" if "transfer_function" in c else f"v(zin.{source})" if "#input" in c
+                     else c.removeprefix("v("))  # the output resistance, which VACASK does not give
+    return "Transfer Function", names
+
+
 def fold(plots):
     out = []
     for name, cols, rows, cplx, tab in plots:
-        name = PLOT.get(name.lower(), name)
+        name, cols = transfer(PLOT.get(name.lower(), name), cols)
         swept = any(SWEEP.fullmatch(c.lower()) for c in cols)
         if name.lower() in ("dc transfer characteristic", "operating point"):
             # Xyce writes .op as a one-point DC sweep over `sweep`; VACASK writes a DC sweep (over `sweep1`) as an operating point.
@@ -206,7 +220,7 @@ def plots(sim, path, text, work):
     try:
         read = rawcheck.parse_raw(raw)
         # ngspice's own names stay; another simulator's are folded to them.
-        read = fold(read) if sim != "ngspice" else [(n, [c.lower() for c in cols], r, x, t) for n, cols, r, x, t in read]
+        read = fold(read) if sim != "ngspice" else [(n, [c.lower() for c in names], r, x, t) for n, names, r, x, t in ((*transfer(n, c), r, x, t) for n, c, r, x, t in read)]
     except (ValueError, IndexError) as e:
         return f"no raw file to read: {e}"
     for name, cols, _, _, tab in read:
@@ -250,7 +264,7 @@ def compare(a, b, rtol, who):
             bad.append(f"no plot '{name}' (has {', '.join(b)})")
             continue
         _, nodes_b, tab_b = b[name]
-        swept = name != "operating point"
+        swept = name not in ("operating point", "transfer function")
         if axis == "frequency":  # a grid of its own is no difference: only the points both have
             grid = [r[0].real for r in tab_b]
             tab = [r for r in tab if any(abs(f / r[0].real - 1) < 1e-6 for f in grid[bisect.bisect_left(grid, r[0].real * 0.999) :][:3] if r[0].real)]
