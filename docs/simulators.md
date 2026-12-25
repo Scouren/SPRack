@@ -1,10 +1,11 @@
 # Simulators
 
-SPRack reads and writes six simulators' languages. Each is one file, `grammars/<name>.spgrammar`, and any of them
+SPRack reads and writes seven simulators' languages. Each is one file, `grammars/<name>.spgrammar`, and any of them
 translates to any other.
 
 ```console
 $ sprack dialects
+espice
 hspice
 ltspice
 ngspice
@@ -21,6 +22,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
+| `espice` | circuit-spice a31e3106 | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
 `sprack dialects` does not list them:
@@ -48,6 +50,7 @@ print(c.check("vacask").errors[-1].message)
 ```
 
 ```text
+espice   none      none
 hspice   source    none
 ltspice  none      none
 ngspice  compiled  modules
@@ -61,21 +64,32 @@ ngspice runs a digital module through its code model `d_cosim`: SPRack writes th
 `.model counter d_cosim simulation="counter.vvp"`, the module as Icarus Verilog compiles it
 (`iverilog -o counter.vvp counter.v`).
 
+## ESpice
+
+`espice` is the language circuit-spice reads: ngspice's, with `.step`, `.mc`, `.fft`, `.pss`, `.hb` and what goes with
+them, and without a control language. `Circuit.simulate("espice")` finds the program on PATH or by
+`$SPRACK_CIRCUIT_SPICE`; it is to be called circuit-spice, for it looks at its own name. Build it with every model
+(`-Dmodels=all`): a default build refuses a bipolar transistor, a JFET and most MOS levels by name.
+
+Not in the engine yet, and an error that says so: lines with inductance (T, O, Y, P), `ic=` on a device under UIC (the
+program refuses it), and the levels of BSIM-SOI, HiSIM and BSIM-BULK. `python3 tests/espice.py` runs every line of the
+grammar in the program, and tells when one of these is there.
+
 ## What each can say
 
 `sprack caps` is the whole table. Some rows:
 
 ```console
 $ sprack caps | grep -E '^( |verilog-a|modules|resistor|diode|ic |pz|hb|montecarlo)'
-            hspice   ltspice  ngspice  spectre  vacask   xyce     
-verilog-a   source   none     compiled source   source   plugin   
-modules     none     none     yes      none     none     none     
-resistor    yes      yes      yes      yes      yes      yes      
-diode       yes      yes      yes      inst     inst     yes      
-ic          yes      yes      yes      yes      param    yes      
-pz          yes      none     yes      yes      none     none     
-hb          yes      none     none     yes      yes      yes      
-montecarlo  yes      none     none     yes      none     yes      
+            espice   hspice   ltspice  ngspice  spectre  vacask   xyce     
+verilog-a   none     source   none     compiled source   source   plugin   
+modules     none     none     none     yes      none     none     none     
+resistor    yes      yes      yes      yes      yes      yes      yes      
+diode       yes      yes      yes      yes      inst     inst     yes      
+ic          yes      yes      yes      yes      yes      param    yes      
+pz          yes      yes      none     yes      yes      none     none     
+hb          yes      yes      none     none     yes      yes      yes      
+montecarlo  yes      yes      none     none     yes      none     yes      
 ```
 
 | mark | meaning |
@@ -107,6 +121,9 @@ The same line can mean different things. What SPRack does about it, each measure
 | `.option scale` | reaches every size in HSPICE and Spectre; not `sa` in ngspice (BSIM4 from 4.6), Xyce and VACASK, not a capacitor's `w` in Xyce | the size with the factor, where the target leaves it out |
 | a binned model | VACASK picks no bin | the bin, or an `@if` on `w` and `l` |
 | a binned model, `nf=2` | HSPICE and Spectre pick the bin by the width of one finger; ngspice and Xyce by the whole width | `wnflag` in ngspice and HSPICE; in Xyce the bin by its name, or a warning in a subcircuit |
+| a pulse of five values, `pulse(0 1 1n 1n 1n)` | it falls at once in ESpice and ngspice 47, and stays up in ngspice 45 | the width, stated |
+| a power of a negative base in a B source | ngspice 45 drops its sign, ESpice and ngspice 47 keep it | what the source computes |
+| `.if` in a subcircuit, on a parameter of its own | ESpice refuses it: it decides an `.if` once for the netlist | the block as it is, with a warning |
 | several analyses in a netlist | Xyce and LTspice run one | an error on each; `Circuit.simulate` runs them one at a time |
 
 What cannot be made the same is a warning in the report. Two simulators also ship their own versions of the device

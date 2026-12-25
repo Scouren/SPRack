@@ -87,10 +87,10 @@ inert csparam : only a control script reads a .csparam vector, and {to} is given
 # ---- options and starts ----
 
 rule  options   = ".temp" temp
-rule  options   = ".option" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
-read  options   = ".options" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
-read  options   = ".opt" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
-read  options   = ".opts" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmindc=gmin+ tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+rule  options   = ".option" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+read  options   = ".options" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+read  options   = ".opt" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+read  options   = ".opts" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
 enum options method : trap=trap trap=trapezoidal gear=gear
 takes options maxord >= 2 : ESpice integrates a transient at order two alone
 implied options tnom = 27
@@ -151,11 +151,11 @@ end
 # ---- devices ----
 
 # The model before the value or after it.
-rule  resistor  = name~"R" pos neg [r] [master] { r=r ...params }
+rule  resistor  = name~"R" pos neg [r] [master] { r=r resistance=r ...params }
 read  resistor  = name~"R" pos neg master r {...params}
-rule  capacitor = name~"C" pos neg [c] [master] { c=c ...params }
+rule  capacitor = name~"C" pos neg [c] [master] { c=c cap=c capacitance=c ...params }
 read  capacitor = name~"C" pos neg master c {...params}
-rule  inductor  = name~"L" pos neg [l] [master] { l=l ...params }
+rule  inductor  = name~"L" pos neg [l] [master] { l=l inductance=l ...params }
 read  inductor  = name~"L" pos neg master l {...params}
 rule  mutual    = name~"K" l1 l2 k
 read  mutual    = name~"K" l1 l2 { k=k! }
@@ -306,9 +306,12 @@ read  noise     = ".noise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | s
 inert noise interval : ngspice's last number of a .noise only says how often the part of each device is written; ESpice writes all of them
 rule  pz        = ".pz" in_pos in_neg out_pos out_neg transfer:"vol" ( find:"pol" | find:"zer" | find:"pz" )
 rule  pz        = ".pz" out src
+# The circuit's own poles, whatever it is driven by.
+rule  pz        = ".pz"
 no pz transfer : ESpice's .pz is of a transfer from a voltage source, `vol`
 rule  sens      = ".sens" out
 rule  four      = ".four" freq signals+
+own ".four" : the number after the outputs of ESpice's .four is of the harmonics it is to give, 9 without one; SPRack has no place for it
 rule  sp        = ".sp" ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
 no sp values : ESpice's .sp takes a sweep, not a list of frequencies
 rule  fft       = ".fft" out { np=np start=start from=start stop=stop to=stop window=window alfa=alfa format=format freq=freq }
@@ -322,18 +325,18 @@ implied noise ref = 0
 implied tf ref = 0
 
 # The periodic steady state. .PSS steps through one period, .HB solves for
-# harmonics, and .HBAC and .HBNOISE are about the .HB above them; .PAC and
-# .PNOISE name the tone themselves.
+# harmonics, and .HBAC and .HBNOISE are about the .HB above them or name a tone
+# and its harmonics themselves, as .PAC and .PNOISE do.
 rule  pss       = ".pss" fund [harms]
 caveat pss harms : ESpice's number is of the time steps in a period (256 unless given), as HSPICE's NHARMS of a .SN is, not of the harmonics that are kept
 takes pss harms whole >= 8 : ESpice computes a period in 8 steps or more
 rule  hb        = ".hb" freqs#1 [harms#1]
 read  hb        = ".hb" { tones=freqs! nharms=harms }
 no hb freqs  : ESpice's .hb takes one tone
-rule  pac       = engine:".hbac"=hb ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
+rule  pac       = engine:".hbac"=hb ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [ fund [harms] ]
 rule  pac       = ".pac" fund ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [harms]
-rule  pnoise    = engine:".hbnoise"=hb "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
-rule  pnoise    = ".pnoise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop fund
+rule  pnoise    = engine:".hbnoise"=hb "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [ fund [harms] ]
+rule  pnoise    = ".pnoise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop fund [harms]
 no pnoise ref  : ESpice takes the noise at one node, against ground
 no pnoise band : ESpice refers a periodic noise to its output alone
 implied pnoise ref = 0
@@ -343,6 +346,7 @@ no trannoise samples : ESpice works the noise at a moment out and draws no sampl
 no trannoise seed    : ESpice works the noise at a moment out and draws no sample of it
 implied trannoise ref = 0
 # An oscillator: `.hb v(a) 1g 16`, `.pss v(a) 1g 256`.
+own ".hbac" ".hbnoise" ".pac" ".pnoise" : the last number of ESpice's card is of the sidebands it is to give; SPRack has no place for it
 own ".hb" ".pss" : ESpice's .hb and .pss of an oscillator name a node of it before the frequency; SPRack has no place for that node
 
 # Every value of a .step runs the whole netlist again.
@@ -360,7 +364,7 @@ no montecarlo trials : ESpice runs a stretch of the sequence (`.mc 1 first=7`), 
 own ".mc" : the second number of ESpice's .mc lets every resistor, capacitor, coil and source stray by that share of itself; SPRack has no place for it
 
 takes ac points whole >= 1 : ESpice refuses a sweep whose number of points is not a whole one, 1 or more
-takes ac fstart > 0 : ESpice refuses a frequency not above 0
+takes ac fstart >= 0 : ESpice refuses a frequency below 0
 takes tran maxstep >= 0 : ESpice refuses a negative step
 caveat tran skip_dc : UIC skips the DC solve: a node starts where an .ic puts it, and every other at 0 V; other simulators seed the first time point differently
 

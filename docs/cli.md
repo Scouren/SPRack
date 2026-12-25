@@ -44,7 +44,7 @@ C1 out 0 100n $ load
 .end
 warning[caveat]: line 3: vsource.name: CDL describes connectivity for LVS: the source is kept with its DC value only, and an LVS deck usually leaves sources out
 info[loss]: line 3: vsource.acmag = 1 is not written: CDL describes connectivity, and only a source's DC value is kept
-error[unsupported]: line 6: analysis 'tran' cannot be written for cdl: CDL is a netlist, not a simulation deck; it has no analyses. Dialects that define it: hspice, ltspice, ngspice, spectre, vacask, xyce
+error[unsupported]: line 6: analysis 'tran' cannot be written for cdl: CDL is a netlist, not a simulation deck; it has no analyses. Dialects that define it: espice, hspice, ltspice, ngspice, spectre, vacask, xyce
 $ echo $?
 1
 ```
@@ -103,6 +103,6 @@ the lines not understood.
 | `sprack read --from D file` | the netlist as JSON, one object a statement |
 | `sprack write --to D file.json` | a netlist of that JSON |
 | `sprack catalog --from D file...` | every subcircuit and model the files define, as JSON |
-| `sprack dialects` | the six simulators |
+| `sprack dialects` | the seven simulators |
 | `sprack caps` | which statements each can say, and whether it takes Verilog-A and Verilog |
 | `sprack info` | the statements, their slots and how each simulator is run, as JSON |

@@ -2,8 +2,8 @@
 
 # SPRack
 
-One circuit, any SPICE simulator. SPRack translates netlists between ngspice, Xyce, VACASK, Spectre, HSPICE and
-LTspice, in any direction, and gives Python one way to describe a circuit, run it in any of them and read the results.
+One circuit, any SPICE simulator. SPRack translates netlists between ngspice, Xyce, VACASK, Spectre, HSPICE, LTspice
+and ESpice, in any direction, and gives Python one way to describe a circuit, run it in any of them and read the results.
 
     pip install sprack --find-links https://github.com/Scouren/SPRack/releases/expanded_assets/v0.9.3
 

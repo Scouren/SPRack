@@ -1,7 +1,7 @@
 """The conformance suite, through SPRack. Two checks, each over every deck of $SPRACK_SUITE (`nix develop .#verify` sets it):
 
     python3 tests/suite.py audit [sprack]
-    python3 tests/suite.py run [deck.sp ...] [--in ngspice,xyce,vacask] [--scripts DIR]
+    python3 tests/suite.py run [deck.sp ...] [--in ngspice,xyce,vacask,espice] [--scripts DIR]
 
 `audit` translates each deck from its dialect into every other, reads the result back, and stops on a circuit that is
 not the one read where the report does not say why (SILENT), on a crash, and on more errors than BASELINE.
@@ -100,6 +100,8 @@ def command(sim, deck, raw):
         return ["ngspice", "-b", "-n", "-r", raw, deck]
     if sim == "xyce":
         return ["Xyce", "-r", raw, deck]
+    if sim == "espice":
+        return [os.environ.get("SPRACK_CIRCUIT_SPICE", "circuit-spice"), deck, "out=" + raw, "format=raw"]
     return ["vacask", "-qp", "-sp", deck]  # one <analysis>.raw per analysis in the cwd
 
 

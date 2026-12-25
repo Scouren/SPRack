@@ -63,6 +63,7 @@ ANSWERS = [
     ("coupled coils", "v1 a 0 dc 0 ac 1\nr1 a b 1k\nl1 b 0 1m\nl2 c 0 1m\nr2 c 0 1k\nk1 l1 l2 0.5\n.ac lin 1 159.15494k 159.15494k\n", {"v(b)": 0.446154 + 0.430769j}),
     ("RC line", "v1 in 0 pulse(0 1 0 1p 1p 1 2)\nu1 in out 0 wire l=1m\n.model wire urc(rperl=1meg cperl=200p)\n.tran 1p 1n\n.meas tran half when v(out)=0.5\n", {"half": 7.60691e-11}),
     # sources
+    ("other names of a value", "v1 a 0 dc 0 ac 1\nr1 a b resistance=1k\nc1 b 0 capacitance=1n\nc2 b 0 cap=1n\nl1 b 0 inductance=0.5m\n.ac lin 1 159.15494k 159.15494k\n", {"v(b)": 1}, "own"),
     ("ac of a source", "v1 a 0 ac 2 90 dc 1\nr1 a 0 1k\n.op\n.ac lin 1 1k 1k\n", {"v(a)": 1, "2:v(a)": 2j}),
     ("dc= and ac=", "v1 a 0 dc=2 ac=3\nr1 a 0 1k\n.op\n.ac lin 1 1k 1k\n", {"v(a)": 2, "2:v(a)": 3}, "own"),
     ("rest and start", "v1 a 0 dc 3 sin(1 1 1meg)\nr1 a 0 1k\nv2 b 0 sin(1 1 1meg)\nr2 b 0 1k\n.op\n.tran 0.1u 1u\n", {"v(a)": 3, "v(b)": 1, "2:v(a)@0": 1}),
@@ -133,6 +134,10 @@ ANSWERS = [
     ("hb and about it", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hb 1meg 3\n.hbac dec 1 1k 1meg\n.hbnoise v(b) v1 dec 1 1k 1meg\n", {"v(b)@1e6": -0.5 - 0.5j, "2:v(b)_h0": 0.5 - 0.5j, "3:onoise_spectrum": 2.878895e-9}, "own"),
     ("hb by keys", RC.format("sin(0 1 1meg)") + ".hb tones=1meg nharms=3\n", {"v(b)@1e6": -0.5 - 0.5j}, "own"),
     ("pac and pnoise", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".pac 1meg dec 1 1k 1meg 1\n.pnoise v(b) v1 dec 1 1k 1meg 1meg\n", {"v(b)_h0": 0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
+    ("hbac and hbnoise with a tone", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hbac dec 1 1k 1meg 1meg 3\n.hbnoise v(b) v1 dec 1 1k 1meg 1meg 3\n", {"v(b)_h0": 0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
+    ("poles alone", RC.format("1") + ".pz\n", {"pole(1)": -6.283185e6}, "own"),
+    ("ac from 0", RC.format("dc 0 ac 1") + ".ac lin 2 0 1meg\n", {"v(b)": 0.5 - 0.5j}),
+    ("gmindc", "v1 a 0 1\nd1 0 a dm\n.model dm d\n.option gmindc=1m\n.op\n", {"i(v1)": -1e-3}, "own"),
     ("trannoise", "r1 out 0 1k\nc1 out 0 1p\n.tran 5p 3n\n.trannoise v(out) time=1n\n", {"onoise": 5.985972e-5}, "own"),
     # steps and runs
     ("step list", ".param rv=1k\nv1 a 0 1\nr1 a b 1k\nr2 b 0 {rv}\n.step param rv list 1k 3k\n.op\n", {"v(b)": 0.5, "2:v(b)": 0.75}, "own"),

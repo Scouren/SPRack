@@ -154,7 +154,7 @@ print(sprack.why_not("pz", "xyce"))
 
 ```text
 unsupported - statement 'hdl' cannot be written for ltspice: LTspice cannot load Verilog-A. Dialects that define it: hspice, ngspice, spectre, vacask
-Xyce has no pole-zero analysis. Dialects that define it: hspice, ngspice, spectre
+Xyce has no pole-zero analysis. Dialects that define it: espice, hspice, ngspice, spectre
 ```
 
 ## Netlists you already have
