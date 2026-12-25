@@ -105,6 +105,16 @@ test "readers survive truncated and foreign input" {
     }
 }
 
+test "a title with a comment in it outlives the reader" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    const nl = try readAs(a, "vacask", "amp /* v2 */ stage\nr1 (a 0) resistor r=1k\n", &r);
+    try testing.expectEqualStrings("amp  stage", nl.title);
+    try has(try writeAs(a, "ngspice", &nl, &r), "amp  stage\n");
+}
+
 test "fuzz: any bytes in, no crash" {
     try testing.fuzz({}, fuzzOne, .{ .corpus = &.{ core_ngspice, core_spectre, core_vacask, "\x00+\\\n+ ( = = )\n{'\"[", ".ic v(a)=1 v(\n.print tran v(a,b) i(\n.func f(x,\n.options a b=\n" } });
 }

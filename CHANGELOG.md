@@ -3,6 +3,12 @@
 What changed for someone translating netlists or using the Python package.
 Newest first within each section.
 
+## Unreleased
+
+### Fixed
+
+- A VACASK netlist with a `/* comment */` in its title crashed the reader (0.4.2 too).
+
 ## 0.9.0 (2026-12-24)
 
 ### Changed: may need action

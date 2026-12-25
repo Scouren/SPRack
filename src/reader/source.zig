@@ -117,7 +117,9 @@ pub const Source = struct {
         // The spelling table is filled in the first pass: nothing that pass
         // decides depends on it.
         try s.r.collectDeclared(&s.declared);
-        s.title = s.lines.title;
+        // One with a comment cut out of it is in a buffer of the lines', which
+        // goes away before the netlist does.
+        s.title = try ir.keepText(perm, src, s.lines.title);
         return s;
     }
 

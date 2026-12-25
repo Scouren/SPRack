@@ -106,10 +106,13 @@ def simulate(sim, path, text, timeout, work):
             p = subprocess.run(command(sim, os.path.basename(deck), raw), cwd=d, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return None, "timeout", b""
-        if sim == "vacask":
-            data = b"".join(open(os.path.join(d, f), "rb").read() for f in sorted(set(os.listdir(d)) - before) if f.endswith(".raw"))
-        else:
-            data = open(raw, "rb").read() if os.path.exists(raw) else b""
+        files = sorted(os.path.join(d, f) for f in set(os.listdir(d)) - before if f.endswith(".raw")) if sim == "vacask" else [raw]
+        files = [f for f in files if os.path.exists(f)]
+        # Read, a table takes some eight times its size in memory.
+        size = sum(map(os.path.getsize, files))
+        if size > 1e9:
+            return None, f"error: a result of {size / 1e6:.0f} MB is not read", b""
+        data = b"".join(open(f, "rb").read() for f in files)
         return p.returncode, p.stdout.decode(errors="replace"), data
     finally:
         shutil.rmtree(d, ignore_errors=True)
