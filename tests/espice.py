@@ -3,7 +3,8 @@
     python3 tests/espice.py [-v] [part of a name ...]        (`zig build py` first)
 
 circuit-spice is $SPRACK_CIRCUIT_SPICE, or on PATH, built with every model (-Dmodels=all). Without it this says so and
-ends with 0.
+ends with 0. The tables name no grammar: where the package `sprack` is not at hand, a copy of this file alone still
+runs every circuit as it is written and every refusal of the program.
 
 ANSWERS holds circuits whose answer is known by hand, or from ngspice 47 where a comment says so. Each is run as it is
 written, as SPRack writes it after reading it as ESpice, and, where it is ngspice's language too, after reading it as
@@ -15,11 +16,16 @@ import os
 import re
 import shutil
 import subprocess
+import struct
 import sys
 import tempfile
+import time
 
-import _src  # noqa: F401  python/ as the package `sprack`
-import sprack
+try:
+    import _src  # noqa: F401  python/ as the package `sprack`
+    import sprack
+except ImportError:
+    sprack = None  # the program alone
 
 DIVIDER = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n"
 RC = "v1 a 0 {}\nr1 a b 1k\nc1 b 0 159.154943p\n"  # its corner is at 1 MHz
@@ -32,12 +38,13 @@ TWO_BINS = ("vd d 0 1\nvg g 0 1\nm1 d g 0 0 nch w=1.6u l=0.5u nf=2\n.op\n"
             ".model nch.2 nmos level=54 vth0=0.6 lmin=0.1u lmax=1u wmin=1u wmax=10u\n")
 
 # (name, deck without its title and .end, {what: value}), and "own" where the deck is not ngspice's language as SPRack
-# reads it, or "as is" where SPRack can only warn of what the line means (`differs`).
+# reads it.
 # `what` is a signal, at its last point or `@x` of the axis, or a measurement; `2:` before it: of the second plot.
 ANSWERS = [
     # lexer
     ("comments", "# one\n* two\nv1 a 0 2 ; three\nr1 a 0 1k // four\nr2 a 0 1k $ five\n.op\n", {"i(v1)": -4e-3}, "own"),
     ("continued", "v1 a 0 2\nr1 a 0\n* between\n+ 1k\n.op\n", {"i(v1)": -2e-3}),
+    ("two tc", "v1 a 0 1\nr1 a 0 1k temp=127 tc=0.01 0.001\n.op\n", {"i(v1)": -1e-3 / 12}),
     ("scales", "v1 a 0 2\nr1 a 0 5kOhm\nr2 a 0 1mil\nr3 a 0 1meg\n.op\n", {"i(v1)": -(2 / 5e3 + 2 / 25.4e-6 + 2e-6)}),
     ("quoted", '.param rv=1k t="rv*3"\nv1 a 0 2\nr1 a 0 "2*rv"\nr2 a 0 r="2*rv"\nr3 a 0 {t}\n.op\n', {"i(v1)": -(2e-3 + 2 / 3e3)}, "own"),
     ("bare names", ".param rv=2k vv=1\n.model rm r rsh=1000\nv1 a 0 vv\nr1 a 0 rv\nr2 a 0 rm w=1u l=2u\nr3 a 0 rm 500\n.op\n", {"i(v1)": -3e-3}, "own"),
@@ -87,6 +94,12 @@ ANSWERS = [
     ("diode", "va a 0 0.6\nd1 a 0 dm area=2\n.model dm d is=1e-14\n.op\n", {"i(va)": -2 * 1.187196e-4}),
     ("diode with a bare area", "va a 0 0.6\nd1 a 0 dm 2\n.model dm d is=1e-14\n.op\n", {"i(va)": -2 * 1.187196e-4}, "own"),
     ("diode by size", ".option scale=1u\nva a 0 0.6\nd1 a 0 dm w=1 l=5\n.model dm d level=3 is=1e-3\n.op\n", {"i(va)": -5.935982e-5}),
+    # ngspice 47's numbers; see KNOWN.
+    ("bipolar ic= with a blank", "vc c 0 1\nvb b 0 0.7\nq1 c b 0 qm ic=0.7 2\n.model qm npn\n.op\n", {"i(vc)": -5.67035e-5}),
+    ("jfet ic= with a blank", "vd d 0 1\nvg g 0 0\nj1 d g 0 jm ic=1 2\n.model jm njf\n.op\n", {"i(vd)": -3e-4}),
+    ("mesfet ic= with a blank", "vd d 0 1\nvg g 0 0\nz1 d g 0 zm ic=1 2\n.model zm nmf level=1\n.op\n", {"i(vd)": -6.01852e-3}),
+    ("start values of a mos", NMOS.format("ic=1,1,0", "level=1"), {"i(vd)": -2e-5}),
+    ("start values of a bipolar", "vc c 0 1\nvb b 0 0.7\nq1 c b 0 qm ic=0.7,2\n.model qm npn\n.op\n", {"i(vc)": -5.67035e-5}),
     ("mos level 1", NMOS.format("m=2", "level=1"), {"i(vd)": -4e-5}),
     ("mos without a level", NMOS.format("", "vto=0.5"), {"i(vd)": -5e-6}),
     *[(f"mos level {n}", NMOS.format("", f"level={n}"), {"i(vd)": x}) for n, x in
@@ -125,16 +138,23 @@ ANSWERS = [
     ("tran from later", RC.format("sin(0 1 1meg)") + ".tran 10n 20u 19u 5n\n.meas tran top max v(b)\n", {"top": 0.707107}),
     ("noise", RC.format("dc 0 ac 1").replace("c1 b", "r2 b").replace("159.154943p", "1k") + ".noise v(b) v1 dec 5 1k 1meg\n", {"onoise_spectrum": 2.878895e-9, "inoise_spectrum": 5.757790e-9}),
     ("tf", DIVIDER + "vm b c 0\nr3 c 0 1k\n.tf v(b) v1\n.tf i(vm) v1\n", {"transfer_function": 1 / 3, "2:transfer_function": 1 / 3e3}, "own"),
+    ("between two nodes", "v1 a 0 dc 0 ac 1\nr1 a b 1k\nr2 b 0 1k\n.noise v(a,b) v1 dec 1 1 10\n", {"onoise_spectrum": 2.878895e-9, "inoise_spectrum": 5.757790e-9}),
+    ("transfer between two nodes", DIVIDER + ".tf v(a,b) v1\n", {"transfer_function": 0.5, "output_impedance_at_v(a,b)": 500}, "own"),
+    ("sensitivity between two nodes", DIVIDER.replace("0 1k", "0 3k") + ".sens v(a,b)\n", {"r1": 1.875e-4, "r2": -6.25e-5}, "own"),
+    ("periodic noise between two nodes", RC.format("dc 0 ac 1 sin(0 1 1meg)").replace("c1 b 0 159.154943p", "r2 b 0 1k") + ".hb 1meg 3\n.hbnoise v(a,b) v1 dec 1 1k 1meg\n.pnoise v(a,b) v1 dec 1 1k 1meg 1meg\n",
+     {"2:onoise_spectrum": 2.878895e-9, "3:onoise_spectrum": 2.878895e-9}, "own"),
+    ("transient noise between two nodes", "r1 a b 1k\nc1 a b 1p\nr2 b 0 1k\nc2 b 0 1p\n.tran 5p 3n\n.trannoise v(a,b) time=1n\n", {"onoise": 5.985972e-5}, "own"),
     ("sens", DIVIDER + ".sens v(b)\n", {"r1": -2.5e-4, "r2": 2.5e-4, "v1": 0.5}, "own"),
     ("pz", "v1 in 0 1\nr1 in a 20\nl1 a out 1u\nc1 out 0 1n\n.pz in 0 out 0 vol pz\n.pz v(out) v1\n", {"pole(1)": -1e7 - 3e7j, "2:pole(2)": -1e7 + 3e7j}, "own"),
     ("sp", "v1 in 0 portnum 1 z0 50\nr1 in 0 150\nr2 in out 50\nr3 out 0 150\nv2 out 0 portnum 2 z0 50\n.sp lin 1 1meg 1meg\n", {"s_1_1": 0.05, "s_2_1": 0.45, "z_1_1": 600 / 7}, "own"),
     ("four", "v1 a 0 sin(0 1 1k)\nr1 a 0 1k\n.tran 10u 2m\n.four 1k v(a)\n", {"v(a)@2.5e-4": 1}),
     ("fft", "v1 a 0 sin(0 1 1k)\nv2 b a sin(0 1m 3k)\nr1 b 0 1k\n.tran 1u 10m\n.fft v(b) np=1024 window=rect start=0 stop=10m format=unorm freq=1k\n", {"thd_percent": 0.1}, "own"),
     ("pss", RC.format("sin(0 1 1meg)") + ".pss 1meg 1024\n", {"v(b)": -0.5}, "own"),
-    ("hb and about it", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hb 1meg 3\n.hbac dec 1 1k 1meg\n.hbnoise v(b) v1 dec 1 1k 1meg\n", {"v(b)@1e6": -0.5 - 0.5j, "2:v(b)_h0": 0.5 - 0.5j, "3:onoise_spectrum": 2.878895e-9}, "own"),
+    # No row for .pac and .hbac yet: circuit-spice d4f38f34 gives 0 for each sideband but the carrier at the default options.
+    ("hb and about it", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hb 1meg 3\n.hbnoise v(b) v1 dec 1 1k 1meg\n", {"v(b)@1e6": -0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
     ("hb by keys", RC.format("sin(0 1 1meg)") + ".hb tones=1meg nharms=3\n", {"v(b)@1e6": -0.5 - 0.5j}, "own"),
-    ("pac and pnoise", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".pac 1meg dec 1 1k 1meg 1\n.pnoise v(b) v1 dec 1 1k 1meg 1meg\n", {"v(b)_h0": 0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
-    ("hbac and hbnoise with a tone", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hbac dec 1 1k 1meg 1meg 3\n.hbnoise v(b) v1 dec 1 1k 1meg 1meg 3\n", {"v(b)_h0": 0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
+    ("pnoise", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".pnoise v(b) v1 dec 1 1k 1meg 1meg\n", {"onoise_spectrum": 2.878895e-9}, "own"),
+    ("hbnoise with a tone", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hbnoise v(b) v1 dec 1 1k 1meg 1meg 3\n", {"onoise_spectrum": 2.878895e-9}, "own"),
     ("poles alone", RC.format("1") + ".pz\n", {"pole(1)": -6.283185e6}, "own"),
     ("ac from 0", RC.format("dc 0 ac 1") + ".ac lin 2 0 1meg\n", {"v(b)": 0.5 - 0.5j}),
     ("gmindc", "v1 a 0 1\nd1 0 a dm\n.model dm d\n.option gmindc=1m\n.op\n", {"i(v1)": -1e-3}, "own"),
@@ -149,7 +169,7 @@ ANSWERS = [
     ("saves", DIVIDER + ".save v(b) i(v1)\n.op\n", {"v(b)": 0.5, "i(v1)": -0.5e-3, "v(a)": None}),
     ("save by branch", DIVIDER + ".save b v1#branch\n.op\n", {"v(b)": 0.5, "i(v1)": -0.5e-3}, "own"),
     ("save inside a device", ".subckt s a b\nr1 a m 1k\nv9 m n 0\nm1 n a b b mm w=1u l=0.5u\n.ends\n.model mm nmos level=54\nv1 a 0 1\nx1 a 0 s\n.op\n.save v(x1.m) i(x1.v9) @x1.m1[id]\n",
-     {"v(x1.m)": 0.8117023, "i(x1.v9)": 1.882977e-4, "p(x1.m1,id)": 1.882977e-4}, "own"),
+     {"v(x1.m)": 0.8117023, "i(x1.v9)": 1.882977e-4, "@x1.m1[id]": 1.882977e-4}, "own"),
     ("prints", DIVIDER + ".op\n.print op v(b)\n.plot op v(b)\n.probe v(b)\n.csparam x=1\n.width out=80\n", {"v(b)": 0.5}, "own"),
     # By hand: b follows a with 100 ns; the ramp of 0.1 us from 1 us passes 0.5 at 1.05 us. m4 is ngspice 47's.
     ("measures", "v1 a 0 pulse(0 1 1u 0.1u 0.1u 2u 5u)\nr1 a b 1k\nc1 b 0 100p\n.tran 10n 12u\n.meas tran m1 trig v(a) val=0.5 rise=1 targ v(b) val=0.5 rise=1\n.meas tran m3 trig at=1u targ v(b) val=0.5 cross=2\n"
@@ -167,7 +187,8 @@ ANSWERS = [
        ("log10(100)", 2), ("min(1,2)+max(1,2)", 3), ("atan(1)", 0.7853982), ("asinh(1)", 0.8813736), ("acosh(2)", 1.316958), ("atanh(0.5)", 0.5493061), ("sinh(1)", 1.175201), ("cosh(1)", 1.543081), ("tanh(1)", 0.7615942),
        ("asin(0.5)", 0.5235988), ("acos(0.5)", 1.047198), ("tan(0.5)", 0.5463025), ("exp(1)+sqrt(2)+sin(1)+cos(1)", 5.514269), ("ternary_fcn(1,2,3)", 2), ("1<>2", 1), ("1!=1", 0), ("!0", 1), ("1&&0||1", 1),
        ("0?1:0?2:3", 3), ("8/4/2", 1), ("2-3-4", -5), ("1<2==1", 1))],
-    ("a sign after an operator", PARAM.format("1+-2**2"), {"v(a)": 5}, "as is"),
+    # A minus is of the power behind it wherever it stands; ngspice's .param has 5 here, SPRack's ngspice says so.
+    ("a sign after an operator", PARAM.format("1+-2**2"), {"v(a)": -3}, "own"),
     (".param temper", PARAM.format("temper"), {"v(a)": 27}, "own"),
     ("nominal of a draw", PARAM.format("agauss(1,2,3)+gauss(1,2,3)+aunif(1,2)+unif(1,2)+limit(5,1)"), {"v(a)": 9}, "own"),
     # expressions of the circuit
@@ -178,6 +199,9 @@ ANSWERS = [
        ("temper*v(c)", 2.5, 67.5), ("v(c)*k", 2.5, 7.5), ("v(c)/(1+v(c))", 2.5, 0.7142857), ("v(c)==2", 2.5, 0))],
     ("formula sqr", FORMULA.format(-1.5, "sqr(v(c))"), {"v(a)": 2.25}, "own"),
     # The sign of a negative base: kept, as in ngspice 47; SPRack's ngspice is 45, which drops it.
+    # Numbers alone in a formula go by the formula's rules.
+    ("formula of numbers", FORMULA.format(1, "pwr(-2,3)*v(c)"), {"v(a)": -8}, "own"),
+    ("formula with a sign", FORMULA.format(-1.5, "2*-v(c)**2"), {"v(a)": -4.5}),
     ("formula cube", FORMULA.format(-1.5, "v(c)**3"), {"v(a)": -3.375}, "own"),
     ("formula pow", FORMULA.format(-1.5, "pow(v(c),3)"), {"v(a)": -3.375}, "own"),
 ]
@@ -188,6 +212,8 @@ TRANSLATED = [
     # and one two subcircuits.
     ("conditions of a call", "ngspice", ".param corner=1\n.subckt s a b k=1\n.if (corner==1)\nr0 a b 10k\n.else\nr0 a b 20k\n.endif\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\n"
      ".subckt t a b k=1\n.if (k==1)\nr1 a b 1k\n.elseif (k==2)\nr1 a m 1k\nr2 m b 3k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 t k=2\nx3 a 0 t\n.op\n", {"i(v1)": -1.85e-3}),
+    ("ngspice's sign of a number", "ngspice", PARAM.format("1+-2**2"), {"v(a)": 5}),
+    ("ngspice's sign of an exponent", "ngspice", ".param x=3\n" + PARAM.format("1+-x**2"), {"v(a)": 1 + 1 / 9}),
     ("a polynomial is a formula", "ngspice", "v1 a 0 2\ne1 b 0 poly(1) a 0 1 2 3\nr1 b 0 1k\n.op\n", {"v(b)": 17}),
     ("step functions", "ngspice", "v9 c 0 2.5\nb1 a 0 v='u(v(c))+uramp(v(c)-1)+10*limit(v(c),0,1)'\nr1 a 0 1k\n.op\n", {"v(a)": 12.5}),
     ("rounding", "xyce", "v9 c 0 -2.7\nb1 a 0 v={int(v(c))}\nr1 a 0 1k\n.op\n", {"v(a)": -2}),
@@ -195,6 +221,7 @@ TRANSLATED = [
     ("a pole of a current", "ngspice", "i1 0 b 1\nr1 b 0 1k\nc1 b 0 1n\n.pz 0 b b 0 cur pol\n", {"pole(1)": -1e6}),
     # HSPICE measures its devices at 25 degrees.
     ("a list of temperatures", "hspice", "v1 a 0 1\nr1 a b 1k tc1=0.01\nr2 b 0 1k\n.temp 25 125\n.op\n", {"v(b)": 0.5, "2:v(b)": 1 / 3}),
+    ("a pulse of two values", "ngspice", SOURCE.format("pulse(0 1)"), {"q": 9.95e-6}),
     ("a pulse without its edges", "ngspice", SOURCE.format("pulse(0 1 1u)"), {"q": 8.95e-6}),
     ("a control script's lines", "ngspice", DIVIDER + ".control\nop\nrun\n.endc\n", {"v(b)": 0.5}),
     ("a longest step", "hspice", "v1 a 0 sin(0 1 1meg)\nr1 a 0 1k\n.option delmax=10n\n.tran 0.1u 1u\n", {"v(a)@2.5e-7": 1}),
@@ -204,7 +231,7 @@ TRANSLATED = [
 ]
 
 # (name, dialect it is read in, deck, a word of circuit-spice's refusal, a word of what SPRack says of it: an error, but
-# of a current in a formula, a warning).
+# of a current in a formula and of an ic= under UIC, a warning).
 REFUSED = [
     # NOT YET lines: when one of these is no longer refused, turn the grammar's line on.
     ("T line", "ngspice", "v1 a 0 1\nt1 a 0 b 0 z0=50 td=1n\nr1 b 0 50\n.op\n", "refused", "T line in the engine yet"),
@@ -232,14 +259,13 @@ REFUSED = [
     ("thermal node", "ngspice", "vc c 0 1\nvb b 0 0.7\nq1 c b 0 0 tj qm\nrt tj 0 1k\n.model qm npn level=4\n.op\n", "more nodes", "temperature as a node"),
     ("disto", "ngspice", "v1 a 0 1 distof1 1\nr1 a 0 1k\n.disto dec 1 1 10\n", ".disto", ".disto"),
     ("stb", "xyce", "v1 a 0 1\nr1 a 0 1k\n.op\n.stb v1 dec 1 1 10\n", ".stb", ""),
-    ("noise of two nodes", "ngspice", DIVIDER.replace("v1 a 0 1", "v1 a 0 dc 0 ac 1") + ".noise v(a,b) v1 dec 1 1 10\n", "two nodes", "one node"),
-    ("transfer to two nodes", "ngspice", DIVIDER + ".tf v(a,b) v1\n", "two nodes", "one node"),
     ("order one", "ngspice", RC.format("1") + ".option maxord=1\n.tran 1n 10n\n", "order", "order two"),
     ("alter", "hspice", DIVIDER + ".op\n.alter\nr1 a b 2k\n", ".alter", ".alter"),
     ("dcmatch", "hspice", DIVIDER + ".op\n.dcmatch v(b)\n", ".dcmatch", "mismatch"),
     ("dc by decades", "hspice", DIVIDER + ".dc v1 dec 10 1 10\n", "refused", "by a step"),
     ("window", "hspice", "v1 a 0 sin(0 1 1k)\nr1 a 0 1k\n.tran 1u 10m\n.fft v(a) np=64 window=gauss\n", "window", "window"),
     ("two tones", "hspice", RC.format("sin(0 1 1meg)") + ".hb tones=1meg 1.1meg nharms=3 3\n", "refused", "one tone"),
+    ("two of one name", "espice", DIVIDER + "r1 b 0 1k\n.op\n", "is there already", None),
     ("loop of sources", "ngspice", "v1 a 0 1\nv2 a 0 1\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("coil across a source", "ngspice", "v1 a 0 1\nl1 a 0 1u\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("coils side by side", "ngspice", "v1 a 0 1\nr1 a b 1k\nl1 b 0 1u\nl2 b 0 3u\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
@@ -247,12 +273,15 @@ REFUSED = [
     ("diode rsw", "ngspice", "va a 0 1\nd1 a 0 dm\n.model dm d rsw=1\n.op\n", "rsw", "RSW"),
     ("bsim3 nqsmod", "ngspice", NMOS.format("", "level=8 nqsmod=1"), "nqsmod", "NQSMOD"),
     ("condition of a call", "espice", ".subckt s a b k=1\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\n.op\n", "differs from call to call", None),
-    ("ic under uic", "espice", "v1 a 0 1\nr1 a b 1k\nc1 b 0 1n ic=0.25\n.tran 0.1u 0.2u uic\n", "'ic' under 'uic'", None),
+    ("ic under uic", "ngspice", "v1 a 0 1\nr1 a b 1k\nc1 b 0 1n ic=0.25\n.tran 0.1u 0.2u uic\n", "'ic' under 'uic'", "refuses an ic="),
 ]
 
-# What the engine still gets wrong, by the name of its row: expected to fail, and a failure when it holds.
+# What the engine still gets wrong, by its row and how it is run: expected to fail, and a failure when it holds.
 KNOWN = {
-    "an exponential from 0": "a time of 1e-18 s in a source keeps circuit-spice's forecast from ending (a31e3106; with threads=1 it runs)",
+    "bipolar ic= with a blank [as written]": "the second value is taken for the area (seen up to 9100cc19)",
+    "jfet ic= with a blank [as written]": "the second value is taken for the area (seen up to 9100cc19)",
+    "mesfet ic= with a blank [as written]": "the second value is taken for the area (seen up to 9100cc19)",
+    "an exponential from 0 [from xyce]": "a time of 1e-18 s in a source keeps circuit-spice's forecast from ending (seen up to d4f38f34; with threads=1 it runs)",
 }
 
 
@@ -268,21 +297,40 @@ def run(text, there):
     except subprocess.TimeoutExpired:
         return "none", "no end in 20 s", {}, []
     found = {m[1]: float(m[2]) for m in re.finditer(r"^(\S+)\s+=\s+(\S+)", p.stdout, re.M)}
-    # A plot the reader of SPRack has no kind for is a plot all the same.
-    plots = sprack.read_results(raw, "espice") if os.path.exists(raw) and os.path.getsize(raw) else []
-    return p.returncode, p.stdout + p.stderr, found, plots
+    return p.returncode, p.stdout + p.stderr, found, plots_of(raw) if os.path.exists(raw) else []
+
+
+def plots_of(path):
+    """The plots of a binary raw file, each its columns by name and, under None, its axis."""
+    with open(path, "rb") as f:
+        data = f.read()
+    plots, at = [], 0
+    while (at := data.find(b"Plotname:", at)) >= 0:
+        start = data.index(b"Binary:\n", at) + 8
+        head = data[at:start].decode()
+        names = [line.split("\t")[2].lower() for line in head.splitlines() if line.startswith("\t")]
+        parts = 2 if re.search(r"Flags:.*complex", head) else 1
+        width, rows = parts * len(names), int(re.search(r"No. Points:\s*(\d+)", head)[1])
+        at = start + 8 * width * rows
+        x = struct.unpack(f"<{width * rows}d", data[start:at])
+        columns = [[complex(*x[k:k + 2]) if parts == 2 else x[k] for k in range(parts * c, len(x), width)] for c in range(len(names))]
+        plots.append({None: columns[0], **dict(zip(names, columns))})
+    return plots
 
 
 def value(what, found, plots):
     if what in found:
         return found[what]
-    m = re.fullmatch(r"(?:(\d+):)?([^@]+)(?:@(.+))?", what)
+    m = re.fullmatch(r"(?:(\d+):)?([^@]+|@[^@]+)(?:@(.+))?", what)
     for plot in plots[int(m[1]) - 1:][:1] if m[1] else plots:
-        if m[2] in plot:
-            if m[3]:
-                return plot.at(m[2], float(m[3]))
-            col = plot[m[2]]
-            return col if plot.kind == "op" else col[-1]
+        ys, xs = plot.get(m[2]), [abs(x) for x in plot[None]]
+        if not ys or not m[3]:
+            if ys:
+                return ys[-1]
+            continue
+        x = float(m[3])
+        k = min(max(sum(1 for t in xs if t <= x), 1), len(xs) - 1)
+        return ys[k - 1] + (x - xs[k - 1]) / (xs[k] - xs[k - 1]) * (ys[k] - ys[k - 1])
     return None
 
 
@@ -313,16 +361,17 @@ def main(words):
         return 0
     loud = "-v" in words
     words = [w for w in words if w != "-v"]
-    ran, failed = 0, 0
+    ran, failed, began = 0, 0, time.monotonic()
 
     def held(name, how, text, bad):
         nonlocal ran, failed
         ran += 1
-        if name in KNOWN:
-            bad = [] if bad else [f"holds now, so take it out of KNOWN: {KNOWN[name]}"]
+        row = f"{name} [{how}]"
+        if row in KNOWN:
+            bad = [] if bad else [f"holds now, so take it out of KNOWN: {KNOWN[row]}"]
         failed += bool(bad)
         if bad or loud:
-            print(f"{'FAIL' if bad else 'ok  '}  {name} [{how}]" + "".join(f"\n        {b}" for b in bad) + (f"\n{text}" if bad else ""))
+            print(f"{'FAIL' if bad else 'ok  '}  {row}" + "".join(f"\n        {b}" for b in bad) + (f"\n{text}" if bad else ""))
 
     with tempfile.TemporaryDirectory(prefix="sprack-espice-") as there:
         with open(os.path.join(there, "a.inc"), "w", encoding="utf-8") as f:
@@ -335,11 +384,11 @@ def main(words):
                 continue
             deck = f"{name}\n{body.replace('{dir}', there)}.end\n"
             held(name, "as written", deck, wrong(deck, want, there))
-            for frm in [] if own == ["as is"] else ["espice"] if own else ["espice", "ngspice"]:
+            for frm in [] if not sprack else ["espice"] if own else ["espice", "ngspice"]:
                 text, errors, _ = written(deck, frm)
                 held(name, f"from {frm}", text, errors or wrong(text, want, there))
         for name, frm, body, want in TRANSLATED:
-            if chosen(name):
+            if chosen(name) and sprack:
                 text, errors, _ = written(f"{name}\n{body}.end\n", frm)
                 held(name, f"from {frm}", text, errors or wrong(text, want or {}, there))
         for name, frm, body, word, reason in REFUSED:
@@ -348,10 +397,10 @@ def main(words):
             deck = f"{name}\n{body}.end\n"
             status, said, _, _ = run(deck, there)
             held(name, "refused by the program", deck, [] if status and word in said else [f"status {status}, and no {word!r} in: {' '.join(said.split())[-300:]}"])
-            if reason is not None:
+            if reason is not None and sprack:
                 text, _, all_said = written(deck, frm)
                 held(name, "refused by SPRack", text, [] if any(reason in e for e in all_said) else [f"nothing with {reason!r}: {all_said}"])
-    print(f"{ran} runs, {failed} failures")
+    print(f"{ran} runs, {failed} failures, {time.monotonic() - began:.0f} s")
     return failed > 0
 
 

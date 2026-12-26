@@ -22,7 +22,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
-| `espice` | circuit-spice a31e3106 | no: its models are built in | no |
+| `espice` | circuit-spice d4f38f34 (25 December 2026) | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
 `sprack dialects` does not list them:
@@ -70,6 +70,13 @@ ngspice runs a digital module through its code model `d_cosim`: SPRack writes th
 them, and without a control language. `Circuit.simulate("espice")` finds the program on PATH or by
 `$SPRACK_CIRCUIT_SPICE`; it is to be called circuit-spice, for it looks at its own name. Build it with every model
 (`-Dmodels=all`): a default build refuses a bipolar transistor, a JFET and most MOS levels by name.
+
+A run that ends exactly on the jump of a pulse, where its period starts again at another value, has the value before the
+jump as its last point in ESpice and the value after it in ngspice.
+
+`.pac` and `.hbac` are wrong in circuit-spice d4f38f34 at the default options, and it says nothing: every sideband
+but the carrier is 0, and the carrier is as without the pump. With `.option reltol=1e-6` a pumped conductance is right
+to 0.1 %. `.pnoise` and `.hbnoise` are right there at the default options.
 
 Not in the engine yet, and an error that says so: lines with inductance (T, O, Y, P), `ic=` on a device under UIC (the
 program refuses it), and the levels of BSIM-SOI, HiSIM and BSIM-BULK. `python3 tests/espice.py` runs every line of the

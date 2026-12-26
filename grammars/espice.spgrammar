@@ -165,7 +165,7 @@ read  inductor  = name~"L" pos neg master l {...params}
 rule  mutual    = name~"K" l1 l2 k
 read  mutual    = name~"K" l1 l2 { k=k! }
 # The waveform of a V or I source; vsource and isource share these slots.
-define wave = ( wave:"pulse" ~"(" val0 val1 [delay [rise [fall [width [period]]]]] ~")" | wave:"sin"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" | wave:"exp" ~"(" val0 val1 [td1 [tau1 [td2 [tau2]]]] ~")" | wave:"pwl" ~"(" pwl+ ~")" )
+define wave = ( wave:"pulse" ~"(" val0 val1 [ delay?0 [rise [fall [width [period]]]] ] ~")" | wave:"sin"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" | wave:"exp" ~"(" val0 val1 [td1 [tau1 [td2 [tau2]]]] ~")" | wave:"pwl" ~"(" pwl+ ~")" )
 rule  vsource   = name~"V" pos neg [ ["dc"] dc ] [ "ac" acmag [acphase] ] [ <wave> ] [ "portnum" portnum [ "z0" z0 ] ] {...params}
 read  vsource   = name~"V" pos neg [ ["dc"] dc ] [ <wave> ] [ "ac" acmag [acphase] ] [ "portnum" portnum [ "z0" z0 ] ] {...params}
 read  vsource   = name~"V" pos neg "ac" acmag [acphase] "dc" dc [ <wave> ] [ "portnum" portnum [ "z0" z0 ] ] {...params}
@@ -228,7 +228,7 @@ inert ports : in {to} the top level of a netlist has no ports; they are those of
 # The parameters each device takes, by canonical (ngspice) name: a deck with
 # one a line. One a netlist brings that a table lacks is a loss. A MOSFET's
 # and a MESFET's hang on the model, and ESpice refuses one its model lacks.
-# NOT YET: ic= under UIC. ESpice refuses it there; take away `without ic`.
+# ic= is read and does nothing without UIC, as in ngspice.
 params resistor
   same bv_max dtemp l m scale tc2 temp w
   tc1   = tc1 tc
@@ -290,7 +290,7 @@ wavedc start : a source with no DC value is its waveform's at time 0
 
 rule  op        = ".op"
 no op times : ESpice's .op is the operating point at rest; it takes no times of a transient
-rule  tf        = ".tf" "v" ~"(" out ~")" src
+rule  tf        = ".tf" "v" ~"(" out [ ~"," ref ] ~")" src
 rule  tf        = ".tf" "i" ~"(" iout ~")" src
 # A source, a resistor, a capacitor, a coil, a parameter or the temperature.
 define what  = ( var:"temp" | src | param )
@@ -306,8 +306,8 @@ no ac values : ESpice's .ac takes a sweep, not a list of frequencies
 read  tran      = ".tran" step stop skip_dc:"uic"=yes
 read  tran      = ".tran" step stop start skip_dc:"uic"=yes
 rule  tran      = ".tran" step?'$stop/1000' stop [ start?0 [maxstep] ] [ skip_dc:"uic"=yes ]
-rule  noise     = ".noise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop -interval
-read  noise     = ".noise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop interval
+rule  noise     = ".noise" "v" ~"(" out [ ~"," ref ] ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop -interval
+read  noise     = ".noise" "v" ~"(" out [ ~"," ref ] ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop interval
 inert noise interval : ngspice's last number of a .noise only says how often the part of each device is written; ESpice writes all of them
 rule  pz        = ".pz" in_pos in_neg out_pos out_neg transfer:"vol" ( find:"pol" | find:"zer" | find:"pz" )
 rule  pz        = ".pz" out src
@@ -324,8 +324,6 @@ enum  fft window : rect=rect bart=bart hann=hann hamm=hamm black=black harris=ha
 enum  fft format : norm=norm unorm=unorm
 no fft fmin : ESpice's .fft writes every bin
 no fft fmax : ESpice's .fft writes every bin
-no noise ref : ESpice takes the noise at one node, against ground
-no tf ref    : ESpice takes the transfer to one node, against ground
 implied noise ref = 0
 implied tf ref = 0
 
@@ -340,13 +338,11 @@ rule  hb        = ".hb" freqs#1 [harms#1]
 no hb freqs  : ESpice's .hb takes one tone
 rule  pac       = engine:".hbac"=hb ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [ fund [harms] ]
 rule  pac       = ".pac" fund ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [harms]
-rule  pnoise    = engine:".hbnoise"=hb "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [ fund [harms] ]
-rule  pnoise    = ".pnoise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop fund [harms]
-no pnoise ref  : ESpice takes the noise at one node, against ground
+rule  pnoise    = engine:".hbnoise"=hb "v" ~"(" out [ ~"," ref ] ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [ fund [harms] ]
+rule  pnoise    = ".pnoise" "v" ~"(" out [ ~"," ref ] ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop fund [harms]
 no pnoise band : ESpice refers a periodic noise to its output alone
 implied pnoise ref = 0
-rule  trannoise = ".trannoise" "v" ~"(" out ~")" { time=time ...params }
-no trannoise ref : ESpice takes the noise at one node, against ground
+rule  trannoise = ".trannoise" "v" ~"(" out [ ~"," ref ] ~")" { time=time ...params }
 no trannoise samples : ESpice works the noise at a moment out and draws no sample of it
 no trannoise seed    : ESpice works the noise at a moment out and draws no sample of it
 implied trannoise ref = 0
@@ -372,6 +368,8 @@ takes ac points whole >= 1 : ESpice refuses a sweep whose number of points is no
 takes ac fstart >= 0 : ESpice refuses a frequency below 0
 takes tran maxstep >= 0 : ESpice refuses a negative step
 caveat tran skip_dc : UIC skips the DC solve: a node starts where an .ic puts it, and every other at 0 V; other simulators seed the first time point differently
+# NOT YET: this line goes when "ic under uic" of tests/espice.py fails.
+caveat tran skip_dc : ESpice refuses an ic= on a device beside UIC, which is not in the engine yet; give the device's nodes with .ic
 
 no disto      : ESpice has no .disto
 no stb        : ESpice has no loop-stability analysis
@@ -441,8 +439,8 @@ operators
   idiv "\"
 end
 
-# As ngspice: the power is taken from the left (2**3**2 is 64) and binds
-# before a sign, except one after another operator (1+-2**2 is 5).
+# The power is taken from the left (2**3**2 is 64) and binds before a sign,
+# after another operator too: 1+-2**2 is -3, where ngspice's .param has 5.
 precedence
   pow
   sign not alone
@@ -467,7 +465,6 @@ means bsource pwr(x, y) = sign2(pow(abs(x),y),x)
 means pwr(x, y) = pow(abs(x),y)
 means x \ y = int(abs(x/y))
 means sqr(x) = x*x
-differs negpow : a minus right after another operator binds before the power: 1+-2**2 is 5, not -3
 differs idiv : a minus before the division is taken after it: -10\3 is -3, (-10)\3 is 3
 differs agauss : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
 differs gauss : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
@@ -677,9 +674,13 @@ edge bsim4 device dtemp : ESpice warms a BSIM4 by its DTEMP, where ngspice reads
 
 # The program looks at the name it is run by, so $SPRACK_CIRCUIT_SPICE must
 # end in circuit-spice. It prints no version; its help names it.
+# NOT YET: threads=1 is there because the forecast that chooses the threads does
+# not end where a source holds a time of 1e-18 s, which is written for a delay
+# of 0 (seen up to d4f38f34; tests/espice.py tells when it does). Take it away then: without
+# it the program uses the cores.
 run circuit-spice
   version help
-  command {deck} out={raw} format=raw
+  command {deck} out={raw} format=raw threads=1
   raw     *=out.raw
   sweep   "v(v-sweep)" "i(i-sweep)"
   case    lower

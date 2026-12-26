@@ -455,6 +455,8 @@ pub const Grammar = struct {
         return true;
     }
 
+    /// Is some conditional block of another dialect written without one here:
+    /// any, or one on its subcircuit's own parameters (`conditions global`)?
     pub fn splitsConditions(g: *const Grammar) bool {
         return g.cond_global.len > 0 or !g.canWrite(.cond_if);
     }
