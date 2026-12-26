@@ -306,6 +306,10 @@ fn ownParams(
         const said = !same and for (sp.when) |c| {
             if (!c.isNodes() and std.ascii.eqlIgnoreCase(c.key, p.key)) break true;
         } else false;
+        // Under the same key the spelling says it as it was.
+        if (sp.when.len > 0 and for (sp.kv) |kv| {
+            if (!kv.absent and std.ascii.eqlIgnoreCase(kv.key, p.key)) break true;
+        } else false) continue;
         if (said) {
             w.report.add(.info, .oneway, st.line, "model '{s}': {s}={s} is said by the " ++
                 "{s} {s} spelling and is not written: {s} has no such parameter; it reads " ++

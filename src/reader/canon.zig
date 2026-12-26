@@ -446,6 +446,11 @@ fn withoutConsumed(params: []const ir.Param, hit: Hit) []ir.Param {
         for (hit.s.kv) |kv| {
             if (!kv.absent and schema.eq(p.key, kv.key)) consumed = true;
         }
+        // `nmf level=3 when level=3`: the number is the card's own, and picks
+        // its spelling again.
+        for (hit.s.when) |c| {
+            if (schema.eq(p.key, c.key)) consumed = false;
+        }
         if (consumed) continue;
         kept[n] = p;
         n += 1;

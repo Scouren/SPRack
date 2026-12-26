@@ -116,6 +116,20 @@ test "a model card's level by its version or by its instances' terminals (when)"
     try has(try tr(a, "xyce", "hspice", "t\n.model nf nmos level=107\n.model q npn level=12\n.end\n", &r6), ".model nf nmos level=72\n");
 }
 
+test "a MESA or an HFET card keeps its level: each is a model of its own" {
+    // Run in ngspice 47: nmf level 2, 3 and 4 carry 1.82, 11.2 and 1.85 mA at
+    // one bias, nhfet level 5 and 6 38 and 12 nA.
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    for ([_][]const u8{ "nmf level=2", "nmf level=3", "nmf level=4 vto=-1", "nhfet level=5", "nhfet level=6 vto=0.1", "phfet level=6" }) |card| {
+        var r: ir.Report = .init(a);
+        const out = try tr(a, "ngspice", "ngspice", try a.print("t\n.model zm {s}\n.end\n", .{card}), &r);
+        try has(out, try a.print(".model zm {s}\n", .{card}));
+        try testing.expectEqual(0, r.count(.@"error") + r.countCode(.oneway) + r.countCode(.loss));
+    }
+}
+
 test "resistor and capacitor cards: ngspice's other names, and Xyce's cards take only theirs" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();
