@@ -619,6 +619,59 @@ test "HSPICE .sn by period and time resolution, and an .snnoise band" {
     try has(try tr(a, "hspice", "vacask", src, &r2), "analysis pss1 pss tper=1e-8 tstab=5n maxharm=10\n");
 }
 
+test "an oscillator's node stands in .hb and .pss, and is a loss where only a driven form is known" {
+    // Run in circuit-spice: `.hb v(a) 5meg 5` finds the frequency of a tank.
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const src = "t\nx1 b osc\n.subckt osc a\nr1 a 0 1k\n.ends\n.hb v(x1.a) 1g 16\n.pss v(b) 1g 256\n.hb 1meg 8\n.end\n";
+    var r: ir.Report = .init(a);
+    const nl = try readAs(a, "espice", src, &r);
+    try clean(&r);
+    var nodes: [3][]const u8 = undefined;
+    var n: usize = 0;
+    for (nl.stmts) |st| if (st.kind == .hb or st.kind == .pss) {
+        nodes[n] = if (st.get("oscnode") == .atom) st.get("oscnode").atom else "";
+        n += 1;
+    };
+    try testing.expectEqualStrings("x1.a", nodes[0]);
+    try testing.expectEqualStrings("b", nodes[1]);
+    // Without one the circuit is driven, as before.
+    try testing.expectEqualStrings("", nodes[2]);
+    var r1: ir.Report = .init(a);
+    const es = try sameBack(a, "espice", "espice", src, &r1);
+    try has(es, ".hb v(x1.a) 1g 16\n.pss v(b) 1g 256\n.hb 1meg 8\n");
+    for ([_][]const u8{ "spectre", "hspice", "vacask" }) |to| {
+        var r2: ir.Report = .init(a);
+        _ = try tr(a, "espice", to, src, &r2);
+        try reported(&r2, .@"error", "hb.oscnode = x1.a has no spelling in");
+        try reported(&r2, .@"error", "pss.oscnode = b has no spelling in");
+        try testing.expectEqual(2, r2.count(.@"error"));
+    }
+}
+
+test "how many harmonics a .four gives is a number of ESpice's, and a loss elsewhere" {
+    // Run: ngspice 44.2 and 47 print an error for the number and give ten rows
+    // all the same; Xyce 7.10 refuses it.
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const src = "t\nv1 b 0 sin(0 1 1k)\nr1 b 0 1k\n.tran 1u 5m\n.four 1k v(b) i(v1) 16\n.end\n";
+    var r: ir.Report = .init(a);
+    try has(try sameBack(a, "espice", "espice", src, &r), ".four 1k v(b) i(v1) 16\n");
+    try clean(&r);
+    for ([_][]const u8{ "ngspice", "xyce", "hspice", "ltspice" }) |to| {
+        var r1: ir.Report = .init(a);
+        try has(try tr(a, "espice", to, src, &r1), ".four 1k v(b) i(v1)\n");
+        try reported(&r1, .@"error", "four.harms = 16 has no spelling in");
+        try testing.expectEqual(1, r1.count(.@"error"));
+    }
+    // Without one, nothing is said: each gives its own number.
+    var r2: ir.Report = .init(a);
+    try has(try tr(a, "ngspice", "espice", "t\nv1 b 0 1\n.tran 1u 5m\n.four 1k v(b)\n.end\n", &r2), ".four 1k v(b)\n");
+    try testing.expectEqual(0, r2.count(.@"error"));
+}
+
 test ".fft is a statement of HSPICE and Xyce, its windows and keys checked" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();

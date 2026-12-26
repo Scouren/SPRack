@@ -336,8 +336,7 @@ rule  pz        = ".pz"
 no pz transfer : ESpice's .pz is of a transfer from a voltage source, `vol`
 rule  sens      = ".sens" out
 caveat sens out : ESpice gives the sensitivity to the value of each element; ngspice gives it to each parameter of a device and of its card too
-rule  four      = ".four" freq signals+
-own ".four" : the number after the outputs of ESpice's .four is of the harmonics it is to give, 9 without one; SPRack has no place for it
+rule  four      = ".four" freq signals+ [harms]
 rule  sp        = ".sp" ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
 no sp values : ESpice's .sp takes a sweep, not a list of frequencies
 rule  fft       = ".fft" out { np=np start=start from=start stop=stop to=stop window=window alfa=alfa format=format freq=freq }
@@ -351,11 +350,12 @@ implied tf ref = 0
 # The periodic steady state. .PSS steps through one period, .HB solves for
 # harmonics, and .HBAC and .HBNOISE are about the .HB above them or name a tone
 # and its harmonics themselves, as .PAC and .PNOISE do.
-rule  pss       = ".pss" fund [harms]
+# With a node of it an oscillator, whose frequency is a guess: `.hb v(a) 1g 16`.
+rule  pss       = ".pss" [ "v" ~"(" oscnode ~")" ] fund [harms]
 caveat pss harms : ESpice's number is of the time steps in a period (256 unless given), as HSPICE's NHARMS of a .SN is, not of the harmonics that are kept
 takes pss harms whole >= 8 : ESpice computes a period in 8 steps or more
 read  hb        = ".hb" "tones" ~"=" ( freqs )+ [ "nharms" ~"=" ( harms )+ ]
-rule  hb        = ".hb" freqs#1 [harms#1]
+rule  hb        = ".hb" [ "v" ~"(" oscnode ~")" ] freqs#1 [harms#1]
 no hb freqs  : ESpice's .hb takes one tone
 rule  pac       = engine:".hbac"=hb ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [ fund [harms] ]
 rule  pac       = ".pac" fund ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [harms]
@@ -367,9 +367,7 @@ rule  trannoise = ".trannoise" "v" ~"(" out [ ~"," ref ] ~")" { time=time ...par
 no trannoise samples : ESpice works the noise at a moment out and draws no sample of it
 no trannoise seed    : ESpice works the noise at a moment out and draws no sample of it
 implied trannoise ref = 0
-# An oscillator: `.hb v(a) 1g 16`, `.pss v(a) 1g 256`.
 own ".hbac" ".hbnoise" ".pac" ".pnoise" : the last number of ESpice's card is of the sidebands it is to give; SPRack has no place for it
-own ".hb" ".pss" : ESpice's .hb and .pss of an oscillator name a node of it before the frequency; SPRack has no place for that node
 
 # Every value of a .step runs the whole netlist again.
 define stepwhat = ( var:"temp" | "param" param | src | param )

@@ -785,6 +785,14 @@ def test_periodic_analyses():
                  "pxf1 (out 0) hbxf start=10 stop=10k dec=4"]:
         assert line + "\n" in sp, f"missing {line!r} in\n{sp}"
     assert ".snac dec 4 10 10k\n" in c.netlist("hspice")
+    o = sprack.Circuit("osc")
+    o.L("1", "a", 0, "1u")
+    o.C("1", "a", 0, "1n")
+    o.hb("5meg", 16, oscnode="a")
+    o.tran("1u", "5m")
+    o.four("1k", "v(a)", harms=12)
+    assert ".hb v(a) 5meg 16\n" in o.netlist("espice") and ".four 1k v(a) 12\n" in o.netlist("espice")
+    raises(sprack.Unsupported, lambda: o.netlist("spectre"), "hb.oscnode = a has no spelling in spectre")
     assert "ngspice has no periodic steady state" in sprack.why_not("pac", "ngspice")
 
 

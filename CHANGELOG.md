@@ -9,6 +9,8 @@ Newest first within each section.
 
 - `espice`, the language of ESpice's circuit-spice: read, written and run (`Circuit.simulate("espice")`, the program on PATH or `$SPRACK_CIRCUIT_SPICE`), with its `.step`, `.mc`, `.fft`, `.pss`, `.hb`, `.pac`, `.pnoise`, `.hbac`, `.hbnoise` and `.trannoise`. Every line of its grammar was run in the program (`tests/espice.py`).
 
+- The node of an oscillator, `oscnode` of `hb` and `pss`, and the number of harmonics of a `.four`, `harms`: ESpice's `.hb v(a) 1g 16` and `.four 1k v(out) 16`. An error where the target has no word for them.
+
 ### Fixed
 
 - ngspice's `nmf level=3` and `level=4` were written as level 2, and `nhfet level=6` as level 5, also from ngspice to ngspice, with no warning: each is another model.

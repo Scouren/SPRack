@@ -201,6 +201,7 @@ rule  pz        = ".pz" in_pos in_neg out_pos out_neg ( transfer:"cur" | transfe
 rule  sens      = ".sens" out
 rule  disto     = ".disto" ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop [f2overf1]
 rule  four      = ".four" freq signals+
+no four harms : ngspice's .four gives the mean and nine harmonics; another number is `set nfreqs` of its control language
 rule  sp        = ".sp" ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
 
 implied noise ref = 0

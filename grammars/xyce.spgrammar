@@ -159,6 +159,7 @@ rule  tran      = ".tran" step?'$stop/1000' stop [ start?0 [maxstep] ] [ skip_dc
 # PTS_PER_SUMMARY") or crashes, even for V(out,0); only V(out) works.
 rule  noise     = ".noise" "v" ~"(" out ~")" src ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
 rule  four      = ".four" freq signals+
+no four harms : Xyce's .FOUR gives the mean and nine harmonics and takes no number
 # The harmonics of a tone are NUMFREQ of the HB options (N_ANP_HB.C:826, a
 # vector; a single tone's count is written).
 rule  hb        = ".hb" freqs+ [ / ".options" "hbint" "numfreq" ~"=" harms#1 ]

@@ -531,18 +531,22 @@ const defs = [_]Def{
     },
     .{ .sens, .analysis, "name out:signal params:params" },
     .{ .disto, .analysis, "name " ++ sweep_spec ++ " f2overf1:value params:params" },
-    .{ .four, .analysis, "name freq:value signals:signal* params:params" },
-    .{ .hb, .analysis, "name freqs:value* harms:value* params:params" ++ ns },
+    // `harms`: how many harmonics it gives beside the mean; unset, the
+    // simulator's own number.
+    .{ .four, .analysis, "name freq:value signals:signal* params:params harms:value" },
+    // `oscnode`: a node of an oscillator, whose frequency `freqs` guesses;
+    // unset, the circuit is driven at `freqs`.
+    .{ .hb, .analysis, "name freqs:value* harms:value* params:params" ++ ns ++ " oscnode:node" },
     // `values` lists the frequencies instead of a sweep (HSPICE POI).
     .{ .sp, .analysis, "name " ++ sweep_spec ++ " params:params" ++ ns ++ " values:value*" },
     // `period` and `tres`: HSPICE's other .SN form, the period and the time
     // resolution; the reader folds them into fund (1/period) and harms
-    // (period/tres, rounded), so no writer sees them.
+    // (period/tres, rounded), so no writer sees them. `oscnode` as in `hb`.
     .{
         .pss,
         .analysis,
         "name fund:value harms:value tstab:value params:params ic:params" ++ ns ++
-            " period:value tres:value",
+            " period:value tres:value oscnode:node",
     },
     .{ .stb, .analysis, "name " ++ sweep_spec ++ " probe:ref params:params" ++ ns },
     .{ .@"opaque", .other, "" },

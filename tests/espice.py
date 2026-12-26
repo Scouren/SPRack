@@ -33,6 +33,7 @@ NMOS = "vd d 0 1\nvg g 0 1\nm1 d g 0 0 mm w=1u l=0.5u {}\n.model mm nmos {}\n.op
 SOURCE = "v1 a 0 {}\nr1 a 0 1k\n.tran 0.1u 10u\n.meas tran q integ v(a)\n"
 FORMULA = ".param k=3\nv9 c 0 {}\nr9 c 0 1k\nb1 a 0 v='{}'\nr1 a 0 1k\n.op\n"
 PARAM = ".param p='{}'\nv1 a 0 {{p}}\nr1 a 0 1k\n.op\n"
+OSC = "l1 a 0 1u\nc1 a 0 1n\nb1 a 0 i=-1m*v(a)+1.333333m*v(a)*v(a)*v(a)\n.option reltol=1e-6\n"
 PUMPED = "vp p 0 sin(0 1 1meg)\nrp p 0 1k\nv1 a 0 dc 0 ac 1\nr1 a b 1k\nb1 b 0 i=1m*(1+0.8*v(p))*v(b)\n"
 LINE = "vs s 0 {}\nrs s a 50\n{}\nrl b 0 50\n"
 TWO_BINS = ("vd d 0 1\nvg g 0 1\nm1 d g 0 0 nch w=1.6u l=0.5u nf=2\n.op\n"
@@ -164,9 +165,13 @@ ANSWERS = [
     ("pz", "v1 in 0 1\nr1 in a 20\nl1 a out 1u\nc1 out 0 1n\n.pz in 0 out 0 vol pz\n.pz v(out) v1\n", {"pole(1)": -1e7 - 3e7j, "2:pole(2)": -1e7 + 3e7j}, "own"),
     ("sp", "v1 in 0 portnum 1 z0 50\nr1 in 0 150\nr2 in out 50\nr3 out 0 150\nv2 out 0 portnum 2 z0 50\n.sp lin 1 1meg 1meg\n", {"s_1_1": 0.05, "s_2_1": 0.45, "z_1_1": 600 / 7}, "own"),
     ("four", "v1 a 0 sin(0 1 1k)\nr1 a 0 1k\n.tran 10u 2m\n.four 1k v(a)\n", {"v(a)@2.5e-4": 1}),
+    ("four, a count of harmonics", "v1 a 0 sin(0 1 1k)\nv2 b a sin(0 0.1 12k)\nr1 b 0 1k\n.option reltol=1e-6\n.tran 1u 2m\n.four 1k v(b) 12\n", {"2:magnitude": 0.1, "2:harmonic": 12}, "own"),
     ("fft", "v1 a 0 sin(0 1 1k)\nv2 b a sin(0 1m 3k)\nr1 b 0 1k\n.tran 1u 10m\n.fft v(b) np=1024 window=rect start=0 stop=10m format=unorm freq=1k\n", {"thd_percent": 0.1}, "own"),
     ("pss", RC.format("sin(0 1 1meg)") + ".pss 1meg 1024\n", {"v(b)": -0.5}, "own"),
     ("hb and about it", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hb 1meg 3\n.hbac dec 1 1k 1meg\n.hbnoise v(b) v1 dec 1 1k 1meg\n", {"v(b)@1e6": -0.5 - 0.5j, "2:v(b)_h0": 0.5 - 0.5j, "3:onoise_spectrum": 2.878895e-9}, "own"),
+    # A tank of 1 uH and 1 nF beside a current of -g v + 4/3 g v^3, van der Pol's: 1 V at (1 - (g^2 L/C)/16) / (2 pi sqrt(LC)). The card has a guess.
+    ("an oscillator by its harmonics", OSC + ".hb v(a) 5meg 5\n", {"2:frequency": 5.032607e6}, "own"),
+    ("an oscillator by its period", OSC + ".pss v(a) 5meg 256\n", {"2:frequency": 5.032607e6}, "own"),
     ("hb by keys", RC.format("sin(0 1 1meg)") + ".hb tones=1meg nharms=3\n", {"v(b)@1e6": -0.5 - 0.5j}, "own"),
     # A conductance of 1 mS (1 + 0.8 sin wt) behind 1 kOhm, its harmonics solved by hand (25 of them).
     ("sidebands of a pumped conductance", PUMPED + ".pac 1meg lin 1 1k 1k 2\n.hbac lin 1 1k 1k 1meg 2\n.pnoise v(b) v1 lin 1 1k 1k 1meg\n",
