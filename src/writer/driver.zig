@@ -298,8 +298,7 @@ pub const Driver = struct {
         s.analyses = sv.analyses;
         s.lower = stats.Stream.init(s.keep, g, w.report);
         if (w.env) |e|
-            if (s.foreign and g.splitsConditions())
-                try variants.noteAllSplits(w, e.conditional.items, null);
+            if (!g.canWrite(.cond_if)) try variants.noteAllSplits(w, e.conditional.items, null);
     }
 
     /// The names a foreign netlist is written under: a model named as a
@@ -557,7 +556,7 @@ pub const Driver = struct {
             // first statements, this one has here, as it is written.
             s.analyses = survey.countRuns(stmts);
             try s.noteForeign(stmts);
-            if (s.foreign and g.splitsConditions()) try variants.noteAllSplits(w, stmts, w.env);
+            if (!g.canWrite(.cond_if)) try variants.noteAllSplits(w, stmts, w.env);
         }
         w.report.phase = ir.Phase.write;
         if (g.modules) |*m| return structural.write(w, m, s.nl.title, stmts);

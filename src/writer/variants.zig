@@ -15,21 +15,6 @@ const assert = std.debug.assert;
 const Writer = statement.Writer;
 const Error = Writer.Error;
 
-/// Why a block is not written as it stands: the target has none, or takes
-/// no condition on a parameter of the subcircuit it is in.
-pub fn lacks(w: *const Writer) []const u8 {
-    assert(w.g.splitsConditions());
-    return if (w.g.cond_global.len > 0)
-        "takes no condition on a subcircuit's own parameters"
-    else
-        "has no conditional blocks";
-}
-
-/// `lacks`, of a block that was named.
-fn lacksIt(w: *const Writer) []const u8 {
-    return if (w.g.cond_global.len > 0) "does not take there" else "has not";
-}
-
 /// Notes every subcircuit of `stmts` that is written as several. A
 /// subcircuit that holds an instance of one, decided by its own
 /// parameters, is one too: noted once the other is (`cond.passDown`).
@@ -91,15 +76,16 @@ pub fn split(w: *Writer, st: *const ir.Stmt, v: *const cond.Variants) Error!void
             ", "
         else
             "", x.name, x.cond });
-    w.report.add(.info, .oneway, v.line, "subckt '{s}': {s} {s}, so " ++
+    w.report.add(.info, .oneway, v.line, "subckt '{s}': {s} has no conditional blocks, so " ++
         "the subcircuit is written once for each branch of the {s} {d}: {s}; an instance " ++
         "is written with the one its parameters select; it reads back as {d} subcircuits", .{
-        name,   w.g.name,     lacks(w),
+        name,       w.g.name,
         if (v.more)
             "blocks from line"
         else
             "block at line",
-        v.line, listed.items, v.list.len,
+        v.line,     listed.items,
+        v.list.len,
     });
     // A statement outside the blocks is in every one of them: what it
     // reports is said once.
@@ -167,9 +153,9 @@ pub fn variantOf(w: *Writer, a: Allocator, st: *const ir.Stmt) Allocator.Error!?
                     .unsupported,
                     st.line,
                     "instance '{s}': subcircuit '{s}' holds a conditional block, which " ++
-                        "{s} {s}, and is not written once for each branch: '{s}', the " ++
+                        "{s} has not, and is not written once for each branch: '{s}', the " ++
                         "name one of them would take, is already declared",
-                    .{ st.get("name").atom, master, w.g.name, lacksIt(w), taken },
+                    .{ st.get("name").atom, master, w.g.name, taken },
                 );
                 return null;
             },

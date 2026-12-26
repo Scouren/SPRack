@@ -79,21 +79,16 @@ pub fn stmt(w: *Writer, st: *const ir.Stmt) Error!void {
     defer w.unsplit = outer;
     const outer_depth = w.depth;
     defer w.depth = outer_depth;
-    const outer_params = w.own_params;
-    defer w.own_params = outer_params;
-    // Conditions of its own dialect the target takes as they are.
-    const splits = w.g.splitsConditions() and !std.mem.eql(u8, w.sourceOf(st), w.g.name);
     if (st.kind == .subckt) {
         w.unsplit = "";
         w.depth += 1;
-        if (splits) w.own_params = try cond.ownParams(w.arena, st);
     }
     // One of the subcircuits `split` writes: written as it is.
     const variant = w.variant;
     w.variant = false;
-    if (st.kind == .subckt and splits and !variant and try split(w, st)) return;
-    if (st.kind == .cond_if and splits and (!w.g.canWrite(.cond_if) or
-        try cond.asksFor(w.arena, st, w.own_params))) return condBlock(w, st);
+    if (st.kind == .subckt and !w.g.canWrite(.cond_if) and !variant and try split(w, st))
+        return;
+    if (st.kind == .cond_if and !w.g.canWrite(.cond_if)) return condBlock(w, st);
     // A block kind this dialect has only a rule for: the rule says the
     // header, the body follows it (Xyce `.sampling` ahead of its
     // analyses), or the rule is added to each statement of the body
@@ -391,11 +386,11 @@ fn condBlock(w: *Writer, st: *const ir.Stmt) Error!void {
                 .info,
                 .oneway,
                 st.line,
-                "cond_if: {s} {s}; every branch holds the same " ++
+                "cond_if: {s} has no conditional blocks; every branch holds the same " ++
                     "statements, so they are written once, each value that differs as " ++
                     "a choice between the branches' values by their conditions; it " ++
                     "reads back as those statements, not as a block",
-                .{ w.g.name, variants.lacks(w) },
+                .{w.g.name},
             );
             for (stmts) |*s| try stmt(w, s);
             return;
@@ -413,8 +408,6 @@ fn condBlock(w: *Writer, st: *const ir.Stmt) Error!void {
             "{s}; nor is its subcircuit written once for each branch: {s}",
             .{ also, w.unsplit },
         );
-    if (w.g.cond_global.len > 0)
-        also = try std.fmt.allocPrint(w.arena, ": {s}{s}", .{ w.g.cond_global, also });
     return unwritten.unsupported(w, w.arena, st, also);
 }
 

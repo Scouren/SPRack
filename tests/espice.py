@@ -225,14 +225,31 @@ ANSWERS = [
     # Numbers alone in a formula go by the formula's rules.
     ("formula of numbers", FORMULA.format(1, "pwr(-2,3)*v(c)"), {"v(a)": -8}, "own"),
     ("formula with a sign", FORMULA.format(-1.5, "2*-v(c)**2"), {"v(a)": -4.5}),
+    # Currents: 1 mA leaves v1 into r1, so i(v1) is -1 mA; e1 gives 2 V into 1 kohm, a coil carries 1 mA.
+    ("current in a formula", "v1 a 0 1\nr1 a 0 1k\nb1 b 0 v='2k*i(v1)'\nr2 b 0 1k\n.op\n", {"v(b)": -2}),
+    ("currents of E and L", "v1 a 0 1\ne1 c 0 a 0 2\nr1 c 0 1k\nr3 a d 1k\nl1 d 0 1n\nb1 b 0 v='1k*i(e1)+3k*i(l1)'\nr2 b 0 1k\n.op\n", {"v(b)": 1}, "own"),
+    ("current in a subcircuit", ".subckt s a b\nv1 a c 0\nr1 c 0 1k\nb1 b 0 v='2k*i(v1)'\n.ends\nvv a 0 1\nx1 a b s\nr2 b 0 1k\n.op\n", {"v(b)": 2}),
+    ("tce", "v1 a 0 1\nr1 a 0 1k tce=1 temp=127\n.op\n", {"i(v1)": -1e-3 / 1.01**100}),
+    ("tce of a model", "v1 a 0 1\nr1 a 0 1k rm temp=127\n.model rm r(tce=1)\n.op\n", {"i(v1)": -1e-3 / 1.01**100}),
+    ("condition of a call", ".subckt s a b k=1\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 s\n.op\n", {"i(v1)": -1.5e-3}),
+    # 1 + 2 a + 3 b + a b / 2 at a = 2, b = 3; the table on its second line, far from a corner.
+    ("poly", "va a 0 2\nvb b 0 3\ne1 y 0 poly(2) a 0 b 0 1 2 3 0 0.5\nr1 y 0 1k\ng1 0 z poly(1) a 0 0 1m 1m\nr2 z 0 1k\n.op\n", {"v(y)": 17, "v(z)": 6}),
+    ("poly of currents", "va a 0 2\nra a 0 1k\nvb b 0 1\nrb b 0 1k\nf1 0 y poly(1) va 0 1 100\nr1 y 0 1k\nh1 z 0 poly(2) va vb 0 1k 2k\nr2 z 0 1k\n.op\n", {"v(y)": -1.6, "v(z)": -4}),
+    ("table", "va a 0 2\ne1 y 0 table {v(a)} = (0,0) (1,2) (4,3)\nr1 y 0 1k\ng1 0 z table {v(a)} = (0,0) (1,2m) (4,3m)\nr2 z 0 1k\n.op\n", {"v(y)": 7 / 3, "v(z)": 7 / 3}),
+    # ngspice 45 with the modules of IHP's kit: 2 V over 10 squares and two ends at 85 degrees; the varactor's gate at -1 V, in amperes.
+    ("r3_cmc", "va a 0 2 ac 1\nvc c 0 0\nn1 a c 0 t r w=1u l=10u a1=4p a2=4p p1=8u p2=8u c1=1 c2=1\n.temp 85\n"
+     ".model r r3_cmc rsh=100 xw=0.02 xl=0.01 rc=20 ca=1e-15 cp=2e-16 tc1=1e-3 tc2=1e-6 ecrit=2 dfinf=0.05 dp=2 gth0=1e-6 cth0=1e-12\n.op\n", {"i(va)": -1.126938932e-3}, "own"),
+    ("mosvar", "vb g 0 -1 ac 1\nn1 g bi 0 c w=5u l=0.5u m=2\n.temp 85\n.model c mosvar level=1000 lmin=0.1u lmax=10u wmin=0.1u wmax=100u vfbo=-0.04 nsubo=3.8e23 rshs=700 rend=4e-4\n"
+     "+uac=0.06 cfrl=1e-9 toxo=2.2n rshg=5 rpv=1e-11 swigate=1 lov=2e-8 iginvlw=1e6 igovw=1e6\n.ac lin 1 1g 1g\n", {"i(vb)": -1.77725794e-7 - 7.47268044e-5j}, "own"),
+    ("N of a transistor", "vd d 0 1\nve e 0 1\nvg g 0 1\nn1 d g 0 0 nn w=1u l=0.13u\nm1 e g 0 0 nn w=1u l=0.13u\n.model nn psp103va type=1\nb1 z 0 v='i(vd)/i(ve)'\nr1 z 0 1k\n.op\n", {"v(z)": 1}, "own"),
+    ("a module's loading lines", ".control\npre_osdi ./r3_cmc.osdi\n.endc\nv1 a 0 1\nr1 a 0 1k\n.op\n", {"i(v1)": -1e-3}),
     ("formula cube", FORMULA.format(-1.5, "v(c)**3"), {"v(a)": -3.375}, "own"),
     ("formula pow", FORMULA.format(-1.5, "pow(v(c),3)"), {"v(a)": -3.375}, "own"),
 ]
 
 # (name, dialect, deck, {what: value}): said otherwise in ESpice.
 TRANSLATED = [
-    # Run in ngspice 47: 1.85 mA. A block on the netlist's parameters stays; of the others one is a choice in a value
-    # and one two subcircuits.
+    # Run in ngspice 47: 1.85 mA. Each call answers for itself, by its values and the defaults.
     ("conditions of a call", "ngspice", ".param corner=1\n.subckt s a b k=1\n.if (corner==1)\nr0 a b 10k\n.else\nr0 a b 20k\n.endif\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\n"
      ".subckt t a b k=1\n.if (k==1)\nr1 a b 1k\n.elseif (k==2)\nr1 a m 1k\nr2 m b 3k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 t k=2\nx3 a 0 t\n.op\n", {"i(v1)": -1.85e-3}),
     ("a T of LTspice", "ltspice", LINE.format("AC 1", "T1 a 0 b 0 Td=5n Z0=50") + ".ac lin 1 50meg 50meg\n", {"v(b)": -0.5j}),
@@ -269,15 +286,15 @@ REFUSED = [
     ("Y that leaks", "ngspice", "v1 a 0 1\ny1 a 0 b 0 lm\nr1 b 0 50\n.model lm txl r=1 l=1n g=1m c=1p length=1\n.op\n", "leaks", "leaks"),
     ("O without a coil", "ngspice", "v1 a 0 1\no1 a 0 b 0 lm\nr1 b 0 50\n.model lm ltra r=1 l=0 c=1p len=1\n.op\n", "urc", "urc"),
     ("bsimsoi", "ngspice", NMOS.format("", "level=10"), "no model", "no build of the engine"),
-    ("hisim2", "ngspice", NMOS.format("", "level=68"), "no model", "no build of the engine"),
+    ("hisim2", "ngspice", NMOS.format("", "level=68"), "not to be trusted", "two compilers"),
     ("hisimhv", "ngspice", NMOS.format("", "level=73"), "no model", "no build of the engine"),
     ("bsimbulk", "hspice", NMOS.format("", "level=77"), "no model", "no build of the engine"),
     ("b3soipd", "ngspice", NMOS.format("", "level=57"), "level 57", "partially depleted"),
     # what it does not have
-    ("N device", "ngspice", "v1 a 0 1\nn1 a 0 mm\n.model mm mymod\n.op\n", "refused", "no N element"),
+    ("N device", "ngspice", "v1 a 0 1\nn1 a 0 mm\n.model mm mymod\n.op\n", "no type of a model", "compiled into it"),
     ("A device", "ngspice", "v1 a 0 1\na1 a b mm\n.model mm gain\nr1 b 0 1\n.op\n", "refused", "code models"),
-    ("laplace", "hspice", "v1 a 0 1\ne1 b 0 laplace a 0 1 / 1 1e-6\nr1 b 0 1k\n.op\n", "laplace", "Laplace"),
-    ("current in a formula", "ngspice", "v1 a 0 1\nr1 a 0 1k\nb1 b 0 v='2*i(v1)'\nr2 b 0 1k\n.op\n", "current", "follows voltages alone"),
+    ("laplace", "hspice", "v1 a 0 1\ne1 b 0 laplace a 0 1 / 1 1e-6\nr1 b 0 1k\n.op\n", "laplace", "form = laplace"),
+    ("current of a resistor", "ngspice", "v1 a 0 1\nr1 a 0 1k\nb1 b 0 v='2*i(r1)'\nr2 b 0 1k\n.op\n", "no V, E, H, L or B", None),
     ("time in a formula", "ngspice", "b1 b 0 v='time'\nr2 b 0 1k\n.tran 1n 10n\n", "time", "time"),
     ("sffm", "ngspice", SOURCE.format("sffm(0 1 1k 5 1meg)"), "sffm", "PULSE, SIN, EXP and PWL"),
     ("am", "ngspice", SOURCE.format("am(1 0 1k 1meg 0)"), "am", "PULSE, SIN, EXP and PWL"),
@@ -285,7 +302,6 @@ REFUSED = [
     ("repeating pwl", "ngspice", SOURCE.format("pwl(0 0 1u 1 2u 0) r=0"), "repeats", "does not repeat"),
     ("counted pulse", "ngspice", SOURCE.format("pulse(0 1 1u 0.1u 0.1u 1u 3u 2)"), "number of periods", "number of periods"),
     ("ac value of a resistor", "ngspice", "v1 a 0 1\nr1 a 0 1k ac=2k\n.op\n", "small signals", "ac"),
-    ("tce", "ngspice", "v1 a 0 1\nr1 a 0 1k tce=1\n.op\n", "exponential", "tce"),
     ("thermal node", "ngspice", "vc c 0 1\nvb b 0 0.7\nq1 c b 0 0 tj qm\nrt tj 0 1k\n.model qm npn level=4\n.op\n", "more nodes", "temperature as a node"),
     ("disto", "ngspice", "v1 a 0 1 distof1 1\nr1 a 0 1k\n.disto dec 1 1 10\n", ".disto", ".disto"),
     ("stb", "xyce", "v1 a 0 1\nr1 a 0 1k\n.op\n.stb v1 dec 1 1 10\n", ".stb", ""),
@@ -305,7 +321,6 @@ REFUSED = [
     ("two currents that do not balance", "ngspice", "i1 0 a 1m\ni2 a b 2m\nr1 b 0 1k\nc1 a 0 1p\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("diode rsw", "ngspice", "va a 0 1\nd1 a 0 dm\n.model dm d rsw=1\n.op\n", "rsw", "RSW"),
     ("bsim3 nqsmod", "ngspice", NMOS.format("", "level=8 nqsmod=1"), "nqsmod", "NQSMOD"),
-    ("condition of a call", "espice", ".subckt s a b k=1\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\n.op\n", "differs from call to call", None),
     ("ic under uic", "ngspice", "v1 a 0 1\nr1 a b 1k\nd1 b 0 dm ic=0.25\n.model dm d cjo=1n\n.tran 0.1u 0.2u uic\n", "under 'uic'", "refuses an ic="),
 ]
 

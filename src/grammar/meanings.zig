@@ -76,19 +76,13 @@ pub fn meaning(
     return c.add(Meaning, list, m);
 }
 
-/// `differs [kind] name : reason`, or
+/// `differs name : reason`, or
 /// `differs [kind] f(x, y) [when|unless x live] : reason`.
 pub fn differs(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     const colon = std.mem.indexOf(u8, rest, " : ") orelse
         return c.fail(no, "differs is `differs function-or-operator : reason`", .{});
     const what = std.mem.trim(u8, rest[0..colon], " \t");
     const text = rest[colon + 3 ..];
-    const only, const bare = splitKind(what);
-    if (only != null and schema.isFunction(bare)) {
-        const d: Differs = .{ .kind = only, .canon = bare, .text = text };
-        g.differs = try c.add(Differs, g.differs, d);
-        return;
-    }
     if (std.mem.indexOfAny(u8, what, " (") == null) {
         // `pow` is a function and an operator: both are meant.
         const op = std.meta.stringToEnum(Op, what);

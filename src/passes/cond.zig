@@ -30,8 +30,6 @@ pub const max_variants = split_file.max_variants;
 pub const chosen = split_file.chosen;
 pub const Known = split_file.Known;
 pub const split = split_file.split;
-pub const ownParams = split_file.ownParams;
-pub const asksFor = split_file.asksFor;
 pub const choose = split_file.choose;
 
 pub const Result = union(enum) {

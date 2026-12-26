@@ -142,12 +142,7 @@ pub const Adapt = struct {
     // Recursion: a body is settled by a later stage, or a call deeper, to max_calls
     fn settle(ad: *Adapt, at: u32, stage: Stage, calls: u8) Allocator.Error!u32 {
         switch (ad.t.node(at).tag) {
-            .group, .arg => return at,
-            .leaf => {
-                // `differs bsource i`: a probe the target takes elsewhere only.
-                if (stage == .written) try ad.differing(ad.to, at);
-                return at;
-            },
+            .leaf, .group, .arg => return at,
             .call, .infix, .prefix, .choice => {},
         }
         if (stage == .written) {
@@ -316,7 +311,7 @@ pub const Adapt = struct {
                 // What is written there has parentheses (`precedence`).
                 if (g == ad.to or !ad.isNegPow(at)) continue;
             } else {
-                if (!ad.t.isWord(at, d.canon) and !ad.t.isProbe(at, d.canon)) continue;
+                if (!ad.t.isWord(at, d.canon)) continue;
                 // A sign is spelled as a difference is.
                 if (ad.t.node(at).tag == .prefix and d.canon[0] == '-') continue;
                 if (d.when) |w| if (!ad.holds(w, at)) continue;

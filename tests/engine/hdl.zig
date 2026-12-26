@@ -684,6 +684,20 @@ test "a dialect says how it takes Verilog-A and Verilog, or is no dialect" {
     }
 }
 
+test "modules built into a simulator: the line that loads one is left out, and its card says what it needs" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // Run in circuit-spice 2d149d05, whose reader has the resistor of IHP's kit as a type.
+    var r: ir.Report = .init(a);
+    const deck = "t\n.control\npre_osdi ./r3_cmc.osdi\n.endc\nN1 a b 0 rr w=1u l=10u\n.model rr r3_cmc rsh=100\n.op\n.end\n";
+    const out = try tr(a, "ngspice", "espice", deck, &r);
+    try has(out, "N1 a b 0 rr w=1u l=10u\n.model rr r3_cmc rsh=100\n");
+    try testing.expect(std.mem.indexOf(u8, out, "osdi") == null);
+    try testing.expectEqual(0, r.count(.@"error"));
+    try reported(&r, .warning, "model 'rr' is of the Verilog-A module 'r3_cmc': ESpice runs the Verilog-A models compiled into it");
+}
+
 test "a netlist with both languages: the error names who takes the two together" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();

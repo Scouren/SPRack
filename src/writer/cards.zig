@@ -111,6 +111,15 @@ fn typeOnly(
             "model '{s}' is of the Verilog-A module '{s}': {s}",
             .{ name, ty, why },
         );
+    } else if (w.g.verilog_a.?.how == .none) {
+        // It has devices of modules, and none from a netlist: they are built in.
+        w.report.add(
+            .warning,
+            .caveat,
+            st.line,
+            "model '{s}' is of the Verilog-A module '{s}': {s}",
+            .{ name, ty, w.g.verilog_a.?.why },
+        );
     } else {
         w.report.add(
             .warning,

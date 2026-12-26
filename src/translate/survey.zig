@@ -135,7 +135,7 @@ pub const Survey = struct {
             sv.noteMoves(st);
         }
         // `cond.split`: an instance may come before the subcircuit it names.
-        if (gt.splitsConditions() and conditional(stmts))
+        if (!gt.canWrite(.cond_if) and conditional(stmts))
             sv.reason("a conditional block in a subcircuit");
         if (ir.hasSweep(stmts)) sv.sweep = true;
         if (stats.changes(gt, stmts)) sv.stats = true;

@@ -134,9 +134,6 @@ pub const Grammar = struct {
     /// `modulecard : why`: an instance names a model card, never a Verilog-A
     /// module itself, so one that does is given a card.
     module_card: []const u8 = "",
-    /// `conditions global : why`: a conditional block is decided once for the
-    /// netlist, so none may ask for a parameter of the subcircuit it is in.
-    cond_global: []const u8 = "",
     /// `nobins : why`: no bin of a binned model is picked by an instance's
     /// size; the instance is written in a conditional block for each.
     no_bins: []const u8 = "",
@@ -453,12 +450,6 @@ pub const Grammar = struct {
         if (r.within) |k| return in != null and in.? == k;
         if (in) |k| return g.read_index.own_rules & ReadIndex.kindBit(k) == 0;
         return true;
-    }
-
-    /// Is some conditional block of another dialect written without one here:
-    /// any, or one on its subcircuit's own parameters (`conditions global`)?
-    pub fn splitsConditions(g: *const Grammar) bool {
-        return g.cond_global.len > 0 or !g.canWrite(.cond_if);
     }
 
     pub fn canWrite(g: *const Grammar, kind: Kind) bool {

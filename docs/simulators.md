@@ -22,7 +22,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
-| `espice` | circuit-spice a866d301 (25 December 2026) | no: its models are built in | no |
+| `espice` | circuit-spice 2d149d05 (26 December 2026) | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
 `sprack dialects` does not list them:
@@ -77,11 +77,17 @@ jump as its last point in ESpice and the value after it in ngspice.
 `.pac` and `.hbac` are right from circuit-spice 35c93857 on. Before, every sideband but the carrier was 0 at the default
 options, and nothing said so.
 
+From 2d149d05 on it reads `poly` and `table`, `tce`, a condition on a call's own parameters, the current of a V, E, H, L or
+B in a formula (one in the same subcircuit), and `N` lines, IHP's resistors (`r3_cmc`) and varactor (`mosvar`) among them:
+an older one refuses each. The lines of ngspice that load those models, `pre_osdi`, are left out with a note. `.hb` takes
+100 harmonics at most.
+
 `.pz`, `.trannoise`, `.pss`, `.hb` and what rests on them have no way to say a line's delay. Beside a T each is an error
 of the translation; beside an O or a Y the program says it and gives no answer.
 
 Not in the engine yet, and an error that says so: coupled lines (P), a line that leaks along its way (`g`), `ic=` on a
-transistor or a diode under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM and BSIM-BULK.
+transistor or a diode under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM-HV and BSIM-BULK. HiSIM2 is
+refused on purpose: two compilers of its file are far apart.
 `python3 tests/espice.py` runs every line of the grammar in the program, and tells when one of these is there.
 
 ## What each can say
@@ -132,7 +138,6 @@ The same line can mean different things. What SPRack does about it, each measure
 | a binned model, `nf=2` | HSPICE and Spectre pick the bin by the width of one finger; ngspice and Xyce by the whole width | `wnflag` in ngspice and HSPICE; in Xyce the bin by its name, or a warning in a subcircuit |
 | a pulse of five values, `pulse(0 1 1n 1n 1n)` | it falls at once in ESpice and ngspice 47, and stays up in ngspice 45 | the width, stated |
 | a power of a negative base in a B source | ngspice 45 drops its sign, ESpice and ngspice 47 keep it | what the source computes |
-| `.if` in a subcircuit, on a parameter of its own | ESpice refuses it: it decides an `.if` once for the netlist | a choice in each value, or a subcircuit for each branch |
 | several analyses in a netlist | Xyce and LTspice run one | an error on each; `Circuit.simulate` runs them one at a time |
 
 What cannot be made the same is a warning in the report. Two simulators also ship their own versions of the device

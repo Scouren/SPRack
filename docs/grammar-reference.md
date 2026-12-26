@@ -173,7 +173,6 @@ no simulator by name. Find the question in the left column.
 | A name in a subcircuit is looked for in some order | [`lookup`](#where-a-name-is-looked-for) |
 | A default in a header is computed its own way | [`states`, `derived`, `hoist`](#defaults-in-a-subcircuits-header) |
 | `m` on an instance does not multiply all there is inside | [`multiplier`](#a-multiplier-on-a-subcircuit) |
-| A condition in a subcircuit may not ask for its parameters | [`conditions`](#conditional-blocks) |
 | It refuses a parameter's name, or one defined twice | [`reserved`, `unique param`](#names-it-refuses) |
 | **Defaults** | |
 | It assumes a value when the line gives none | [`implied`, `omitted`, `default`, `invalid`](#a-value-left-out) |
@@ -317,7 +316,6 @@ operator in a translation into the dialect.
 ```text
 differs nint : halves round away from zero (nint(2.5) is 3), not to even
 differs pow(x, y) unless y number : the exponent is cut to an integer first
-differs bsource i : a formula follows voltages alone     # only in statements of this kind; a probe too
 ```
 
 Use it last. If `means` or `says` can state the difference, the translation
@@ -817,13 +815,7 @@ end
 
 ## Conditional blocks
 
-```text
-conditions global : ...            # an .if is decided once for the netlist: none may ask for a
-                                   # parameter of the subcircuit it stands in
-```
-
-A block crossing into a dialect with `no cond_if`, or one with this line where the block asks for such a parameter, is
-written as a choice in
+A block crossing into a dialect with `no cond_if` is written as a choice in
 each value when every branch holds the same statements, one for one: the
 same kind, name, nodes, model and parameter names, differing only in the
 values of devices. `r=1k` in one branch and `r=2k` in the other is

@@ -64,9 +64,7 @@ block cond_if
 end
 rule  cond_elif = ".elseif" cond...
 rule  cond_else = ".else"
-# A block in a subcircuit that asks for a parameter of it is written as a choice
-# in each value, or its subcircuit once for each branch.
-conditions global : ESpice decides an .if once for the whole netlist, and refuses a condition on a parameter of the subcircuit the .if stands in
+# A condition in a subcircuit is each call's to answer, as in ngspice.
 
 rule  func      = ".func" name ~"(" ( args )*~"," ~")" expr
 read  func      = ".func" name args* "=" expr
@@ -81,7 +79,7 @@ read  include   = ".inc" path
 read  include   = ".incl" path
 rule  lib       = ".lib" path section
 rule  model     = ".model" name type {...params?}
-no hdl    : ESpice runs the Verilog-A models compiled into it when it is built (-Dmodels= of its build); no line of a netlist loads one
+inert hdl : ESpice runs the Verilog-A models compiled into it when it is built (-Dmodels= of its build), and refuses a .model of any other by name
 no script : ESpice sets a .control block aside with a warning; its analyses and outputs are netlist lines
 raw ".control" ".endc" : ESpice does not run a .control block, it sets it aside with a warning
 no simctl : ESpice has no control language besides its dot cards
@@ -192,7 +190,9 @@ no isource repeat : ESpice does not repeat a PWL; write its periods out, or a PU
 inert vsource distof1 distof1ph distof2 distof2ph : only .disto reads it, and {to} has none
 inert isource distof1 distof1ph distof2 distof2ph : only .disto reads it, and {to} has none
 
-# Formulas: of voltages alone, and with no time in them.
+# Formulas: of voltages and of the currents of V, E, H, L and B elements of the
+# same subcircuit, by their bare names (an R's, a C's or an F's is refused, and
+# so is a path), and with no time in them.
 rule  bsource   = name~"B" pos neg { v=v i=i ...params }
 rule  bsource   = name~"E" pos neg { value=v! ...params }
 rule  bsource   = name~"G" pos neg { value=i! ...params }
@@ -212,7 +212,14 @@ rule  vcvs      = name~"E" pos neg cpos cneg gain
 rule  vccs      = name~"G" pos neg cpos cneg gm {...params}
 rule  cccs      = name~"F" pos neg vsrc gain {...params}
 rule  ccvs      = name~"H" pos neg vsrc gain
-no ctlsrc : ESpice has linear controlled sources and formulas of voltages; a polynomial or a table is written as a formula, and a Laplace transform or poles have none
+# As ngspice's: `poly(1) a 0 5` is the constant 5, and a table's corners are
+# rounded over a tenth of the shorter line beside them.
+rule  ctlsrc    = name~"E" pos neg form:"poly" ~"(" dim?1 ~")" ( cpos cneg )#dim coeffs+
+rule  ctlsrc    = name~"G" pos neg form:"poly" ~"(" dim?1 ~")" ( cpos cneg )#dim coeffs+
+rule  ctlsrc    = name~"F" pos neg form:"poly" ~"(" dim?1 ~")" vsrcs#dim coeffs+
+rule  ctlsrc    = name~"H" pos neg form:"poly" ~"(" dim?1 ~")" vsrcs#dim coeffs+
+rule  ctlsrc    = name~"E" pos neg form:"table" expr "=" ( ~"(" xs ~"," ys ~")" )+
+rule  ctlsrc    = name~"G" pos neg form:"table" expr "=" ( ~"(" xs ~"," ys ~")" )+
 rule  diode     = name~"D" pos neg master [area] { area=area ...params? }
 rule  bjt       = name~"Q" c b e [s] master [area] { area=area ...params? }
 no bjt tj : no bipolar transistor of ESpice names its temperature as a node; its VBIC does not heat itself
@@ -237,7 +244,9 @@ no model cpl  : ESpice has no coupled lines (P)
 no model rlgc : ESpice has no W line
 read  instance  = name~"X" nodes+ master "params:" {...params}
 rule  instance  = name~"X" nodes+ master {...params}
-no device  : ESpice has no N element: a Verilog-A model built into it is a type or a level of an M, Q or D card
+# The form in which ngspice takes a device it has loaded: it is what its .model
+# says, out of the models built into the engine (r3_cmc, mosvar, psp103va).
+rule  device    = name~"N" nodes+ master {...params}
 no xspice  : ESpice has no XSPICE code models
 no relay   : ESpice has no relay element; a voltage-controlled switch (S) with a sw model is the closest form
 inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
@@ -250,7 +259,7 @@ params tline
   same ic
 end
 params resistor
-  same bv_max dtemp l m scale tc2 temp w
+  same bv_max dtemp l m scale tc2 tce temp w
   tc1   = tc1 tc
   noisy = noisy noise
 end
@@ -497,7 +506,6 @@ differs agauss : outside a Monte Carlo (.mc) it is its first argument, the nomin
 differs gauss : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
 differs aunif : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
 differs unif : outside a Monte Carlo (.mc) it is its first argument, the nominal value; in one a .param is drawn once a run, where ngspice draws anew at each use
-differs bsource i : ESpice refuses a formula that holds a current: it follows voltages alone (a measurement takes one); put a 0 V source and an H in its place
 differs bsource nint(x) when x live : halves go up (2.5 is 3), not to even
 
 # A power of a base and to an exponent that both follow the circuit is refused.
@@ -586,9 +594,9 @@ models
   txl        = txl
 end
 # The reader has a level for each of these four (10 and 58, 68, 73, 77), and
-# no build has the model yet: it does not go through the engine's compiler.
+# no build a model of it that is to be trusted.
 no model bsimsoi  : ESpice's reader knows BSIM-SOI (levels 10 and 58), but no build of the engine has the model yet
-no model hisim2   : ESpice's reader knows HiSIM2 (level 68), but no build of the engine has the model yet
+no model hisim2   : ESpice refuses HiSIM2 (level 68): two compilers of its file are up to 15 times apart
 no model hisimhv  : ESpice's reader knows HiSIM-HV (level 73), but no build of the engine has the model yet
 no model bsimbulk : ESpice's reader knows BSIM-BULK (level 77), but no build of the engine has the model yet
 no model b3soipd  : ESpice has ngspice's BSIM3SOI in its fully and its dynamically depleted form (levels 55 and 56), not the partially depleted one (57)
@@ -607,7 +615,7 @@ modelparams resistor only
   tc2    = tc2 tc2r
   defw   = defw w
   r      = r res
-  same rsh l kf af tnom bv_max lf wf ef
+  same rsh tce l kf af tnom bv_max lf wf ef
 end
 modelparams capacitor
   cj     = cj cox

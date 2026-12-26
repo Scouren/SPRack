@@ -79,14 +79,6 @@ pub const Tree = struct {
             else => false,
         };
     }
-
-    /// Is the node a probe of this name, `i(v1)`?
-    pub fn isProbe(t: *const Tree, at: u32, word: []const u8) bool {
-        assert(word.len > 0);
-        const n = t.node(at);
-        return n.tag == .leaf and n.text.len > word.len and n.text[word.len] == '(' and
-            schema.eq(n.text[0..word.len], word);
-    }
 };
 
 /// The parameters an expression names, in order: not a call, a variable of
