@@ -369,7 +369,7 @@ test "expression semantics: a choice in the target's form, and what evaluates di
     try reported(&r3, .@"error", "operator 'ternary' has no spelling in cdl");
     // Measured differences: ngspice's .param pwr, Xyce's nint, HSPICE's log.
     var r4: ir.Report = .init(a);
-    _ = try tr(a, "ngspice", "xyce", "t\n.param p={pwr(x,2)+nint(y)+1+-2**2}\n.end\n", &r4);
+    _ = try tr(a, "ngspice", "xyce", "t\n.param p={pwr(x,2)+nint(y)+2**-2**2}\n.end\n", &r4);
     try reported(&r4, .info, "pwr(x, y) in ngspice is pow(abs(x),y), and in xyce it is not");
     try reported(&r4, .warning, "nint in xyce: halves round away from zero");
     try reported(&r4, .warning, "negpow in ngspice");
@@ -421,9 +421,19 @@ test "ngspice's power drops the sign of a negative base, and is written so into 
     try reported(&r1, .info, "x ** y in ngspice is pow(abs(x),y), and in vacask it is not");
     // Written as what it means, the operator is no caveat.
     try testing.expect(!r1.contains(.warning, "pow in ngspice"));
-    // A minus after another operator: how ngspice reads that is still one.
+    // A minus after another operator is a number's sign, or the exponent's.
     var r2: ir.Report = .init(a);
-    try has(try tr(a, "ngspice", "xyce", "t\n.param p={1+-2**2}\n.end\n", &r2), "p={1+-2**2}");
+    const signs = "t\n.param x=3 p={1+-2**2} q={1--2**3} r={2*-x**2} s={x>1?-2**2:0} t={1+-2*3} u={2*(-x**2)}\n.end\n";
+    const xy = try tr(a, "ngspice", "xyce", signs, &r2);
+    try has(xy, "p={1+(-2)**2} q={1-pow(abs(-2),3)} r={2*x**(-2)}");
+    try has(xy, "t={1+-2*3}");
+    try has(xy, "u={2*(-x**2)}");
+    try has(try tr(a, "ngspice", "xyce", "t\n.param p={1+-2**2*3}\n.end\n", &r2), "p={1+(-2)**2*3}");
+    try reported(&r2, .info, "a + -2**y in ngspice is a + (-2)**y, and in xyce it is not");
+    try testing.expect(!r2.contains(.warning, "negpow in ngspice"));
+    // Not in a behavioural source, and what stays unsaid is a caveat.
+    try has(try tr(a, "ngspice", "xyce", "t\nB1 a 0 V={1+-v(b)**2}\nR1 a 0 1\nR2 b 0 1\n.end\n", &r2), "v={1+-v(b)**2}");
+    _ = try tr(a, "ngspice", "xyce", "t\n.param p={2**-2**2}\n.end\n", &r2);
     try reported(&r2, .warning, "negpow in ngspice");
     // HSPICE's pow cuts the exponent, its pwr does not.
     var r3: ir.Report = .init(a);

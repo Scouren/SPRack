@@ -320,8 +320,11 @@ differs pow(x, y) unless y number : the exponent is cut to an integer first
 Use it last. If `means` or `says` can state the difference, the translation
 is right; `differs` only warns that it may not be.
 
-`negpow` names a minus right after another operator and before a power
-(`1+-2**2`), for a dialect that reads that apart from its `precedence`.
+`differs negpow` is for a dialect that reads a minus right after another
+operator and before a power apart from its `precedence`, as ngspice's .param
+does: it is a number's own sign, `1+-2**2` is `1+(-2)**2`, and of any other
+base it is the exponent's, `1+-x**2` is `1+x**(-2)`. A translation out of it
+writes that; the caveat is left for a power after a power (`2**-2**2`).
 
 ## Parameters and subcircuits
 
