@@ -5,7 +5,7 @@
 One circuit, any SPICE simulator. SPRack translates netlists between ngspice, Xyce, VACASK, Spectre, HSPICE and
 LTspice, in any direction, and gives Python one way to describe a circuit, run it in any of them and read the results.
 
-    pip install sprack --find-links https://github.com/Scouren/SPRack/releases/expanded_assets/v0.9.1
+    pip install sprack --find-links https://github.com/Scouren/SPRack/releases/expanded_assets/v0.9.2
 
 That takes the wheel for Linux (x86_64), macOS (arm64) or Windows; anywhere else it builds with
 [Zig](https://ziglang.org) 0.18.0-dev.1151 on the `PATH`.

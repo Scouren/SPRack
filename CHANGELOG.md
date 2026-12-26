@@ -3,6 +3,15 @@
 What changed for someone translating netlists or using the Python package.
 Newest first within each section.
 
+## 0.9.2 (2026-12-26)
+
+### Fixed
+
+- A program with a hyphen in its name, in a grammar's `run` section, is found by a variable a shell can set: `SPRACK_MY_SPICE` for `my-spice`.
+- A minus before a power in an ngspice `.param` gave another value in the other simulators: `1+-2**2` is written `1+(-2)**2`, and `1+-x**2` is `1+x**(-2)`.
+- An ngspice MESA or HFET card lost its level, with no warning: `nmf level=3` and `level=4` were written as level 2, `nhfet level=6` as level 5.
+- `Circuit.simulate("ngspice")` gave no `dc` plot for a sweep of a resistor.
+
 ## 0.9.1 (2026-12-25)
 
 ### Fixed
