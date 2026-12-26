@@ -124,6 +124,9 @@ fn kindOf(p: *const Plot, sweep: [2][]const u8) []const u8 {
     for (sweep) |s| if (std.ascii.eqlIgnoreCase(axis, s)) return "dc";
     if (std.ascii.eqlIgnoreCase(axis, "temp-sweep") or std.ascii.eqlIgnoreCase(axis, "sweep"))
         return "dc";
+    // ngspice names the axis of a resistor's sweep res-sweep: SPICE's title
+    // tells what it is.
+    if (std.ascii.startsWithIgnoreCase(p.title, "DC transfer characteristic")) return "dc";
     return if (p.points == 1) "op" else "";
 }
 
