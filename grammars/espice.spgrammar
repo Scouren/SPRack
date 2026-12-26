@@ -105,7 +105,7 @@ tolerances
   chgtol = 1e-14
   trtol  = 7
 end
-inert options klu sparse acct noacct numdgt nopage list node nomod opts post probe ingold filetype : ESpice reads it for ngspice's sake; no answer of it depends on it
+inert into options klu sparse acct noacct numdgt nopage list node nomod opts post probe ingold filetype : ESpice reads it for ngspice's sake; no answer of it depends on it
 inert options in out : .width sets the columns of printed output, and ESpice prints no table
 
 rule  ic        = ".ic" { v(*)=values }

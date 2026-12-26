@@ -21,12 +21,11 @@ pub fn lost(e: *Emit, idx: u8) Allocator.Error!bool {
     return !e.isImplied(idx);
 }
 
-/// Why the source dialect's parameter changes no result (`inert`), if it does not.
-/// Why the source dialect's `key` of this statement changes no result
-/// (its `inert` line), with `{to}` in it the dialect being written.
+/// Why `key` of this statement changes no result: by an `inert` line of the
+/// source dialect, or an `inert into` of the one being written (`{to}` in it).
 pub fn inert(e: *const Emit, key: []const u8) Allocator.Error!?[]const u8 {
-    const sg = e.sourceGrammar() orelse return null;
-    const text = sg.inertReason(e.st.kind, key) orelse return null;
+    const source = if (e.sourceGrammar()) |sg| sg.inertReason(e.st.kind, key) else null;
+    const text = source orelse e.g.inertInto(e.st.kind, key) orelse return null;
     return try reasonFor(e.arena, text, e.g.name);
 }
 

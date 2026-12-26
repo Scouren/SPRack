@@ -68,14 +68,16 @@ pub fn caveat(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     );
 }
 
-/// `inert kind key... : text`.
+/// `inert [into] kind key... : text`.
 pub fn inert(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
     const colon = std.mem.indexOf(u8, rest, " : ") orelse return c.fail(
         no,
-        "inert is `inert kind [key...] : text`",
+        "inert is `inert [into] kind [key...] : text`",
         .{},
     );
-    const e = try args(c, no, rest[0..colon]);
+    const all = try args(c, no, rest[0..colon]);
+    const into = all.len > 2 and std.mem.eql(u8, all[0], "into");
+    const e = if (into) all[1..] else all;
     if (e.len == 0) return c.fail(no, "inert needs a kind", .{});
     const kind = try kindOf(c, no, e[0]);
     const text = rest[colon + 3 ..];
@@ -90,7 +92,7 @@ pub fn inert(c: *C, g: *Grammar, no: u32, rest: []const u8) Error!void {
         g.inerts = try c.add(
             Inert,
             g.inerts,
-            .{ .kind = kind, .key = key, .text = text },
+            .{ .kind = kind, .key = key, .text = text, .into = into },
         );
     }
 }

@@ -576,8 +576,9 @@ pub const Rewrite = struct {
 /// `inert options post : why`: a parameter that changes no result here; a
 /// translation out of this dialect leaves it out with a note, not an error.
 /// For a kind that is a command (`simctl`), `key` is the command's word.
-/// `{to}` in `text` stands for the dialect being written.
-pub const Inert = struct { kind: Kind, key: []const u8, text: []const u8 };
+/// `{to}` in `text` stands for the dialect being written. `inert into ...`:
+/// a translation into this dialect leaves another's such parameter out so too.
+pub const Inert = struct { kind: Kind, key: []const u8, text: []const u8, into: bool = false };
 
 /// `wavedc start|zero : why`, `wavedc ignored command args : why`: what a
 /// source with a waveform is worth in an analysis without time. `start`: its

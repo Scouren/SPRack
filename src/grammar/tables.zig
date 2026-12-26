@@ -262,6 +262,16 @@ pub const Grammar = struct {
         return null;
     }
 
+    /// The same for `key` of another dialect's statement, which no slot
+    /// holds: only a line that says `into` speaks of that.
+    pub fn inertInto(g: *const Grammar, kind: Kind, key: []const u8) ?[]const u8 {
+        for (g.inerts) |in| {
+            if (in.into and in.kind == kind and std.ascii.eqlIgnoreCase(in.key, key))
+                return in.text;
+        }
+        return null;
+    }
+
     /// The rules of `kind`, read or write, as indices into `rules` in file order.
     pub fn rulesOf(g: *const Grammar, kind: Kind) []const u16 {
         return g.read_index.by_kind[@backingInt(kind)];

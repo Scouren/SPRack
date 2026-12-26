@@ -484,3 +484,23 @@ test "HSPICE's step cap is .OPTION DELMAX, and a fourth .TRAN number is nothing"
     try reported(&r6, .@"error", "tran.maxstep = 1n has no spelling in hspice");
     try testing.expectEqual(1, r6.count(.@"error"));
 }
+
+test "an option the target reads and does nothing with is a note, not a loss (inert into)" {
+    // Run in circuit-spice: each is read without a word, and moves nothing.
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    const deck = "t\n.options list post=1 lvlcod=2\nI1 0 a DC 1m m=3\nR1 a 0 1k\n.op\n.end\n";
+    _ = try tr(a, "ngspice", "espice", deck, &r);
+    try reported(&r, .info, "options: 'list' is not written: ESpice reads it for ngspice's sake");
+    try reported(&r, .info, "options: 'post=1' is not written: ESpice reads it for ngspice's sake");
+    // One it does not know is a loss as before.
+    try reported(&r, .@"error", "options: 'lvlcod=2' has no spelling in espice");
+    try testing.expectEqual(1, r.count(.@"error"));
+    // Without the word a line speaks of its own dialect's netlists alone:
+    // CDL's `inert isource *` says nothing of a current three times as large.
+    var r2: ir.Report = .init(a);
+    _ = try tr(a, "ngspice", "cdl", deck, &r2);
+    try reported(&r2, .@"error", "isource: 'm=3' has no spelling in cdl");
+}
