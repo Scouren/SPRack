@@ -23,7 +23,8 @@ lexer
   comment   line "*" "#"
   annotation "*@"          # a line a tool reads (cktImg's `*@ order m1 m2`), whole, in its scope
   comment   tail "$" ";" "//"
-  continue  lead "+"       # no `\` at the end of a line: the next one is refused as an element
+  continue  lead "+"
+  continue  trail "\\"
   parens    space
   expr      "{" "}"
   expr      "'" "'"
@@ -33,7 +34,7 @@ lexer
   scale     meg=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
   oddscale  mil=25.4e-6
   units     ignore
-  vectors   comma except tc  # `ic=0.7 2` is an area of 2 behind a Q, a J or a Z; `tc=1m, 1u` is refused
+  vectors   comma except tc  # `tc=1m, 1u` is refused; up to 9100cc19 the 2 of `ic=0.7 2` was an area
   end       ".end"
 end
 
@@ -207,17 +208,16 @@ rule  vswitch   = name~"S" pos neg cpos cneg master [ ( state:"on" | state:"off"
 rule  cswitch   = name~"W" pos neg vsrc master [ ( state:"on" | state:"off" ) ]
 # The uniform RC line, a ladder of resistors and capacitors as in ngspice.
 rule  lossyline[urc] = name~"U" nodes+ master {...params}
-# NOT YET: the lines with inductance. For T, take away `no tline`.
-# rule  tline     = name~"T" p1 n1 p2 n2 { z0=z0 td=td f=f nl=nl ...params }
-no tline : ESpice has no T line in the engine yet
-# NOT YET: O, Y and P. Take away the `no model` line of each.
-# rule  lossyline[ltra] = name~"O" nodes+ master {...params}
-# rule  lossyline[txl]  = name~"Y" nodes+ master {...params}
-# rule  lossyline[cpl]  = name~"P" nodes+ master {...params}
-no model ltra : ESpice has no lossy line with inductance (O) in the engine yet; an RC line is a U with a urc model
-no model txl  : ESpice has no lossy line with inductance (Y) in the engine yet; an RC line is a U with a urc model
-no model cpl  : ESpice has no coupled lines (P) in the engine yet
-no model rlgc : ESpice has no W line in the engine yet
+# The lines with inductance: T without loss, O with an ltra model, Y with a txl
+# model. An O's length is its model's `len`, a Y's its model's `length` or the
+# card's own `len`, as in ngspice.
+rule  tline     = name~"T" p1 n1 p2 n2 { z0=z0 td=td f=f nl=nl ...params }
+read  tline     = name~"T" p1 n1 p2 n2 { zo=z0 td=td f=f nl=nl ...params }
+rule  lossyline[ltra] = name~"O" nodes+ master {...params}
+rule  lossyline[txl]  = name~"Y" nodes+ master {...params}
+inert into tline rel abs : they steer the steps of ngspice's own line; ESpice's step goes by the wave, known a delay ahead
+no model cpl  : ESpice has no coupled lines (P)
+no model rlgc : ESpice has no W line
 read  instance  = name~"X" nodes+ master "params:" {...params}
 rule  instance  = name~"X" nodes+ master {...params}
 no device  : ESpice has no N element: a Verilog-A model built into it is a type or a level of an M, Q or D card
@@ -229,6 +229,9 @@ inert ports : in {to} the top level of a netlist has no ports; they are those of
 # one a line. One a netlist brings that a table lacks is a loss. A MOSFET's
 # and a MESFET's hang on the model, and ESpice refuses one its model lacks.
 # ic= is read and does nothing without UIC, as in ngspice.
+params tline
+  same ic
+end
 params resistor
   same bv_max dtemp l m scale tc2 temp w
   tc1   = tc1 tc
@@ -369,7 +372,14 @@ takes ac fstart >= 0 : ESpice refuses a frequency below 0
 takes tran maxstep >= 0 : ESpice refuses a negative step
 caveat tran skip_dc : UIC skips the DC solve: a node starts where an .ic puts it, and every other at 0 V; other simulators seed the first time point differently
 # NOT YET: this line goes when "ic under uic" of tests/espice.py fails.
-caveat tran skip_dc : ESpice refuses an ic= on a device beside UIC, which is not in the engine yet; give the device's nodes with .ic
+caveat tran skip_dc : ESpice refuses an ic= beside UIC on any device but a T or an O, which is not in the engine yet; give the device's nodes with .ic
+
+apart tline pz : ESpice's .pz has no way to say a line's delay
+apart tline pss : ESpice's .pss has no way to say a line's delay
+apart tline hb : ESpice's .hb has no way to say a line's delay
+apart tline pac : ESpice's .pac and .hbac have no way to say a line's delay
+apart tline pnoise : ESpice's .pnoise and .hbnoise have no way to say a line's delay
+apart tline trannoise : ESpice's .trannoise has no way to say a line's delay
 
 no disto      : ESpice has no .disto
 no stb        : ESpice has no loop-stability analysis
@@ -549,6 +559,8 @@ models
   vswitch    = sw
   cswitch    = csw
   urc        = urc
+  ltra       = ltra
+  txl        = txl
 end
 # The reader has a level for each of these four (10 and 58, 68, 73, 77), and
 # no build has the model yet: it does not go through the engine's compiler.
@@ -657,6 +669,11 @@ noparam bsim4 gidlclamp error : ESpice's BSIM4 has no GIDLCLAMP and refuses a ca
 noparam bsim4 ketac error : ESpice's BSIM4 has no KETAC and refuses a card that gives it
 noparam b3soifd shmod error : ESpice's BSIM3SOI does not heat itself and refuses a card with SHMOD
 noparam b3soidd shmod error : ESpice's BSIM3SOI does not heat itself and refuses a card with SHMOD
+noparam ltra g=0 warning : ESpice's line leaks nowhere along its way: 0 is what it is without the word
+noparam ltra g error : ESpice's line leaks nowhere along its way and refuses a card with a G
+noparam ltra l=0 error : a line of R and C alone has no delay in ESpice, which refuses it: write a U with a urc model
+noparam txl g=0 warning : ESpice's line leaks nowhere along its way: 0 is what it is without the word
+noparam txl g error : ESpice's line leaks nowhere along its way and refuses a card with a G
 noparam hfet delf error : ESpice's HFET has no DELF and refuses a card that gives it
 noparam hfet fgds error : ESpice's HFET has no FGDS and refuses a card that gives it
 noparam hfet kappa error : ESpice's HFET has no KAPPA and refuses a card that gives it
@@ -674,13 +691,9 @@ edge bsim4 device dtemp : ESpice warms a BSIM4 by its DTEMP, where ngspice reads
 
 # The program looks at the name it is run by, so $SPRACK_CIRCUIT_SPICE must
 # end in circuit-spice. It prints no version; its help names it.
-# NOT YET: threads=1 is there because the forecast that chooses the threads does
-# not end where a source holds a time of 1e-18 s, which is written for a delay
-# of 0 (seen up to d4f38f34; tests/espice.py tells when it does). Take it away then: without
-# it the program uses the cores.
 run circuit-spice
   version help
-  command {deck} out={raw} format=raw threads=1
+  command {deck} out={raw} format=raw
   raw     *=out.raw
   sweep   "v(v-sweep)" "i(i-sweep)"
   case    lower

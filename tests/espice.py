@@ -33,6 +33,8 @@ NMOS = "vd d 0 1\nvg g 0 1\nm1 d g 0 0 mm w=1u l=0.5u {}\n.model mm nmos {}\n.op
 SOURCE = "v1 a 0 {}\nr1 a 0 1k\n.tran 0.1u 10u\n.meas tran q integ v(a)\n"
 FORMULA = ".param k=3\nv9 c 0 {}\nr9 c 0 1k\nb1 a 0 v='{}'\nr1 a 0 1k\n.op\n"
 PARAM = ".param p='{}'\nv1 a 0 {{p}}\nr1 a 0 1k\n.op\n"
+PUMPED = "vp p 0 sin(0 1 1meg)\nrp p 0 1k\nv1 a 0 dc 0 ac 1\nr1 a b 1k\nb1 b 0 i=1m*(1+0.8*v(p))*v(b)\n"
+LINE = "vs s 0 {}\nrs s a 50\n{}\nrl b 0 50\n"
 TWO_BINS = ("vd d 0 1\nvg g 0 1\nm1 d g 0 0 nch w=1.6u l=0.5u nf=2\n.op\n"
             ".model nch.1 nmos level=54 vth0=0.3 lmin=0.1u lmax=1u wmin=0.1u wmax=1u\n"
             ".model nch.2 nmos level=54 vth0=0.6 lmin=0.1u lmax=1u wmin=1u wmax=10u\n")
@@ -45,6 +47,7 @@ ANSWERS = [
     ("comments", "# one\n* two\nv1 a 0 2 ; three\nr1 a 0 1k // four\nr2 a 0 1k $ five\n.op\n", {"i(v1)": -4e-3}, "own"),
     ("continued", "v1 a 0 2\nr1 a 0\n* between\n+ 1k\n.op\n", {"i(v1)": -2e-3}),
     ("two tc", "v1 a 0 1\nr1 a 0 1k temp=127 tc=0.01 0.001\n.op\n", {"i(v1)": -1e-3 / 12}),
+    ("continued by its end", "v1 a 0 2\nr1 a 0 \\\\\n1k\n.op\n", {"i(v1)": -2e-3}),
     ("scales", "v1 a 0 2\nr1 a 0 5kOhm\nr2 a 0 1mil\nr3 a 0 1meg\n.op\n", {"i(v1)": -(2 / 5e3 + 2 / 25.4e-6 + 2e-6)}),
     ("quoted", '.param rv=1k t="rv*3"\nv1 a 0 2\nr1 a 0 "2*rv"\nr2 a 0 r="2*rv"\nr3 a 0 {t}\n.op\n', {"i(v1)": -(2e-3 + 2 / 3e3)}, "own"),
     ("bare names", ".param rv=2k vv=1\n.model rm r rsh=1000\nv1 a 0 vv\nr1 a 0 rv\nr2 a 0 rm w=1u l=2u\nr3 a 0 rm 500\n.op\n", {"i(v1)": -3e-3}, "own"),
@@ -69,6 +72,14 @@ ANSWERS = [
     # Two coils of 1 mH at 1e6 rad/s, k 0.5, 1 kohm on each side.
     ("coupled coils", "v1 a 0 dc 0 ac 1\nr1 a b 1k\nl1 b 0 1m\nl2 c 0 1m\nr2 c 0 1k\nk1 l1 l2 0.5\n.ac lin 1 159.15494k 159.15494k\n", {"v(b)": 0.446154 + 0.430769j}),
     ("RC line", "v1 in 0 pulse(0 1 0 1p 1p 1 2)\nu1 in out 0 wire l=1m\n.model wire urc(rperl=1meg cperl=200p)\n.tran 1p 1n\n.meas tran half when v(out)=0.5\n", {"half": 7.60691e-11}),
+    # A line of 50 ohms between 50 ohms: half of it, a delay later; a quarter of a wave turns it by 90 degrees.
+    ("T line", LINE.format("pulse(0 1 0 1p 1p 1)", "t1 a 0 b 0 z0=50 td=1n") + ".tran 10p 3n\n", {"v(b)": 0.5, "v(b)@9e-10": 0, "v(a)@9e-10": 0.5}),
+    ("T line by its wave", LINE.format("ac 1", "t1 a 0 b 0 zo=50 f=1g nl=0.25") + ".ac lin 1 1g 1g\n", {"v(b)": -0.5j}, "own"),
+    ("T line let go", "t1 a 0 b 0 z0=50 td=1n ic=1,0,1,0\nr1 a 0 50\nr2 b 0 50\n.tran 10p 3n uic\n", {"v(a)": 0, "v(a)@9e-10": 0.5}),
+    ("O line", LINE.format("dc 1 ac 1", "o1 a 0 b 0 lm") + ".model lm ltra l=250n c=100p len=1\n.ac lin 1 50meg 50meg\n", {"v(b)": -0.5j}),
+    ("O line at rest", LINE.format("1", "o1 a 0 b 0 lm") + ".model lm ltra r=10 l=250n c=100p len=2\n.op\n", {"v(b)": 50 / 120}),
+    ("Y line", LINE.format("dc 1 ac 1", "y1 a 0 b 0 lm len=1") + ".model lm txl l=250n c=100p length=7\n.ac lin 1 50meg 50meg\n", {"v(b)": -0.5j}),
+    ("Y line at rest", LINE.format("1", "y1 a 0 b 0 lm") + ".model lm txl r=10 l=250n c=100p length=2\n.op\n", {"v(b)": 50 / 120}),
     # sources
     ("other names of a value", "v1 a 0 dc 0 ac 1\nr1 a b resistance=1k\nc1 b 0 capacitance=1n\nc2 b 0 cap=1n\nl1 b 0 inductance=0.5m\n.ac lin 1 159.15494k 159.15494k\n", {"v(b)": 1}, "own"),
     ("ac of a source", "v1 a 0 ac 2 90 dc 1\nr1 a 0 1k\n.op\n.ac lin 1 1k 1k\n", {"v(a)": 1, "2:v(a)": 2j}),
@@ -94,7 +105,7 @@ ANSWERS = [
     ("diode", "va a 0 0.6\nd1 a 0 dm area=2\n.model dm d is=1e-14\n.op\n", {"i(va)": -2 * 1.187196e-4}),
     ("diode with a bare area", "va a 0 0.6\nd1 a 0 dm 2\n.model dm d is=1e-14\n.op\n", {"i(va)": -2 * 1.187196e-4}, "own"),
     ("diode by size", ".option scale=1u\nva a 0 0.6\nd1 a 0 dm w=1 l=5\n.model dm d level=3 is=1e-3\n.op\n", {"i(va)": -5.935982e-5}),
-    # ngspice 47's numbers; see KNOWN.
+    # ngspice 47's numbers. Up to 9100cc19 circuit-spice took the second value for the area.
     ("bipolar ic= with a blank", "vc c 0 1\nvb b 0 0.7\nq1 c b 0 qm ic=0.7 2\n.model qm npn\n.op\n", {"i(vc)": -5.67035e-5}),
     ("jfet ic= with a blank", "vd d 0 1\nvg g 0 0\nj1 d g 0 jm ic=1 2\n.model jm njf\n.op\n", {"i(vd)": -3e-4}),
     ("mesfet ic= with a blank", "vd d 0 1\nvg g 0 0\nz1 d g 0 zm ic=1 2\n.model zm nmf level=1\n.op\n", {"i(vd)": -6.01852e-3}),
@@ -150,11 +161,13 @@ ANSWERS = [
     ("four", "v1 a 0 sin(0 1 1k)\nr1 a 0 1k\n.tran 10u 2m\n.four 1k v(a)\n", {"v(a)@2.5e-4": 1}),
     ("fft", "v1 a 0 sin(0 1 1k)\nv2 b a sin(0 1m 3k)\nr1 b 0 1k\n.tran 1u 10m\n.fft v(b) np=1024 window=rect start=0 stop=10m format=unorm freq=1k\n", {"thd_percent": 0.1}, "own"),
     ("pss", RC.format("sin(0 1 1meg)") + ".pss 1meg 1024\n", {"v(b)": -0.5}, "own"),
-    # No row for .pac and .hbac yet: circuit-spice d4f38f34 gives 0 for each sideband but the carrier at the default options.
-    ("hb and about it", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hb 1meg 3\n.hbnoise v(b) v1 dec 1 1k 1meg\n", {"v(b)@1e6": -0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
+    ("hb and about it", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hb 1meg 3\n.hbac dec 1 1k 1meg\n.hbnoise v(b) v1 dec 1 1k 1meg\n", {"v(b)@1e6": -0.5 - 0.5j, "2:v(b)_h0": 0.5 - 0.5j, "3:onoise_spectrum": 2.878895e-9}, "own"),
     ("hb by keys", RC.format("sin(0 1 1meg)") + ".hb tones=1meg nharms=3\n", {"v(b)@1e6": -0.5 - 0.5j}, "own"),
-    ("pnoise", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".pnoise v(b) v1 dec 1 1k 1meg 1meg\n", {"onoise_spectrum": 2.878895e-9}, "own"),
-    ("hbnoise with a tone", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hbnoise v(b) v1 dec 1 1k 1meg 1meg 3\n", {"onoise_spectrum": 2.878895e-9}, "own"),
+    # A conductance of 1 mS (1 + 0.8 sin wt) behind 1 kOhm, its harmonics solved by hand (25 of them).
+    ("sidebands of a pumped conductance", PUMPED + ".pac 1meg lin 1 1k 1k 2\n.hbac lin 1 1k 1k 1meg 2\n.pnoise v(b) v1 lin 1 1k 1k 1meg\n",
+     {"v(b)_h0": 0.5455447, "v(b)_h1": 0.1138618j, "v(b)_h-1": -0.1138618j, "v(b)_h2": -0.02376434, "2:v(b)_h0": 0.5455447, "2:v(b)_h1": 0.1138618j, "3:onoise_spectrum": 2.320071e-9}, "own"),
+    ("pac and pnoise", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".pac 1meg dec 1 1k 1meg 1\n.pnoise v(b) v1 dec 1 1k 1meg 1meg\n", {"v(b)_h0": 0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
+    ("hbac and hbnoise with a tone", RC.format("dc 0 ac 1 sin(0 1 1meg)") + ".hbac dec 1 1k 1meg 1meg 3\n.hbnoise v(b) v1 dec 1 1k 1meg 1meg 3\n", {"v(b)_h0": 0.5 - 0.5j, "2:onoise_spectrum": 2.878895e-9}, "own"),
     ("poles alone", RC.format("1") + ".pz\n", {"pole(1)": -6.283185e6}, "own"),
     ("ac from 0", RC.format("dc 0 ac 1") + ".ac lin 2 0 1meg\n", {"v(b)": 0.5 - 0.5j}),
     ("gmindc", "v1 a 0 1\nd1 0 a dm\n.model dm d\n.option gmindc=1m\n.op\n", {"i(v1)": -1e-3}, "own"),
@@ -212,6 +225,8 @@ TRANSLATED = [
     # and one two subcircuits.
     ("conditions of a call", "ngspice", ".param corner=1\n.subckt s a b k=1\n.if (corner==1)\nr0 a b 10k\n.else\nr0 a b 20k\n.endif\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\n"
      ".subckt t a b k=1\n.if (k==1)\nr1 a b 1k\n.elseif (k==2)\nr1 a m 1k\nr2 m b 3k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 t k=2\nx3 a 0 t\n.op\n", {"i(v1)": -1.85e-3}),
+    ("a T of LTspice", "ltspice", LINE.format("AC 1", "T1 a 0 b 0 Td=5n Z0=50") + ".ac lin 1 50meg 50meg\n", {"v(b)": -0.5j}),
+    ("a Y that says it does not leak", "ngspice", LINE.format("1", "y1 a 0 b 0 lm") + ".model lm txl r=10 l=250n g=0 c=100p length=2\n.op\n", {"v(b)": 50 / 120}),
     ("ngspice's sign of a number", "ngspice", PARAM.format("1+-2**2"), {"v(a)": 5}),
     ("ngspice's sign of an exponent", "ngspice", ".param x=3\n" + PARAM.format("1+-x**2"), {"v(a)": 1 + 1 / 9}),
     ("a polynomial is a formula", "ngspice", "v1 a 0 2\ne1 b 0 poly(1) a 0 1 2 3\nr1 b 0 1k\n.op\n", {"v(b)": 17}),
@@ -234,10 +249,13 @@ TRANSLATED = [
 # of a current in a formula and of an ic= under UIC, a warning).
 REFUSED = [
     # NOT YET lines: when one of these is no longer refused, turn the grammar's line on.
-    ("T line", "ngspice", "v1 a 0 1\nt1 a 0 b 0 z0=50 td=1n\nr1 b 0 50\n.op\n", "refused", "T line in the engine yet"),
-    ("O line", "ngspice", "v1 a 0 1\no1 a 0 b 0 lm\nr1 b 0 50\n.model lm ltra r=1 l=1n c=1p len=1\n.op\n", "refused", "in the engine yet"),
-    ("Y line", "ngspice", "v1 a 0 1\ny1 a 0 b 0 lm\nr1 b 0 50\n.model lm txl r=1 l=1n c=1p g=0 length=1\n.op\n", "refused", "in the engine yet"),
-    ("P lines", "ngspice", "v1 a 0 1\np1 a b 0 c d 0 lm\nr1 c 0 50\nr2 d 0 50\nr3 b 0 50\n.model lm cpl r=1 0 1 l=1n 0 1n c=1p 0 1p g=0 0 0 length=1\n.op\n", "refused", "in the engine yet"),
+    ("P lines", "ngspice", "v1 a 0 1\np1 a b 0 c d 0 lm\nr1 c 0 50\nr2 d 0 50\nr3 b 0 50\n.model lm cpl r=1 0 1 l=1n 0 1n c=1p 0 1p g=0 0 0 length=1\n.op\n", "refused", "no coupled lines"),
+    ("two T side by side", "ngspice", "v1 a 0 1\nt1 a 0 b 0 z0=50 td=1n m=2\nr1 b 0 50\n.op\n", "refused", "m=2"),
+    ("the poles of a T", "ngspice", LINE.format("1", "t1 a 0 b 0 z0=50 td=1n") + ".pz s 0 b 0 vol pz\n", "NOT COMPLETE", "a line's delay"),
+    ("the period of a T", "espice", LINE.format("sin(0 1 1meg)", "t1 a 0 b 0 z0=50 td=1n") + ".pss 1meg 64\n", "NOT COMPLETE", "a line's delay"),
+    ("O that leaks", "ngspice", "v1 a 0 1\no1 a 0 b 0 lm\nr1 b 0 50\n.model lm ltra r=1 l=1n g=1m c=1p len=1\n.op\n", "leaks", "leaks"),
+    ("Y that leaks", "ngspice", "v1 a 0 1\ny1 a 0 b 0 lm\nr1 b 0 50\n.model lm txl r=1 l=1n g=1m c=1p length=1\n.op\n", "leaks", "leaks"),
+    ("O without a coil", "ngspice", "v1 a 0 1\no1 a 0 b 0 lm\nr1 b 0 50\n.model lm ltra r=1 l=0 c=1p len=1\n.op\n", "urc", "urc"),
     ("bsimsoi", "ngspice", NMOS.format("", "level=10"), "no model", "no build of the engine"),
     ("hisim2", "ngspice", NMOS.format("", "level=68"), "no model", "no build of the engine"),
     ("hisimhv", "ngspice", NMOS.format("", "level=73"), "no model", "no build of the engine"),
@@ -277,12 +295,7 @@ REFUSED = [
 ]
 
 # What the engine still gets wrong, by its row and how it is run: expected to fail, and a failure when it holds.
-KNOWN = {
-    "bipolar ic= with a blank [as written]": "the second value is taken for the area (seen up to 9100cc19)",
-    "jfet ic= with a blank [as written]": "the second value is taken for the area (seen up to 9100cc19)",
-    "mesfet ic= with a blank [as written]": "the second value is taken for the area (seen up to 9100cc19)",
-    "an exponential from 0 [from xyce]": "a time of 1e-18 s in a source keeps circuit-spice's forecast from ending (seen up to d4f38f34; with threads=1 it runs)",
-}
+KNOWN = {}
 
 
 def run(text, there):

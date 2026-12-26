@@ -2154,7 +2154,7 @@ def test_job_plain_data_and_errors():
             raises(sprack.SprackError, lambda: c.job("espice", t), "$SPRACK_CIRCUIT_SPICE")
         with _env(SPRACK_CIRCUIT_SPICE="/x/circuit-spice"):
             j = c.job("espice", t)
-        assert j.argv == ["/x/circuit-spice", j.inputs["netlist"], f"out={j.outputs['raw']}", "format=raw", "threads=1"]
+        assert j.argv == ["/x/circuit-spice", j.inputs["netlist"], f"out={j.outputs['raw']}", "format=raw"]
 
 
 def test_instance_names():

@@ -22,7 +22,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
-| `espice` | circuit-spice d4f38f34 (25 December 2026) | no: its models are built in | no |
+| `espice` | circuit-spice 35c93857 (25 December 2026) | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
 `sprack dialects` does not list them:
@@ -74,13 +74,15 @@ them, and without a control language. `Circuit.simulate("espice")` finds the pro
 A run that ends exactly on the jump of a pulse, where its period starts again at another value, has the value before the
 jump as its last point in ESpice and the value after it in ngspice.
 
-`.pac` and `.hbac` are wrong in circuit-spice d4f38f34 at the default options, and it says nothing: every sideband
-but the carrier is 0, and the carrier is as without the pump. With `.option reltol=1e-6` a pumped conductance is right
-to 0.1 %. `.pnoise` and `.hbnoise` are right there at the default options.
+`.pac` and `.hbac` are right from circuit-spice 35c93857 on. Before, every sideband but the carrier was 0 at the default
+options, and nothing said so.
 
-Not in the engine yet, and an error that says so: lines with inductance (T, O, Y, P), `ic=` on a device under UIC (the
-program refuses it), and the levels of BSIM-SOI, HiSIM and BSIM-BULK. `python3 tests/espice.py` runs every line of the
-grammar in the program, and tells when one of these is there.
+`.pz`, `.trannoise`, `.pss`, `.hb` and what rests on them have no way to say a line's delay. Beside a T each is an error
+of the translation; beside an O or a Y the program says it and gives no answer.
+
+Not in the engine yet, and an error that says so: coupled lines (P), a line that leaks along its way (`g`), `ic=` on a
+device other than a T or an O under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM and BSIM-BULK.
+`python3 tests/espice.py` runs every line of the grammar in the program, and tells when one of these is there.
 
 ## What each can say
 
