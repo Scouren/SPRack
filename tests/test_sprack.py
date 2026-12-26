@@ -2133,6 +2133,9 @@ def test_job_plain_data_and_errors():
         with _env():
             raises(sprack.SprackError, lambda: c.job("ltspice", t), "cannot run it")
             raises(sprack.SprackError, lambda: c.job("nosuch", t), "unknown dialect")
+        # A shell sets no variable with a hyphen in its name: SPRACK_MY_SPICE.
+        with _env(SPRACK_MY_SPICE="/x/my-spice"):
+            assert sprack.jobs._exe({"program": "my-spice"}, "mine") == "/x/my-spice"
         # Spectre: the argv and the deck (names verified on Spectre 25.1 ISR13)
         with _env(SPRACK_SPECTRE="/x/spectre"):
             j = c.job("spectre", t)
