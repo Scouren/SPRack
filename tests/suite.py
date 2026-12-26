@@ -12,6 +12,9 @@ deck itself. A deck ngspice does not run is held to the values the suite stores 
 the report warned of nothing, `known` when ISSUES.md lists it as the simulator's own problem, else `differs`, with the
 warnings after it; `refused` is a translation whose report has errors. SILENT and a script that fails are failures.
 `zig build py` first. `--scripts` keeps the scripts.
+
+A SILENT may be this script's own. `--in espice` was added without a run; the first one told 36 of them, and most were
+columns of ESpice's that `column` and SWEEP did not read. Run a new simulator here before believing its count.
 """
 import argparse, bisect, importlib.util, json, os, re, shutil, subprocess, sys, tempfile
 from collections import Counter
@@ -26,8 +29,8 @@ rawcheck = None  # the suite's own reader of raw files, loaded by main
 
 # Errors of the audit by target: of decks read in their own dialect, and of the same read as another.
 BASELINE = {
-    "own": {"cdl": 4278, "espice": 687, "hspice": 480, "ltspice": 986, "ngspice": 241, "spectre": 704, "vacask": 829, "xyce": 800},
-    "other": {"cdl": 4476, "espice": 1134, "hspice": 257, "ltspice": 1249, "ngspice": 762, "spectre": 1023, "vacask": 1079, "xyce": 1221},
+    "own": {"cdl": 4278, "espice": 692, "hspice": 480, "ltspice": 986, "ngspice": 241, "spectre": 704, "vacask": 829, "xyce": 800},
+    "other": {"cdl": 4476, "espice": 1139, "hspice": 257, "ltspice": 1249, "ngspice": 762, "spectre": 1023, "vacask": 1079, "xyce": 1221},
 }
 EXCUSES = ("untranslated", "unsupported", "loss", "synthesized", "invalid", "ambiguous", "oneway", "rename")
 COLUMNS = ("name stmts opaque same errors untranslated unsupported loss synthesized caveat rename cosmetic invalid "
@@ -39,7 +42,7 @@ PLOT = {  # target plot names that are ngspice's under another name
     "noise analysis": "Noise Spectral Density Curves",
 }
 AXES = {"time", "frequency"}
-SWEEP = re.compile(r"sweep\d*")  # Xyce `sweep`, VACASK `sweep1`
+SWEEP = re.compile(r"sweep\d*|v\(v-sweep\)|i\(i-sweep\)|(temp|res|param)-sweep")  # Xyce `sweep`, VACASK `sweep1`, ESpice as ngspice
 COMPARED = ("operating point", "transient analysis", "ac analysis", "dc transfer characteristic", "noise spectral density curves", "sp analysis")
 RANDOM = re.compile(r"\b(trnoise|trrandom|a?gauss|a?unif|limit)\b", re.I)  # another draw each run
 NOISE = ("onoise_spectrum", "inoise_spectrum")
@@ -57,6 +60,8 @@ def column(name):
         return m.group(1) + "#branch"
     if n == "onoise":
         return "onoise_spectrum"
+    if re.fullmatch(r"(pole|zero)\(\d+\)", n):
+        return f"v({n})"
     return n if "(" in n or "#" in n or n.endswith("_spectrum") else f"v({n})"
 
 

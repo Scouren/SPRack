@@ -22,7 +22,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
-| `espice` | circuit-spice 35c93857 (25 December 2026) | no: its models are built in | no |
+| `espice` | circuit-spice a866d301 (25 December 2026) | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
 `sprack dialects` does not list them:
@@ -81,7 +81,7 @@ options, and nothing said so.
 of the translation; beside an O or a Y the program says it and gives no answer.
 
 Not in the engine yet, and an error that says so: coupled lines (P), a line that leaks along its way (`g`), `ic=` on a
-device other than a T or an O under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM and BSIM-BULK.
+transistor or a diode under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM and BSIM-BULK.
 `python3 tests/espice.py` runs every line of the grammar in the program, and tells when one of these is there.
 
 ## What each can say

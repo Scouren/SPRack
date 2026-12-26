@@ -95,6 +95,9 @@ ANSWERS = [
     ("current source", "i1 0 a 1m m=3\nr1 a 0 1k\n.op\n", {"v(a)": 3}),
     ("controlled sources", "v1 in 0 1\nr1 in x 1k\nvs x 0 0\ne1 e 0 in 0 2\ng1 0 g in 0 1m m=2\nf1 0 f vs 3 m=2\nh1 h 0 vs 500\nre e 0 1k\nrg g 0 1k\nrf f 0 1k\nrh h 0 1k\n.op\n",
      {"v(e)": 2, "v(g)": 2, "v(f)": 6, "v(h)": 0.5, "i(e1)": -2e-3}, "own"),
+    ("controlled sources by their words", "v1 in 0 1\nr1 in x 1k\nvs x 0 0\ne1 e 0 vcvs in 0 2\ne2 e2 0 in 0 gain=2\ne3 e3 0 vcvs in 0 gain=2\ng1 0 g vccs in 0 1m m=2\ng2 0 g2 vccs in 0 gain=1m m=2\n"
+     "f1 0 f cccs vs 3 m=2\nf2 0 f2 vs gain=3\nh1 h 0 ccvs vs 500\nh2 h2 0 ccvs vs gain=500\nrg g 0 1k\nrg2 g2 0 1k\nrf f 0 1k\nrf2 f2 0 1k\n.op\n",
+     {"v(e)": 2, "v(e2)": 2, "v(e3)": 2, "v(g)": 2, "v(g2)": 2, "v(f)": 6, "v(f2)": 3, "v(h)": 0.5, "v(h2)": 0.5}, "own"),
     ("formula sources", "v1 in 0 1\ne1 e 0 value={2*v(in)}\ne2 f 0 vol='3*v(in)'\ng1 0 g value={1m*v(in)}\ng2 0 h cur='2m*v(in)'\nb1 k 0 v=2*v(in) tc1=0.01 temp=127\nb2 0 l i=1m*v(in) m=2\n"
      "re e 0 1k\nrf f 0 1k\nrg g 0 1k\nrh h 0 1k\nrk k 0 1k\nrl l 0 1k\n.op\n", {"v(e)": 2, "v(f)": 3, "v(g)": 1, "v(h)": 2, "v(k)": 4, "v(l)": 2}),
     # Between the two levels the word decides, of an S. A W is open there whatever it says, as in ngspice 47.
@@ -140,6 +143,7 @@ ANSWERS = [
     ("every option", "v1 a 0 1\nr1 a 0 1k\nc1 a 0 1n\n.option reltol=1e-4 abstol=1e-13 vntol=1e-7 gmin=1e-13 chgtol=1e-15 trtol=5 itl1=200 itl2=100 itl4=20 method=gear maxord=2 delmax=1n klu\n.tran 1n 10n\n", {"i(v1)": -1e-3}, "own"),
     ("ic", "v1 a 0 1\nr1 a b 1k\nc1 b 0 1n\n.ic v(b)=0.25\n.op\n.tran 0.1u 0.2u\n", {"v(b)": 1, "2:v(b)@0": 0.25, "2:v(b)": 0.385952}),
     ("ic and uic", "v1 a 0 1\nr1 a b 1k\nc1 b 0 1n\n.ic v(b)=0.25\n.tran 0.1u 0.2u uic\n", {"v(b)": 0.385952}),
+    ("ic on a capacitor and a coil, uic", "v1 a 0 1\nr1 a b 1k\nc1 b 0 1n ic=0.25\nl1 a c 1m ic=0.25m\nr2 c 0 1k\n.tran 0.1u 0.2u uic\n", {"v(b)": 0.385952, "v(c)": 0.385952}),
     ("ic on an element, no uic", "v1 a 0 1\nr1 a b 1k\nc1 b 0 1n ic=0.25\n.tran 0.1u 0.2u\n", {"v(b)": 1}),
     ("nodeset", DIVIDER + ".nodeset v(b)=0.3\n.op\n", {"v(b)": 0.5}),
     # analyses
@@ -229,6 +233,8 @@ TRANSLATED = [
     ("a Y that says it does not leak", "ngspice", LINE.format("1", "y1 a 0 b 0 lm") + ".model lm txl r=10 l=250n g=0 c=100p length=2\n.op\n", {"v(b)": 50 / 120}),
     ("ngspice's sign of a number", "ngspice", PARAM.format("1+-2**2"), {"v(a)": 5}),
     ("ngspice's sign of an exponent", "ngspice", ".param x=3\n" + PARAM.format("1+-x**2"), {"v(a)": 1 + 1 / 9}),
+    ("order six", "ngspice", RC.format("sin(0 1 1meg)") + ".option method=gear maxord=6\n.tran 10n 20u\n.meas tran top max v(b) from=15u\n", {"top": 0.707107}),
+    ("a power of two volts", "ngspice", "v1 a 0 1.5\nv2 b 0 3\nb1 c 0 v=v(a)^v(b)\nr1 c 0 1k\nb2 d 0 v=pow(v(b)-3,v(a))\nr2 d 0 1k\nb3 e 0 v=2^v(a)\nr3 e 0 1k\n.op\n", {"v(c)": 3.375, "v(d)": 0, "v(e)": 2.828427}),
     ("a polynomial is a formula", "ngspice", "v1 a 0 2\ne1 b 0 poly(1) a 0 1 2 3\nr1 b 0 1k\n.op\n", {"v(b)": 17}),
     ("step functions", "ngspice", "v9 c 0 2.5\nb1 a 0 v='u(v(c))+uramp(v(c)-1)+10*limit(v(c),0,1)'\nr1 a 0 1k\n.op\n", {"v(a)": 12.5}),
     ("rounding", "xyce", "v9 c 0 -2.7\nb1 a 0 v={int(v(c))}\nr1 a 0 1k\n.op\n", {"v(a)": -2}),
@@ -277,7 +283,9 @@ REFUSED = [
     ("thermal node", "ngspice", "vc c 0 1\nvb b 0 0.7\nq1 c b 0 0 tj qm\nrt tj 0 1k\n.model qm npn level=4\n.op\n", "more nodes", "temperature as a node"),
     ("disto", "ngspice", "v1 a 0 1 distof1 1\nr1 a 0 1k\n.disto dec 1 1 10\n", ".disto", ".disto"),
     ("stb", "xyce", "v1 a 0 1\nr1 a 0 1k\n.op\n.stb v1 dec 1 1 10\n", ".stb", ""),
-    ("order one", "ngspice", RC.format("1") + ".option maxord=1\n.tran 1n 10n\n", "order", "order two"),
+    ("order one", "ngspice", RC.format("1") + ".option maxord=1\n.tran 1n 10n\n", "order", "euler"),
+    ("tolerance of 0", "ngspice", DIVIDER + ".option abstol=0\n.op\n", "out of its range", "tolerance of 0"),
+    ("negative resistance", "ngspice", "i1 0 a 1m\nr1 a 0 -1k\nr2 a 0 500\n.op\n", "positive resistance", "negative resistance"),
     ("alter", "hspice", DIVIDER + ".op\n.alter\nr1 a b 2k\n", ".alter", ".alter"),
     ("dcmatch", "hspice", DIVIDER + ".op\n.dcmatch v(b)\n", ".dcmatch", "mismatch"),
     ("dc by decades", "hspice", DIVIDER + ".dc v1 dec 10 1 10\n", "refused", "by a step"),
@@ -291,7 +299,7 @@ REFUSED = [
     ("diode rsw", "ngspice", "va a 0 1\nd1 a 0 dm\n.model dm d rsw=1\n.op\n", "rsw", "RSW"),
     ("bsim3 nqsmod", "ngspice", NMOS.format("", "level=8 nqsmod=1"), "nqsmod", "NQSMOD"),
     ("condition of a call", "espice", ".subckt s a b k=1\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\n.op\n", "differs from call to call", None),
-    ("ic under uic", "ngspice", "v1 a 0 1\nr1 a b 1k\nc1 b 0 1n ic=0.25\n.tran 0.1u 0.2u uic\n", "'ic' under 'uic'", "refuses an ic="),
+    ("ic under uic", "ngspice", "v1 a 0 1\nr1 a b 1k\nd1 b 0 dm ic=0.25\n.model dm d cjo=1n\n.tran 0.1u 0.2u uic\n", "under 'uic'", "refuses an ic="),
 ]
 
 # What the engine still gets wrong, by its row and how it is run: expected to fail, and a failure when it holds.

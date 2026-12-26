@@ -91,12 +91,19 @@ inert csparam : only a control script reads a .csparam vector, and {to} is given
 # ---- options and starts ----
 
 rule  options   = ".temp" temp
-rule  options   = ".option" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+write options   = ".option" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
+read  options   = ".option" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
 read  options   = ".options" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
 read  options   = ".opt" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
 read  options   = ".opts" { temp=temp reltol=reltol relv=reltol abstol=abstol absi=abstol vntol=vntol absv=vntol gmin=gmin gmin=gmindc gmindc=gmin tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol gshunt=gshunt cshunt=cshunt delmax=delmax ...params? }
 enum options method : trap=trap trap=trapezoidal gear=gear
-takes options maxord >= 2 : ESpice integrates a transient at order two alone
+# MAXORD is read and never written: a transient is of order two alone. SPRack says so by itself.
+takes options reltol > 0 : ESpice refuses a tolerance of 0 or less
+takes options abstol > 0 : ESpice refuses a tolerance of 0 or less
+takes options vntol > 0 : ESpice refuses a tolerance of 0 or less
+takes options chgtol > 0 : ESpice refuses a tolerance of 0 or less
+takes options trtol > 0 : ESpice refuses a TRTOL of 0 or less
+takes options gmin > 0 : ESpice refuses a GMIN of 0 or less
 implied options tnom = 27
 implied options temp = 27
 implied options gmin = 1e-12
@@ -191,6 +198,16 @@ rule  bsource   = name~"E" pos neg { value=v! ...params }
 rule  bsource   = name~"G" pos neg { value=i! ...params }
 read  bsource   = name~"E" pos neg { vol=v! ...params }
 read  bsource   = name~"G" pos neg { cur=i! ...params }
+# The word for what it is and the factor by its name, both read alone; before
+# the rules, for a node may have such a name.
+read  vcvs      = name~"E" pos neg "vcvs" cpos cneg gain
+read  vcvs      = name~"E" pos neg ["vcvs"] cpos cneg { gain=gain! }
+read  vccs      = name~"G" pos neg "vccs" cpos cneg gm {...params}
+read  vccs      = name~"G" pos neg ["vccs"] cpos cneg { gain=gm! ...params }
+read  cccs      = name~"F" pos neg "cccs" vsrc gain {...params}
+read  cccs      = name~"F" pos neg ["cccs"] vsrc { gain=gain! ...params }
+read  ccvs      = name~"H" pos neg "ccvs" vsrc gain
+read  ccvs      = name~"H" pos neg ["ccvs"] vsrc { gain=gain! }
 rule  vcvs      = name~"E" pos neg cpos cneg gain
 rule  vccs      = name~"G" pos neg cpos cneg gm {...params}
 rule  cccs      = name~"F" pos neg vsrc gain {...params}
@@ -318,6 +335,7 @@ rule  pz        = ".pz" out src
 rule  pz        = ".pz"
 no pz transfer : ESpice's .pz is of a transfer from a voltage source, `vol`
 rule  sens      = ".sens" out
+caveat sens out : ESpice gives the sensitivity to the value of each element; ngspice gives it to each parameter of a device and of its card too
 rule  four      = ".four" freq signals+
 own ".four" : the number after the outputs of ESpice's .four is of the harmonics it is to give, 9 without one; SPRack has no place for it
 rule  sp        = ".sp" ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
@@ -369,10 +387,11 @@ own ".mc" : the second number of ESpice's .mc lets every resistor, capacitor, co
 
 takes ac points whole >= 1 : ESpice refuses a sweep whose number of points is not a whole one, 1 or more
 takes ac fstart >= 0 : ESpice refuses a frequency below 0
+takes resistor r >= 0 : ESpice refuses a negative resistance
 takes tran maxstep >= 0 : ESpice refuses a negative step
 caveat tran skip_dc : UIC skips the DC solve: a node starts where an .ic puts it, and every other at 0 V; other simulators seed the first time point differently
 # NOT YET: this line goes when "ic under uic" of tests/espice.py fails.
-caveat tran skip_dc : ESpice refuses an ic= beside UIC on any device but a T or an O, which is not in the engine yet; give the device's nodes with .ic
+caveat tran skip_dc : ESpice refuses an ic= beside UIC on a transistor or a diode, which is not in the engine yet; give the device's nodes with .ic
 
 apart tline pz : ESpice's .pz has no way to say a line's delay
 apart tline pss : ESpice's .pss has no way to say a line's delay
@@ -483,7 +502,13 @@ differs unif : outside a Monte Carlo (.mc) it is its first argument, the nominal
 differs bsource i : ESpice refuses a formula that holds a current: it follows voltages alone (a measurement takes one); put a 0 V source and an H in its place
 differs bsource nint(x) when x live : halves go up (2.5 is 3), not to even
 
-says bsource x ** y = pow(x,y) unless x positive
+# A power of a base and to an exponent that both follow the circuit is refused.
+# Written so, a base below 0 ends in NOT COMPLETE, and one of 0 has the power 0.
+says bsource pow(x, y) = pow(x,y) when x number
+says bsource pow(x, y) = exp(y*ln(x)) when y live
+says bsource x ** y = x ** y when x positive
+says bsource x ** y = exp(y*ln(x)) when y live
+says bsource x ** y = pow(x,y)
 says x ** y = x ** y when x number
 says x ** y = pow(x,y) unless y even
 # A formula refuses the functions that round to a whole number, but floor and
