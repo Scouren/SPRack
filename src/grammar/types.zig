@@ -53,6 +53,8 @@ pub const LexCfg = struct {
     dquote_strings: []const []const u8 = &.{},
     /// Between the items of a written `[...]` vector.
     vector_sep: []const u8 = " ",
+    /// `... except k1 k2`: parameters whose values have blanks all the same.
+    vector_blank: []const []const u8 = &.{},
     /// First entry for an exponent is the one used when writing.
     scales: []const Scale = &.{},
     /// Accepted when reading, never used when writing (`%`, `c`).

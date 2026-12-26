@@ -504,3 +504,18 @@ test "an option the target reads and does nothing with is a note, not a loss (in
     _ = try tr(a, "ngspice", "cdl", deck, &r2);
     try reported(&r2, .@"error", "isource: 'm=3' has no spelling in cdl");
 }
+
+test "the values of one parameter have commas or blanks between them (vectors comma except)" {
+    // circuit-spice takes the 2 of `q1 c b 0 qm ic=0.7 2` for an area and refuses
+    // the comma in `tc=1m, 1u`; ngspice 47 reads both as they are meant.
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    const deck = "t\nR1 d 0 1k tc=1m 1u\nM1 d g 0 0 mm w=1u l=1u ic=1 0 1\n" ++
+        ".model mm nmos level=1\n.end\n";
+    const es = try tr(a, "ngspice", "espice", deck, &r);
+    try has(es, "tc=1m 1u\n");
+    try has(es, "ic=1, 0, 1\n");
+    try has(try tr(a, "ngspice", "ngspice", deck, &r), "ic=1 0 1\n");
+}

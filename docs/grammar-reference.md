@@ -49,7 +49,8 @@ lexer
   oddscale  mil=25.4e-6            # multipliers that are not powers of ten
   units     ignore                 # letters after a number; or: after-scale
   numbers   strict                 # a malformed number (3.3.0) is refused
-  vectors   comma                  # `[a, b]` written with commas; or: space
+  vectors   comma except tc        # `[a, b]` and `ic=1, 0` written with commas, a
+                                   # `tc=1m 1u` with blanks; or: space
   end       ".end"
 end
 ```

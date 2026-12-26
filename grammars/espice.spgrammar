@@ -33,6 +33,7 @@ lexer
   scale     meg=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
   oddscale  mil=25.4e-6
   units     ignore
+  vectors   comma except tc  # `ic=0.7 2` is an area of 2 behind a Q, a J or a Z; `tc=1m, 1u` is refused
   end       ".end"
 end
 

@@ -55,8 +55,12 @@ fn setting(c: *C, cfg: *LexCfg, no: u32, line: []const u8) Error!void {
         cfg.bare_after_eq = true;
     } else if (eql(u8, key, "expr") and n == 2) {
         cfg.expr_delims = try c.add([2][]const u8, cfg.expr_delims, .{ a[1], a[2] });
-    } else if (eql(u8, key, "vectors") and n == 1) {
+    } else if (eql(u8, key, "vectors") and
+        (n == 1 or (n > 2 and eql(u8, a[2], "except"))))
+    {
         cfg.vector_sep = if (eql(u8, a[1], "comma")) ", " else " ";
+        for (a[@min(3, a.len)..]) |k|
+            cfg.vector_blank = try c.add([]const u8, cfg.vector_blank, k);
     } else if (eql(u8, key, "quotes") and n >= 2 and eql(u8, a[1], "\"")) {
         try quotes(c, cfg, no, a);
     } else if (eql(u8, key, "values") and n == 1) {

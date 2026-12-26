@@ -74,8 +74,11 @@ fn params(e: *Emit, b: BagEntry) Allocator.Error!usize {
             continue;
         }
         e.checkNumber(p);
+        const blank = for (e.g.lex.vector_blank) |k| {
+            if (std.ascii.eqlIgnoreCase(k, p.key)) break true;
+        } else false;
         // Without a vector syntax, a matrix is the numbers after its key.
-        const vt = if (p.val == .list)
+        const vt = if (p.val == .list and !blank)
             if (e.g.lex.bare_expr)
                 try e.arena.print("[{s}]", .{try e.vectorText(p.val)})
             else
