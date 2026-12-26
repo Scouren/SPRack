@@ -293,7 +293,7 @@ test "LTspice 26.0.2, what running it showed" {
         \\T1 a 0 b 0 zo=50 td=1n
         \\R2 b 0 50
         \\.param x=2 c=0
-        \\.param q={round(2.5) + -(x**2) + pwr(x,2)} w={x > 1 & !c} v={5 % 3}
+        \\.param q={round(2.5) + x**(-2) + pwr(x,2)} w={x > 1 & !c} v={5 % 3}
         \\.lib "f.lib" tt
         \\.print tran v(a)
         \\.meas tran m1 find v(a) at=1m

@@ -74,6 +74,7 @@ pub const Adapt = struct {
     /// The node that stands for `at` in the target; its parts first.
     // Recursion: bounded by the depth the parser caps
     fn rewrite(ad: *Adapt, at: u32, calls: u8) Allocator.Error!u32 {
+        try ad.signed(at);
         inline for (.{ "a", "b", "c", "next" }) |part| {
             const k = @field(ad.t.node(at), part);
             if (k != none) {
@@ -82,6 +83,59 @@ pub const Adapt = struct {
             }
         }
         return ad.settle(at, .written, calls);
+    }
+
+    const number_sign: Meaning = .{
+        .lhs = "a + -2**y",
+        .canon = "-",
+        .args = &.{},
+        .body = "a + (-2)**y",
+    };
+    const exponent_sign: Meaning = .{
+        .lhs = "a + -x**y",
+        .canon = "-",
+        .args = &.{},
+        .body = "a + x**(-y)",
+    };
+
+    /// A minus after another operator and before a power, where the source
+    /// reads it apart (`differs negpow`) and outside a behavioural source: it
+    /// is of a number's own sign, `1+(-2)**2`, else of the exponent,
+    /// `1+x**(-2)`. Left, and said: after a power, and before a power of a
+    /// power, whose parentheses may be the author's or the reader's.
+    fn signed(ad: *Adapt, at: u32) Allocator.Error!void {
+        const g = ad.from orelse return;
+        if (g == ad.to or ad.kind == .bsource or for (g.differs) |*d| {
+            if (std.mem.eql(u8, d.canon, "negpow")) break false;
+        } else true) return;
+        const n = ad.t.node(at).*;
+        if (n.tag != .choice and (n.tag != .infix or n.op == .pow)) return;
+        // What stands next to the operator: the first of `-2**2*3`.
+        var place = &ad.t.node(at).b;
+        while (ad.t.node(place.*).tag == .infix and !ad.isPow(place.*))
+            place = &ad.t.node(place.*).a;
+        const minus = ad.t.node(place.*).*;
+        if (minus.tag != .prefix or !std.mem.eql(u8, std.mem.trim(u8, minus.text, " \t"), "-"))
+            return;
+        // The first of the powers: they are taken from the left.
+        var first = minus.a;
+        if (!ad.isPow(first)) return;
+        while (ad.isPow(ad.t.node(first).a)) first = ad.t.node(first).a;
+        const base = ad.t.node(first).a;
+        if (ad.isPow(ad.bare(base))) return;
+        place.* = minus.a;
+        const number = ad.t.node(base).tag == .leaf and ad.isDigits(base, .any);
+        const of = if (number) base else ad.t.node(first).b;
+        const sign = try ad.t.add(.{ .tag = .prefix, .text = "-", .op = .sign, .a = of });
+        const group = try ad.t.add(.{ .tag = .group, .text = "", .a = sign });
+        if (number) ad.t.node(first).a = group else ad.t.node(first).b = group;
+        const rule = if (number) &number_sign else &exponent_sign;
+        try ad.notes.append(ad.t.arena, .{ .kind = .means, .rule = rule, .kept = true });
+    }
+
+    fn isPow(ad: *const Adapt, at: u32) bool {
+        const n = ad.t.node(at);
+        return n.tag == .infix and n.op == .pow;
     }
 
     /// The node for `at`, whose parts are settled, by the lines of `stage`.
@@ -308,8 +362,10 @@ pub const Adapt = struct {
     /// A minus after another operator, before a power: `1+-2**2`.
     fn isNegPow(ad: *const Adapt, at: u32) bool {
         const n = ad.t.node(at);
-        if (n.tag != .infix) return false;
-        const r = ad.t.node(n.b);
+        if (n.tag != .infix and n.tag != .choice) return false;
+        var next = n.b;
+        while (ad.t.node(next).tag == .infix and !ad.isPow(next)) next = ad.t.node(next).a;
+        const r = ad.t.node(next);
         if (r.tag != .prefix or r.op != .sign) return false;
         const x = ad.t.node(r.a);
         return x.tag == .infix and x.op == .pow;

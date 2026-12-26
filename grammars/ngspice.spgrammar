@@ -426,6 +426,8 @@ means gt0(x) = x>0
 means lt0(x) = x<0
 means ge0(x) = x>=0
 means le0(x) = x<=0
+# Measured (44.2 and 47): 1+-2**2 is 5, 1+-2**3 is 9 and 1--2**3 is -7; with
+# x=3, 1+-x**2 is 1.1111, as is 1+-abs(x)**2, and 1+-(2)**2 is 1.25.
 differs negpow : in .param a minus right after another operator binds before the power: 1+-2**2 is 5, not -3
 differs idiv : a minus before the division is taken after it: -10\3 is -3, (-10)\3 is 3
 differs stp : u(0) is 0.5 here, 0 elsewhere
