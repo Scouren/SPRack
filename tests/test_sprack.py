@@ -2125,6 +2125,26 @@ def test_simulate_says_why_it_could_not():
         raises(sprack.SprackError, lambda: c.simulate("ngspice"), "ngspice failed")
 
 
+def test_simulate_goes_on_behind_a_plot_it_has_no_name_for():
+    """A plot behind one of no analysis it knows (a .four's table) was an IndexError. The simulator is a stand-in."""
+    if os.name == "nt":
+        return
+    with tempfile.TemporaryDirectory() as t:
+        tool = os.path.join(t, "circuit-spice")
+        with open(tool, "w", encoding="utf-8") as f:
+            f.write(f"#!{sys.executable}\nimport struct, sys\nraw = next(a[4:] for a in sys.argv if a.startswith('out='))\n"
+                    "with open(raw, 'wb') as f:\n    for name, n in ('Fourier Analysis', 2), ('Operating Point', 1):\n"
+                    "        f.write(f'Title: t\\nPlotname: {name}\\nFlags: real\\nNo. Variables: 1\\nNo. Points: {n}\\nVariables:\\n\\t0\\tharmonic\\tvoltage\\nBinary:\\n'.encode())\n"
+                    "        f.write(struct.pack('<2d', 0, 1)[:8 * n])\n")
+        os.chmod(tool, 0o755)
+        c = sprack.Circuit("t")
+        c.R("1", "a", 0, "1k")
+        c.op()
+        with _env(SPRACK_CIRCUIT_SPICE=tool):
+            r = c.simulate("espice", timeout=60)
+    assert list(r) == ["", "op"] and list(r[""]["harmonic"]) == [0, 1], r
+
+
 def test_job_plain_data_and_errors():
     import dataclasses
     assert [f.name for f in dataclasses.fields(sprack.Job)] == ["tool", "stage", "argv", "cwd", "env", "inputs", "outputs"]

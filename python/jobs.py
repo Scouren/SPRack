@@ -325,6 +325,6 @@ def simulate(circuit: Any, dialect: str, workdir: "str | None" = None, timeout: 
             raise SprackError(f"{job.tool} failed (status {p.returncode}): " + _said(job.outputs["log"]))
         for f in there:
             for plot in read_results(f, d, kinds[0] if len(kinds) == 1 else ""):
-                n = sum(1 for key in found if key == plot.kind or key[0] == plot.kind)
+                n = sum(1 for key in found if plot.kind == (key if isinstance(key, str) else key[0]))
                 found[(plot.kind, n) if n else plot.kind] = plot
     return found

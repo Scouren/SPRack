@@ -13,6 +13,7 @@ Newest first within each section.
 
 - ngspice's `nmf level=3` and `level=4` were written as level 2, and `nhfet level=6` as level 5, also from ngspice to ngspice, with no warning: each is another model.
 - `Circuit.simulate`: a sweep of a resistor in ngspice was no `dc` plot.
+- `Circuit.simulate` stopped with an IndexError behind a plot of no analysis it knows.
 - A program whose name holds a hyphen is found by a variable a shell can set (`_` for `-`).
 
 ## 0.9.1 (2026-12-25)
