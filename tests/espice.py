@@ -232,6 +232,8 @@ ANSWERS = [
     ("tce", "v1 a 0 1\nr1 a 0 1k tce=1 temp=127\n.op\n", {"i(v1)": -1e-3 / 1.01**100}),
     ("tce of a model", "v1 a 0 1\nr1 a 0 1k rm temp=127\n.model rm r(tce=1)\n.op\n", {"i(v1)": -1e-3 / 1.01**100}),
     ("condition of a call", ".subckt s a b k=1\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 s\n.op\n", {"i(v1)": -1.5e-3}),
+    # At 0 V, where Newton begins, its exponential is e^2000: infinite, with the slope 0.
+    ("steep logistic", "vg g 0 5\nb1 o 0 v='1/(1+exp(1000*(2-v(g))))'\nr1 o 0 1k\n.op\n", {"v(o)": 1}),
     # 1 + 2 a + 3 b + a b / 2 at a = 2, b = 3; the table on its second line, far from a corner.
     ("poly", "va a 0 2\nvb b 0 3\ne1 y 0 poly(2) a 0 b 0 1 2 3 0 0.5\nr1 y 0 1k\ng1 0 z poly(1) a 0 0 1m 1m\nr2 z 0 1k\n.op\n", {"v(y)": 17, "v(z)": 6}),
     ("poly of currents", "va a 0 2\nra a 0 1k\nvb b 0 1\nrb b 0 1k\nf1 0 y poly(1) va 0 1 100\nr1 y 0 1k\nh1 z 0 poly(2) va vb 0 1k 2k\nr2 z 0 1k\n.op\n", {"v(y)": -1.6, "v(z)": -4}),
@@ -313,6 +315,7 @@ REFUSED = [
     ("dc by decades", "hspice", DIVIDER + ".dc v1 dec 10 1 10\n", "refused", "by a step"),
     ("window", "hspice", "v1 a 0 sin(0 1 1k)\nr1 a 0 1k\n.tran 1u 10m\n.fft v(a) np=64 window=gauss\n", "window", "window"),
     ("two tones", "hspice", RC.format("sin(0 1 1meg)") + ".hb tones=1meg 1.1meg nharms=3 3\n", "refused", "one tone"),
+    ("softplus past 709", "ngspice", "vg g 0 5\nb1 o 0 v='ln(1+exp(1000*(v(g)-2)))'\nr1 o 0 1k\n.op\n", "NOT COMPLETE", None),
     ("two of one name", "espice", DIVIDER + "r1 b 0 1k\n.op\n", "is there already", None),
     ("loop of sources", "ngspice", "v1 a 0 1\nv2 a 0 1\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("coil across a source", "ngspice", "v1 a 0 1\nl1 a 0 1u\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
