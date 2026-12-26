@@ -112,8 +112,8 @@ def _runs(dialect: str) -> tuple[str, dict]:
 
 
 def _exe(how: dict, dialect: str) -> str:
-    """The program: $SPRACK_<NAME> (SPRACK_XYCE), else the name on PATH."""
-    var = "SPRACK_" + how["program"].upper()
+    """The program: $SPRACK_<NAME> (SPRACK_XYCE; a hyphen is `_`, which a shell can set), else the name on PATH."""
+    var = "SPRACK_" + how["program"].upper().replace("-", "_")
     p = os.environ.get(var) or shutil.which(how["program"])
     if not p:
         raise SprackError(f"{how['program']} not found for {dialect}: put it on PATH or set ${var}")
