@@ -92,6 +92,7 @@ ANSWERS = [
     ("damped sine", "v1 a 0 sin(0 1 1meg 1u 1e5 90)\nr1 a 0 1k\n.tran 0.01u 10u\n", {"v(a)@1.1e-6": 0.809017 * 0.990050, "v(a)@5e-7": 1}),
     ("exp without its times", "v1 a 0 exp(0 1)\nr1 a 0 1k\n.tran 1u 10u\n.meas tran x find v(a) at=1.5u\n", {"x": 0.393469}),
     ("moved pwl", "v1 a 0 pwl(0 0 1u 1 2u 0) td=1u\nr1 a 0 1k\n.tran 0.1u 10u\n", {"v(a)@1.5e-6": 0.5}),
+    ("two currents that balance", "i1 0 a 1m\ni2 a b 1m\nr1 b 0 1k\nc1 a 0 1p\n.op\n.tran 1n 10n\n", {"v(a)": 0, "v(b)": 1, "2:v(a)": 0, "2:v(b)": 1}),
     ("current source", "i1 0 a 1m m=3\nr1 a 0 1k\n.op\n", {"v(a)": 3}),
     ("controlled sources", "v1 in 0 1\nr1 in x 1k\nvs x 0 0\ne1 e 0 in 0 2\ng1 0 g in 0 1m m=2\nf1 0 f vs 3 m=2\nh1 h 0 vs 500\nre e 0 1k\nrg g 0 1k\nrf f 0 1k\nrh h 0 1k\n.op\n",
      {"v(e)": 2, "v(g)": 2, "v(f)": 6, "v(h)": 0.5, "i(e1)": -2e-3}, "own"),
@@ -252,7 +253,7 @@ TRANSLATED = [
 ]
 
 # (name, dialect it is read in, deck, a word of circuit-spice's refusal, a word of what SPRack says of it: an error, but
-# of a current in a formula and of an ic= under UIC, a warning).
+# of a current in a formula, of an ic= under UIC and of a current into an island, a warning).
 REFUSED = [
     # NOT YET lines: when one of these is no longer refused, turn the grammar's line on.
     ("P lines", "ngspice", "v1 a 0 1\np1 a b 0 c d 0 lm\nr1 c 0 50\nr2 d 0 50\nr3 b 0 50\n.model lm cpl r=1 0 1 l=1n 0 1n c=1p 0 1p g=0 0 0 length=1\n.op\n", "refused", "no coupled lines"),
@@ -296,6 +297,7 @@ REFUSED = [
     ("coil across a source", "ngspice", "v1 a 0 1\nl1 a 0 1u\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("coils side by side", "ngspice", "v1 a 0 1\nr1 a b 1k\nl1 b 0 1u\nl2 b 0 3u\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("current into an island", "ngspice", "i1 0 b 1m\nc2 b 0 1n\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
+    ("two currents that do not balance", "ngspice", "i1 0 a 1m\ni2 a b 2m\nr1 b 0 1k\nc1 a 0 1p\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("diode rsw", "ngspice", "va a 0 1\nd1 a 0 dm\n.model dm d rsw=1\n.op\n", "rsw", "RSW"),
     ("bsim3 nqsmod", "ngspice", NMOS.format("", "level=8 nqsmod=1"), "nqsmod", "NQSMOD"),
     ("condition of a call", "espice", ".subckt s a b k=1\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\n.op\n", "differs from call to call", None),

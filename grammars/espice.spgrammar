@@ -435,7 +435,7 @@ caveat subckt inline : ESpice has no inline subcircuits; the subcircuit is writt
 # unbalanced current into one, a coil straight across a source and coils side
 # by side end every analysis that solves an operating point.
 requires dc-path   warning [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice puts such a node where its capacitors divide the voltage when all start without charge, as ngspice does, with a warning
-requires cutset    error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE), unless the current is 0 at rest
+requires cutset    warning [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE), unless the currents balance at rest; then the node stands where its capacitors put it
 requires no-vloop  error   : ESpice finds no answer (NOT COMPLETE), equal volts or not
 requires no-vlloop error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE): at rest a coil is a wire; give it its resistance in series
 requires no-lloop  error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE): nothing says how the current divides; give a coil its resistance in series
