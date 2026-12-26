@@ -466,10 +466,11 @@ models
   # 6 HFET2 (inpdomod.c:124-175). An nhfet card without a level is a MESFET.
   mesfet n   = nmf !level | nmf level=1 | nmf level=0
   mesfet p   = pmf !level | pmf level=1 | pmf level=0
-  mesa n     = nmf level=2 | nmf level=3 | nmf level=4
-  mesa p     = pmf level=2 | pmf level=3 | pmf level=4
-  hfet n     = nhfet level=5 | nhfet level=6
-  hfet p     = phfet level=5 | phfet level=6
+  # Each level is a model of its own: the card keeps the number.
+  mesa n     = nmf level=2 when level=2 | nmf level=3 when level=3 | nmf level=4 when level=4
+  mesa p     = pmf level=2 when level=2 | pmf level=3 when level=3 | pmf level=4 when level=4
+  hfet n     = nhfet level=5 when level=5 | nhfet level=6 when level=6
+  hfet p     = phfet level=5 when level=5 | phfet level=6 when level=6
   # A level of 99 or more: ngspice warns "Illegal value for level" and runs
   # level 1.
   mos1 n     = nmos level=1 | nmos !level | nmos level>=99
