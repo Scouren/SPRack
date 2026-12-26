@@ -315,6 +315,7 @@ REFUSED = [
     ("dc by decades", "hspice", DIVIDER + ".dc v1 dec 10 1 10\n", "refused", "by a step"),
     ("window", "hspice", "v1 a 0 sin(0 1 1k)\nr1 a 0 1k\n.tran 1u 10m\n.fft v(a) np=64 window=gauss\n", "window", "window"),
     ("two tones", "hspice", RC.format("sin(0 1 1meg)") + ".hb tones=1meg 1.1meg nharms=3 3\n", "refused", "one tone"),
+    ("sens by nothing", "ngspice", "b1 a 0 v=1\nb2 a 0 i='1m*v(a)'\n.sens v(a)\n", "can be varied", None),
     ("softplus past 709", "ngspice", "vg g 0 5\nb1 o 0 v='ln(1+exp(1000*(v(g)-2)))'\nr1 o 0 1k\n.op\n", "NOT COMPLETE", None),
     ("two of one name", "espice", DIVIDER + "r1 b 0 1k\n.op\n", "is there already", None),
     ("loop of sources", "ngspice", "v1 a 0 1\nv2 a 0 1\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),

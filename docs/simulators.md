@@ -22,7 +22,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
-| `espice` | circuit-spice 9fc660f3 (26 December 2026) | no: its models are built in | no |
+| `espice` | circuit-spice 0887686e (26 December 2026) | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
 `sprack dialects` does not list them:
