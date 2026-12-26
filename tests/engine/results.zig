@@ -63,6 +63,19 @@ test "an AC as text, two plots of one file, and a second with no title" {
     try testing.expectEqualStrings("v(out)", plots[1].names[0]);
 }
 
+test "ngspice's sweep of a resistor is a dc plot by its title" {
+    // ngspice names the axis after what is swept: `.dc r1 1k 3k 2k` gives res-sweep.
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const file = "Title: t\nPlotname: DC transfer characteristic\nFlags: real\nNo. Variables: 2\nNo. Points: 2\n" ++
+        "Variables:\n\t0\tres-sweep\tvoltage\n\t1\tv(b)\tvoltage\nValues:\n 0\t1e3\n\t0.5\n 1\t3e3\n\t0.75\n";
+    const plots = try sprack.results.read(a, sprack.find("ngspice").?, file);
+    try testing.expectEqualStrings("dc", plots[0].kind);
+    try testing.expectEqualStrings("sweep", plots[0].names[0]);
+    try testing.expectEqualSlices(f64, &.{ 1e3, 3e3, 0.5, 0.75 }, plots[0].data);
+}
+
 test "HSPICE's POST file: an outer sweep is a plot for each of its values" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();
