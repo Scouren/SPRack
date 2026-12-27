@@ -103,6 +103,6 @@ the lines not understood.
 | `sprack read --from D file` | the netlist as JSON, one object a statement |
 | `sprack write --to D file.json` | a netlist of that JSON |
 | `sprack catalog --from D file...` | every subcircuit and model the files define, as JSON |
-| `sprack dialects` | the seven simulators |
+| `sprack dialects` | the eight simulators |
 | `sprack caps` | which statements each can say, and whether it takes Verilog-A and Verilog |
 | `sprack info` | the statements, their slots and how each simulator is run, as JSON |

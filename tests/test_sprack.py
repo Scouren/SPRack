@@ -40,7 +40,7 @@ def test_translate():
     assert "not written: analysis 'pz'" in e.text and e.report.errors[0].code == "unsupported"
     lax = sprack.translate("t\n.pz a 0 b 0 vol pz\n.end\n", frm="ngspice", to="xyce", strict=False)
     assert len(lax.report.errors) == 1
-    raises(ValueError, lambda: sprack.translate("", frm="pspice", to="xyce"), "unknown dialect")
+    raises(ValueError, lambda: sprack.translate("", frm="zspice", to="xyce"), "unknown dialect")
 
 
 def build():
@@ -111,7 +111,7 @@ def test_vocabulary_is_closed():
     assert sprack.can_write("tran", "vacask") and not sprack.can_write("pz", "xyce")
     assert "Xyce has no pole-zero analysis" in sprack.why_not("pz", "xyce")
     assert sprack.why_not("tran", "xyce") is None
-    assert set(sprack.DIALECTS) == {"ngspice", "hspice", "xyce", "spectre", "vacask", "ltspice", "espice"} and set(sprack.FORMATS) == {"cdl", "verilog"}
+    assert set(sprack.DIALECTS) == {"ngspice", "hspice", "xyce", "spectre", "vacask", "ltspice", "espice", "pspice"} and set(sprack.FORMATS) == {"cdl", "verilog"}
     c2 = sprack.Circuit("t")
     c2.B("1", "out", 0, v="v(inp)*2 + ln(k)")
     c2.global_("vdd", "vss")
@@ -212,7 +212,7 @@ def test_code():
     assert ".bogus 1 2\n" in c.netlist("ngspice")
     raises(sprack.Unsupported, lambda: c.netlist("spectre"), "no ngspice rule understood this line", ".bogus 1 2")
     assert any(e.code == "untranslated" for e in c.netlist("xyce", strict=False).report.errors)
-    raises(ValueError, lambda: c.code(".op\n", "pspice"), "unknown dialect")
+    raises(ValueError, lambda: c.code(".op\n", "zspice"), "unknown dialect")
     # An ngspice .control block in a code block is a script (#50): written
     # back for ngspice; a script of commands only has no Xyce form.
     ctl = sprack.Circuit("ctl")
@@ -1009,7 +1009,7 @@ def test_tiny_pdk_dialect_is_resolved():
         # A name in any case is the dialect, as everywhere else.
         pdk = make(manifest={**TINY, "dialect": "NGSPICE"})
         assert pdk.dialect == "ngspice" and own(pdk, "ngspice")
-        raises(ValueError, lambda: make(manifest={**TINY, "dialect": "pspice"}), "unknown dialect 'pspice'")
+        raises(ValueError, lambda: make(manifest={**TINY, "dialect": "zspice"}), "unknown dialect 'zspice'")
         # A grammar file is looked for from the manifest file that names it.
         os.mkdir(os.path.join(d, "g"))
         mine = os.path.join(d, "g", "mine.spgrammar")

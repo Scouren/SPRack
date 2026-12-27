@@ -41,7 +41,7 @@ nodeset	params
 segments	value list
 ```
 
-`sprack caps` shows which kinds exist, and the seven files in `grammars/` are
+`sprack caps` shows which kinds exist, and the eight files in `grammars/` are
 worked examples of every one.
 
 ## 2. The lexer block and a first rule

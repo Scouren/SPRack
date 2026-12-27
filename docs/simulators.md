@@ -1,6 +1,6 @@
 # Simulators
 
-SPRack reads and writes seven simulators' languages. Each is one file, `grammars/<name>.spgrammar`, and any of them
+SPRack reads and writes eight simulators' languages. Each is one file, `grammars/<name>.spgrammar`, and any of them
 translates to any other.
 
 ```console
@@ -9,6 +9,7 @@ espice
 hspice
 ltspice
 ngspice
+pspice
 spectre
 vacask
 xyce
@@ -22,6 +23,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
+| `pspice` | nine makers' files, not PSpice itself | no | no |
 | `espice` | circuit-spice ad266708 (26 December 2026) | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
@@ -54,6 +56,7 @@ espice   none      none
 hspice   source    none
 ltspice  none      none
 ngspice  compiled  modules
+pspice   none      none
 spectre  source    none
 vacask   source    none
 xyce     plugin    none
@@ -97,21 +100,34 @@ transistor or a diode under UIC (the program refuses it), and the levels of BSIM
 refused on purpose: two compilers of its file are far apart.
 `python3 tests/espice.py` runs every line of the grammar in the program, and tells when one of these is there.
 
+## PSpice
+
+`pspice` is for the models that makers of parts write for it, to be read. Five op-amps of Texas Instruments', their TLC555, an
+amplifier each of Microchip's and Analog Devices', a relay and a thermistor go through it into ESpice's language without an
+error, and give in circuit-spice the numbers they gave where that program read the files itself.
+
+What it knows that ngspice's language has not: a model before the value (`R1 a b RMOD 30k`), a card that is a kind of another
+(`.model q2 ako:q1 pnp(bf=150)`), `PWRS`, `VT` (the thermal voltage), `T_ABS`, `LIMIT` whichever of its ends is the larger, `TABLE`
+and `VALUE` without the `=`, one `&` and one `|`, and a switch that goes smoothly from one resistance to the other.
+
+There is no PSpice here. What those files do not use was taken from its Reference Guide and not run, and a netlist written for
+`pspice` was not read by it. `LAPLACE`, `FREQ`, `DEV=`, `LOT=` and `.MC` are not read: each such line is an error that names it.
+
 ## What each can say
 
 `sprack caps` is the whole table. Some rows:
 
 ```console
 $ sprack caps | grep -E '^( |verilog-a|modules|resistor|diode|ic |pz|hb|montecarlo)'
-            espice   hspice   ltspice  ngspice  spectre  vacask   xyce     
-verilog-a   none     source   none     compiled source   source   plugin   
-modules     none     none     none     yes      none     none     none     
-resistor    yes      yes      yes      yes      yes      yes      yes      
-diode       yes      yes      yes      yes      inst     inst     yes      
-ic          yes      yes      yes      yes      yes      param    yes      
-pz          yes      yes      none     yes      yes      none     none     
-hb          yes      yes      none     none     yes      yes      yes      
-montecarlo  yes      yes      none     none     yes      none     yes      
+            espice   hspice   ltspice  ngspice  pspice   spectre  vacask   xyce     
+verilog-a   none     source   none     compiled none     source   source   plugin   
+modules     none     none     none     yes      none     none     none     none     
+resistor    yes      yes      yes      yes      yes      yes      yes      yes      
+diode       yes      yes      yes      yes      yes      inst     inst     yes      
+ic          yes      yes      yes      yes      yes      yes      param    yes      
+pz          yes      yes      none     yes      none     yes      none     none     
+hb          yes      yes      none     none     none     yes      yes      yes      
+montecarlo  yes      yes      none     none     none     yes      none     yes      
 ```
 
 | mark | meaning |

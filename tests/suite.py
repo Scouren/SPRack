@@ -29,8 +29,8 @@ rawcheck = None  # the suite's own reader of raw files, loaded by main
 
 # Errors of the audit by target: of decks read in their own dialect, and of the same read as another.
 BASELINE = {
-    "own": {"cdl": 4278, "espice": 691, "hspice": 480, "ltspice": 986, "ngspice": 241, "spectre": 704, "vacask": 829, "xyce": 800},
-    "other": {"cdl": 4476, "espice": 1138, "hspice": 257, "ltspice": 1249, "ngspice": 762, "spectre": 1023, "vacask": 1079, "xyce": 1221},
+    "own": {"cdl": 4278, "espice": 691, "hspice": 480, "ltspice": 986, "ngspice": 241, "pspice": 0, "spectre": 704, "vacask": 829, "xyce": 800},
+    "other": {"cdl": 4476, "espice": 1138, "hspice": 257, "ltspice": 1249, "ngspice": 762, "pspice": 0, "spectre": 1023, "vacask": 1079, "xyce": 1221},
 }
 EXCUSES = ("untranslated", "unsupported", "loss", "synthesized", "invalid", "ambiguous", "oneway", "rename")
 COLUMNS = ("name stmts opaque same errors untranslated unsupported loss synthesized caveat rename cosmetic invalid "

@@ -429,3 +429,92 @@ fn markUsers(
         try m.set(arena, schema.slot(.model, "family"), .{ .atom = unlisted_builtin });
     }
 }
+
+// ---- a card that is a kind of another ----
+
+/// Whether a card of `stmts` names another it is a kind of (`base`).
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+pub fn anyKindOf(stmts: []const Stmt) bool {
+    for (stmts) |*st| {
+        if (st.kind == .model and st.get("base") != .none) return true;
+        if (anyKindOf(st.body)) return true;
+    }
+    return false;
+}
+
+/// PSpice's `ako:`: every card that names a `base` gets what that one says
+/// and it does not itself, and names it no more. A base that is itself such
+/// a card is settled first. One that is not here is said, and stays named.
+pub fn resolveKindsOf(
+    arena: Allocator,
+    nl: *ir.Netlist,
+    report: *ir.Report,
+) Allocator.Error!void {
+    if (!anyKindOf(nl.stmts)) return;
+    try kindsOf(arena, &.{ .stmts = nl.stmts, .outer = null }, report);
+}
+
+/// A block's statements and those of the blocks around it.
+const Scope = struct { stmts: []Stmt, outer: ?*const Scope };
+
+/// How many cards may stand behind one: a card that is a kind of itself ends here.
+const max_kinds = 16;
+
+// Recursion: bounded by the nesting of blocks, ir.max_depth
+fn kindsOf(arena: Allocator, sc: *const Scope, report: *ir.Report) Allocator.Error!void {
+    for (sc.stmts) |*st| {
+        if (st.kind == .model) try kindOf(arena, sc, st, report, 0);
+        if (st.body.len > 0) try kindsOf(arena, &.{ .stmts = st.body, .outer = sc }, report);
+    }
+}
+
+// Recursion: `depth`, to max_kinds
+fn kindOf(
+    arena: Allocator,
+    sc: *const Scope,
+    st: *Stmt,
+    report: *ir.Report,
+    depth: u32,
+) Allocator.Error!void {
+    if (st.get("base") != .atom) return;
+    // Read with the word that says it: `ako:q1`.
+    const word = st.get("base").atom;
+    const base = word[if (std.mem.indexOfScalar(u8, word, ':')) |at| at + 1 else 0..];
+    const card = baseOf(sc, base, st) orelse {
+        report.add(.@"error", .loss, st.line, "model '{s}' is a kind of '{s}', and no card of " ++
+            "that name is here: what it says is missing", .{ st.get("name").atom, base });
+        return;
+    };
+    if (depth == max_kinds) return;
+    try kindOf(arena, sc, card, report, depth + 1);
+    const own = paramsOf(st);
+    const theirs = paramsOf(card);
+    var all: std.ArrayList(ir.Param) = .empty;
+    for (theirs) |p| {
+        for (own) |o| {
+            if (std.ascii.eqlIgnoreCase(o.key, p.key)) break;
+        } else try all.append(arena, p);
+    }
+    try all.appendSlice(arena, own);
+    try st.own(arena);
+    if (all.items.len > 0)
+        try st.set(arena, schema.slot(.model, "params"), .{ .params = all.items });
+    // The level that chose the family may stand on the other card alone.
+    inline for (.{ "family", "polarity" }) |slot| if (card.get(slot) == .atom)
+        try st.set(arena, schema.slot(.model, slot), card.get(slot));
+    try st.set(arena, schema.slot(.model, "base"), .none);
+}
+
+fn paramsOf(card: *const Stmt) []const ir.Param {
+    return if (card.get("params") == .params) card.get("params").params else &.{};
+}
+
+/// The nearest card named `name` that is not `st` itself.
+fn baseOf(sc: *const Scope, name: []const u8, st: *const Stmt) ?*Stmt {
+    var at: ?*const Scope = sc;
+    while (at) |s| : (at = s.outer) for (s.stmts) |*m| {
+        if (m != st and m.kind == .model and m.get("name") == .atom and
+            std.ascii.eqlIgnoreCase(m.get("name").atom, name)) return m;
+    };
+    return null;
+}

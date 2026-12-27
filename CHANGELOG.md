@@ -9,12 +9,18 @@ Newest first within each section.
 
 - `espice`, the language of ESpice's circuit-spice: read, written and run (`Circuit.simulate("espice")`, the program on PATH or `$SPRACK_CIRCUIT_SPICE`), with its `.step`, `.mc`, `.fft`, `.pss`, `.hb`, `.pac`, `.pnoise`, `.hbac`, `.hbnoise` and `.trannoise`. Every line of its grammar was run in the program (`tests/espice.py`).
 
+- `pspice`, to read the models that makers of parts write for PSpice.
+
 - The node of an oscillator, `oscnode` of `hb` and `pss`, and the number of harmonics of a `.four`, `harms`: ESpice's `.hb v(a) 1g 16` and `.four 1k v(out) 16`. An error where the target has no word for them.
 
 ### Fixed
 
-- ngspice's `nmf level=3` and `level=4` were written as level 2, and `nhfet level=6` as level 5, also from ngspice to ngspice, with no warning: each is another model.
-- `Circuit.simulate`: a sweep of a resistor in ngspice was no `dc` plot.
+- `tc=1m,2u` on a resistor was written for Spectre as `tc1=[1m 2u]` and for Xyce as `tc1=1m 2u`; it is `tc1=` and `tc2=` now, and a capacitor's is read too.
+
+- Braces inside an expression (`if(v(a)>{vth},1,0)`) group as parentheses do; the expression was carried over untranslated.
+
+- Xyce's smooth switch was written as one that jumps; it is a resistor of its formula now.
+
 - `Circuit.simulate` stopped with an IndexError behind a plot of no analysis it knows.
 - A program whose name holds a hyphen is found by a variable a shell can set (`_` for `-`).
 

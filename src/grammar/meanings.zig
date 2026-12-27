@@ -143,6 +143,13 @@ fn pattern(
                 return c.fail(no, "unknown function '{s}'", .{canon});
             return .{ canon, names };
         },
+        // A variable only this dialect has (PSpice's VT).
+        .leaf => {
+            const word = std.mem.trim(u8, n.text, " \t");
+            if (!std.mem.eql(u8, head, "means") or schema.isVariable(word))
+                return c.fail(no, "{s} of a name is for a variable of this dialect alone", .{head});
+            return .{ word, names };
+        },
         .infix, .prefix => {
             for ([_]u32{ n.a, n.b }) |k| if (k != tree.none) {
                 names = try c.add([]const u8, names, t.node(k).text);
@@ -198,7 +205,8 @@ fn checkBody(c: *C, no: u32, m: *const Meaning) Error!void {
         .leaf => if (std.ascii.isAlphabetic(n.text[0])) {
             for (m.args) |a| {
                 if (std.mem.eql(u8, a, n.text)) break;
-            } else return c.fail(no, "'{s}' is no argument of {s}", .{ n.text, m.canon });
+            } else if (!schema.isVariable(n.text))
+                return c.fail(no, "'{s}' is no argument of {s}", .{ n.text, m.canon });
         },
         else => {},
     };

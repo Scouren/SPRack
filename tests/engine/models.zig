@@ -518,6 +518,49 @@ fn unwrapped(a: std.mem.Allocator, text: []const u8) ![]const u8 {
     return std.mem.replaceOwned(u8, a, text, "\n+ ", " ");
 }
 
+test "what a maker writes for PSpice" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // The forms are those of the makers' files that ngspice ships as
+    // examples; what each means is what ngspice's PSpice mode makes of it.
+    const src =
+        \\t
+        \\R1 a b RQUIET 30K
+        \\C1 a b 1p TC=0,0
+        \\R3 a 0 1 TC=2.25M,-15U
+        \\G1 a 0 TABLE {V(b,0)} ((-1,-1n)(0,0)(2,1))
+        \\E1 c 0 VALUE { IF(V(a)>{VTH} | V(b)<0, PWRS(V(a),2), VT) }
+        \\E2 d 0 VALUE={LIMIT(V(a),5,0)}
+        \\Q1 a b 0 QB
+        \\.param VTH=1
+        \\.model RQUIET RES(T_ABS=-273.15)
+        \\.model QA PNP(IS=1.4f BF=70 RE=20)
+        \\.model QB AKO:QA PNP(BF=150)
+        \\.end
+        \\
+    ;
+    var r: ir.Report = .init(a);
+    const es = try tr(a, "pspice", "espice", src, &r);
+    try testing.expect(!r.hasErrors());
+    try has(es, "R1 a b 30k RQUIET\n");
+    try has(es, "C1 a b 1p tc1=0 tc2=0\n");
+    try has(es, "R3 a 0 1 tc1=2.25m tc2=-15u\n");
+    try has(es, "G1 a 0 table {v(b,0)} =(-1,-1n)(0,0)(2,1)\n");
+    const flat = try unwrapped(a, es);
+    try has(flat, "v(a)>(VTH) || v(b)<0");
+    try has(flat, "sgn(v(a))*pow(abs(v(a)),2)");
+    try has(flat, "8.6173303e-5*(temper+273.15)");
+    // 5 and 0: between the two, whichever is the larger.
+    try has(flat, "min(max(v(a),min(5,0)),max(5,0))");
+    try has(es, ".model RQUIET r temp=-273.15\n");
+    try has(es, ".model QB pnp is=1.4f re=20 bf=150\n");
+    // A kind of a card that is not here says so.
+    var r2: ir.Report = .init(a);
+    _ = try tr(a, "pspice", "espice", "t\n.model QB AKO:QZ PNP(BF=150)\n.end\n", &r2);
+    try reported(&r2, .@"error", "model 'QB' is a kind of 'QZ', and no card of that name is here");
+}
+
 test "binned HSPICE models become one Spectre model group" {
     // gap: spectre writer. `.model nch.1 ...` / `.model nch.2 ...` are
     // written as `model nch.1 bsim4 ...`, and Spectre does not pick a bin

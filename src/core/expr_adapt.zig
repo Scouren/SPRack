@@ -60,7 +60,7 @@ pub const Adapt = struct {
     /// `text`, canonical, as canonical text the target reads as the same
     /// value. Text that is no expression comes back as it is.
     pub fn run(ad: *Adapt, arena: Allocator, text: []const u8) Allocator.Error![]const u8 {
-        if (isOneWord(text)) return text;
+        if (isOneWord(text) and ad.wordMeant(text) == null) return text;
         ad.t = (try tree.parse(arena, text, &schema.canonical)) orelse {
             ad.unread = true;
             return text;
@@ -133,6 +133,16 @@ pub const Adapt = struct {
         try ad.notes.append(ad.t.arena, .{ .kind = .means, .rule = rule, .kept = true });
     }
 
+    /// What `word` is where the source alone has such a variable (`means vt
+    /// = ...`).
+    fn wordMeant(ad: *const Adapt, word: []const u8) ?*const Meaning {
+        const g = ad.from orelse return null;
+        if (g == ad.to) return null;
+        for (g.means) |*m|
+            if (m.args.len == 0 and std.ascii.eqlIgnoreCase(m.canon, word)) return m;
+        return null;
+    }
+
     fn isPow(ad: *const Adapt, at: u32) bool {
         const n = ad.t.node(at);
         return n.tag == .infix and n.op == .pow;
@@ -142,7 +152,13 @@ pub const Adapt = struct {
     // Recursion: a body is settled by a later stage, or a call deeper, to max_calls
     fn settle(ad: *Adapt, at: u32, stage: Stage, calls: u8) Allocator.Error!u32 {
         switch (ad.t.node(at).tag) {
-            .leaf, .group, .arg => return at,
+            .leaf => {
+                const word = std.mem.trim(u8, ad.t.node(at).text, " \t");
+                const m = (if (stage == .written) ad.wordMeant(word) else null) orelse return at;
+                try ad.notes.append(ad.t.arena, .{ .kind = .means, .rule = m });
+                return ad.put(m.body, m.args, at, .meant, calls);
+            },
+            .group, .arg => return at,
             .call, .infix, .prefix, .choice => {},
         }
         if (stage == .written) {

@@ -515,7 +515,7 @@ test "the values of one parameter have commas or blanks between them (vectors co
     const deck = "t\nR1 d 0 1k tc=1m 1u\nM1 d g 0 0 mm w=1u l=1u ic=1 0 1\n" ++
         ".model mm nmos level=1\n.end\n";
     const es = try tr(a, "ngspice", "espice", deck, &r);
-    try has(es, "tc=1m 1u\n");
+    try has(es, "tc1=1m tc2=1u\n");
     try has(es, "ic=1, 0, 1\n");
     try has(try tr(a, "ngspice", "ngspice", deck, &r), "ic=1 0 1\n");
 }

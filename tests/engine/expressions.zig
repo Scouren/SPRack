@@ -148,7 +148,7 @@ test "expressions: functions, operators and variables are mapped" {
     // statistics variation in Spectre.
     var r2: ir.Report = .init(a);
     _ = try tr(a, "spectre", "ngspice", "// t\nparameters m=(3 ^ 5)\n", &r2);
-    try reported(&r2, .@"error", "operator 'xor' has no spelling in ngspice. Dialects that have it: ltspice, spectre");
+    try reported(&r2, .@"error", "operator 'xor' has no spelling in ngspice. Dialects that have it: ltspice, pspice, spectre");
     var r3: ir.Report = .init(a);
     const st = try tr(a, "ngspice", "spectre", "t\n.param vth={agauss(0.4, 0.01, 3)}\n.end\n", &r3);
     try clean(&r3);

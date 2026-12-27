@@ -138,6 +138,7 @@ pub const Survey = struct {
         if (!gt.canWrite(.cond_if) and conditional(stmts))
             sv.reason("a conditional block in a subcircuit");
         if (ir.hasSweep(stmts)) sv.sweep = true;
+        if (ir.anyKindOf(stmts)) sv.reason("a card that is a kind of another");
         if (stats.changes(gt, stmts)) sv.stats = true;
         try sv.masters(k, stmts);
         if (!gf.lex.case_sensitive and sv.canonical) sv.canonical = names(s, stmts);

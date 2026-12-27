@@ -414,6 +414,7 @@ fn readPlain(
     nl.folds_case = r.folded;
     try r.finish(nl.stmts);
     nl.stmts = try normalizeLists(g, arena, nl.stmts, report);
+    try ir.resolveKindsOf(arena, &nl, report);
     try ir.markUnlistedBuiltins(arena, &nl);
     try ir.resolveInstances(arena, &nl, env);
     try ir.resolveSweeps(arena, &nl);

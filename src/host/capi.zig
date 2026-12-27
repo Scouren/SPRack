@@ -109,6 +109,6 @@ test "C ABI: dialects, translate, report, free" {
     try std.testing.expect(std.mem.indexOf(u8, report[0..len], "pole-zero") != null);
     try std.testing.expectEqual(1, sprack_result_errors(r));
 
-    try std.testing.expectEqual(null, sprack_translate("pspice", 6, "xyce", 4, src, src.len));
+    try std.testing.expectEqual(null, sprack_translate("zspice", 6, "xyce", 4, src, src.len));
     sprack_result_free(null);
 }

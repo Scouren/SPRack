@@ -39,18 +39,18 @@ pub fn add(c: Cli) void {
         "usage:\n  sprack translate --from <dialect> --to <dialect> [file] [-o out]",
     );
     c.run(&.{"dialects"}, "", 0).expectStdOutEqual(
-        "espice\nhspice\nltspice\nngspice\nspectre\nvacask\nxyce\n",
+        "espice\nhspice\nltspice\nngspice\npspice\nspectre\nvacask\nxyce\n",
     );
     c.run(&.{"info"}, "", 0).expectStdOutMatch(
-        "{\"dialects\":[\"espice\",\"hspice\",\"ltspice\",\"ngspice\",\"spectre\",\"vacask\",\"xyce\"]," ++
+        "{\"dialects\":[\"espice\",\"hspice\",\"ltspice\",\"ngspice\",\"pspice\",\"spectre\",\"vacask\",\"xyce\"]," ++
             "\"formats\":[\"cdl\",\"verilog\"],\"hdl\":{\"espice\":{\"verilog-a\":\"none\",\"compiled\":false,\"verilog\":\"none\"},",
     );
     const caps = c.run(&.{"caps"}, "", 0);
     caps.expectStdOutMatch(
-        "            espice   hspice   ltspice  ngspice  spectre  vacask   xyce     \n" ++
-            "verilog-a   none     source   none     compiled source   source   plugin   \n" ++
-            "modules     none     none     none     yes      none     none     none     \n" ++
-            "resistor    yes      yes      yes      yes      yes      yes      yes      \n",
+        "            espice   hspice   ltspice  ngspice  pspice   spectre  vacask   xyce     \n" ++
+            "verilog-a   none     source   none     compiled none     source   source   plugin   \n" ++
+            "modules     none     none     none     yes      none     none     none     none     \n" ++
+            "resistor    yes      yes      yes      yes      yes      yes      yes      yes      \n",
     );
     caps.expectStdOutMatch("\nnone: the simulator has no such thing; an error that says why.\n");
 
@@ -133,8 +133,8 @@ pub fn add(c: Cli) void {
         2,
     ).expectStdErrMatch("--to is required\nusage:");
     c.run(&.{ "translate", "--to", "xyce" }, "", 2).expectStdErrMatch("--from is required\nusage:");
-    c.run(&.{ "translate", "--from", "pspice", "--to", "xyce" }, "", 2).expectStdErrEqual(
-        "unknown dialect 'pspice'. Built in: espice hspice ltspice ngspice spectre vacask xyce; the formats cdl verilog, " ++
+    c.run(&.{ "translate", "--from", "zspice", "--to", "xyce" }, "", 2).expectStdErrEqual(
+        "unknown dialect 'zspice'. Built in: espice hspice ltspice ngspice pspice spectre vacask xyce; the formats cdl verilog, " ++
             "or a path to a .spgrammar file\n",
     );
     c.run(

@@ -621,7 +621,7 @@ modelparams resistor only
   tc2    = tc2 tc2r
   defw   = defw w
   r      = r res
-  same rsh tce l kf af tnom bv_max lf wf ef
+  same rsh tce l kf af tnom bv_max lf wf ef temp
 end
 modelparams capacitor
   cj     = cj cox

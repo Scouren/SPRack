@@ -449,7 +449,7 @@ const defs = [_]Def{
     .{ .cond_if, .structure, "cond:value" },
     .{ .cond_elif, .structure, "cond:value" },
     .{ .cond_else, .structure, "" },
-    .{ .model, .structure, "name type:ident family:atom polarity:atom params:params" },
+    .{ .model, .structure, "name type:ident family:atom polarity:atom params:params base:ident" },
     .{ .param, .structure, "params:params" },
     .{ .func, .structure, "name args:atom* expr:value" },
     .{ .global, .structure, "nodes:node*" },

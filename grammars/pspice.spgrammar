@@ -1,0 +1,305 @@
+# PSpice
+#
+# To read the models that makers write for it: five op-amps of Texas
+# Instruments', a 555 of theirs, an amplifier each of Microchip's and Analog
+# Devices', a relay and a thermistor were read by this file, written for
+# ngspice and for ESpice and run there, against ngspice reading them itself in
+# its PSpice mode (tests/pspice.py). There is no PSpice here: what is not in
+# those files is from its Reference Guide and was not run, and what it writes
+# was not read by PSpice.
+#
+# Differences from ngspice captured here: a resistor's, a capacitor's and an
+# inductor's model stands before the value; `;` is the only trailing comment;
+# E and G take VALUE and TABLE with or without the `=`; `&`, `|`, `~` and `^`
+# are logical; PWR drops a sign that PWRS keeps; VT is the thermal voltage;
+# a switch is smooth; a card may be a kind of another (AKO:).
+
+dialect pspice
+
+lexer
+  case      insensitive
+  title     yes
+  comment   line "*"
+  annotation "*@"          # a line a tool reads (cktImg's `*@ order m1 m2`), whole, in its scope
+  comment   tail ";"
+  continue  lead "+"
+  parens    space
+  expr      "{" "}"
+  expr      after-equals         # .param s = 2 * 3 t = 5 and V=v(a) * 2 + 1 load
+  values    strict
+  scale     meg=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15
+  oddscale  mil=25.4e-6
+  units     ignore
+  end       ".end"
+end
+
+verilog-a none : PSpice cannot load Verilog-A
+verilog   none : PSpice has no digital Verilog co-simulation
+
+block subckt
+  open   ".subckt" name ports* ( "params:" {...params} | {...params} ) -inline -dirs
+  close  ".ends" [name]
+end
+
+rule  func      = ".func" name ~"(" args* ~")" expr
+rule  param     = ".param" {...params}
+rule  global    = ".global" nodes+
+rule  include   = ".include" path
+read  include   = ".inc" path
+# A library is one file: there are no sections in it.
+read  include   = ".lib" path
+rule  model     = ".model" name type {...params?}
+# `.model q2 ako:q1 pnp(bf=150)`, a kind of: all that q1's card says, and then this one.
+read  model     = ".model" name base~"ako:" type {...params?}
+
+rule  options   = ".temp" temp
+rule  options   = ".options" { reltol=reltol abstol=abstol vntol=vntol gmin=gmin tnom=tnom method=method maxord=maxord chgtol=chgtol trtol=trtol ...params? }
+read  options   = ".option" { reltol=reltol abstol=abstol vntol=vntol gmin=gmin tnom=tnom method=method maxord=maxord chgtol=chgtol trtol=trtol ...params? }
+rule  save      = ".save" signals+
+rule  ic        = ".ic" { v(*)=values }
+rule  nodeset   = ".nodeset" { v(*)=values }
+# The model stands before the value, which multiplies the card's own.
+rule  resistor  = name~"R" pos neg r {...params?}
+rule  resistor  = name~"R" pos neg master [r] {...params?}
+read  resistor  = name~"R" pos neg { r=r! ...params }
+rule  capacitor = name~"C" pos neg c {...params}
+rule  capacitor = name~"C" pos neg master [c] {...params}
+rule  inductor  = name~"L" pos neg l {...params}
+rule  inductor  = name~"L" pos neg master [l] {...params}
+rule  mutual    = name~"K" l1 l2 k
+# The waveform of a V or I source; vsource and isource share these slots.
+define wave = ( wave:"pulse" ~"(" val0 val1 [delay [rise [fall [width [period]]]]] ~")" | wave:"sin"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" | wave:"exp" ~"(" val0 val1 [td1 [tau1 [td2 [tau2]]]] ~")" | wave:"pwl" "repeat" "forever" "(" pwl+ ~")" repeat:"endrepeat"=0 | wave:"pwl" "repeat" "forever" ~"(" pwl+ ~")" repeat:"endrepeat"=0 | wave:"pwl" ~"(" pwl+ ~")" | wave:"sffm" ~"(" sinedc ampl [freq [mdi [fsig]]] ~")" )
+# A DC value next to a waveform is the value of the operating point; the
+# transient starts from the waveform.
+rule  vsource   = name~"V" pos neg [ ["dc"] dc ] [ <wave> ] [ "ac" acmag [acphase] ] {...params}
+read  vsource   = name~"V" pos neg [ ["dc"] dc ] [ "ac" acmag [acphase] ] [ <wave> ] {...params}
+rule  isource   = name~"I" pos neg [ ["dc"] dc ] [ <wave> ] [ "ac" acmag [acphase] ] {...params}
+read  isource   = name~"I" pos neg [ ["dc"] dc ] [ "ac" acmag [acphase] ] [ <wave> ] {...params}
+rule  bsource   = name~"E" pos neg { value=v! }
+rule  bsource   = name~"G" pos neg { value=i! }
+read  bsource   = name~"E" pos neg "value" v
+read  bsource   = name~"G" pos neg "value" i
+rule  vcvs      = name~"E" pos neg cpos cneg gain
+rule  vccs      = name~"G" pos neg cpos cneg gm
+rule  cccs      = name~"F" pos neg vsrc gain
+rule  ccvs      = name~"H" pos neg vsrc gain
+rule  diode     = name~"D" pos neg master [area] { area=area ...params? }
+rule  bjt       = name~"Q" c b e [s] master [area] { area=area ...params? }
+rule  mosfet    = name~"M" d g s b master {...params}
+# Three-terminal power MOSFETs (VDMOS) have no bulk node.
+rule  mosfet    = name~"M" d g s master {...params}
+rule  jfet      = name~"J" d g s master [area] {...params}
+rule  mesfet    = name~"B" d g s master [area] {...params}
+rule  vswitch   = name~"S" pos neg cpos cneg master [ ( state:"on" | state:"off" ) ]
+rule  cswitch   = name~"W" pos neg vsrc master [ ( state:"on" | state:"off" ) ]
+rule  tline     = name~"T" p1 n1 p2 n2 { zo=z0 td=td ...params }
+read  tline     = name~"T" p1 n1 p2 n2 { z0=z0 td=td ...params }
+read  instance  = name~"X" nodes+ master "params:" {...params}
+# devices and outputs (b4)
+rule  ctlsrc    = name~"E" pos neg form:"poly" ~"(" dim?1 ~")" ( cpos cneg )#dim coeffs+
+rule  ctlsrc    = name~"G" pos neg form:"poly" ~"(" dim?1 ~")" ( cpos cneg )#dim coeffs+
+rule  ctlsrc    = name~"F" pos neg form:"poly" ~"(" dim?1 ~")" vsrcs#dim coeffs+
+rule  ctlsrc    = name~"H" pos neg form:"poly" ~"(" dim?1 ~")" vsrcs#dim coeffs+
+rule  ctlsrc    = name~"E" pos neg form:"table" expr "=" ( ~"(" xs ~"," ys ~")" )+
+rule  ctlsrc    = name~"G" pos neg form:"table" expr "=" ( ~"(" xs ~"," ys ~")" )+
+read  ctlsrc    = name~"E" pos neg form:"table" expr ( ~"(" xs ~"," ys ~")" )+
+read  ctlsrc    = name~"G" pos neg form:"table" expr ( ~"(" xs ~"," ys ~")" )+
+no relay  : PSpice has no relay element; a voltage-controlled switch (S) is the closest form
+no simctl : PSpice has no control language besides its dot commands
+rule  instance  = name~"X" nodes+ master {...params}
+
+rule  op        = ".op"
+rule  tf        = ".tf" "v" ~"(" out [ ~"," ref ] ~")" src
+rule  sens      = ".sens" out
+rule  dc        = ".dc" ["lin"] var:"temp" start stop step
+rule  dc        = ".dc" ["lin"] src start stop step [ src2 start2 stop2 step2 ]
+define freqs = ( sweep:"dec" | sweep:"oct" | sweep:"lin" ) points fstart fstop
+rule  ac        = ".ac" <freqs>
+rule  tran      = ".tran" step?'$stop/1000' stop [ start?0 [maxstep] ] [ ( skip_dc:"skipbp"=yes | skip_dc:"uic"=yes ) ]
+# The frequencies of a noise analysis are those of the .ac beside it.
+write noise     = ".ac" <freqs> / ".noise" "v" ~"(" out [ ~"," ref ] ~")" src [interval]
+read  noise     = ".noise" "v" ~"(" out [ ~"," ref ] ~")" src [interval]
+merge ac -> noise
+rule  four      = ".four" freq signals+
+rule  print     = ( style:".print"=print | style:".plot"=plot | style:".probe"=probe ) [analysis] signals+
+
+params resistor
+  same tc2
+  tc1 = tc1 tc
+end
+params capacitor
+  same ic tc2
+  tc1 = tc1 tc
+end
+params inductor
+  same ic tc2
+  tc1 = tc1 tc
+end
+params diode
+  same area off
+end
+params bjt
+  same area off
+end
+params jfet
+  same area off
+end
+
+implied noise ref = 0
+implied tf ref = 0
+implied options tnom = 27
+implied options temp = 27
+implied options gmin = 1e-12
+tolerances
+  reltol = 1e-3
+  abstol = 1e-12
+  vntol  = 1e-6
+  chgtol = 1e-14
+  trtol  = 7
+end
+# What a waveform leaves out, as its manual says: the time step for a rise, a
+# fall and the two time constants, the end of the run for a width and a period.
+omitted vsource freq wave=sine : 1 / tran.stop
+omitted isource freq wave=sine : 1 / tran.stop
+enum options method : trap=trap gear=gear
+enum dc var : temp=temp
+
+# This file is for the models and the circuits written for PSpice, not for
+# all that PSpice runs.
+no *analysis : this grammar has no line for it; what PSpice has of its own for it was not looked up
+no device    : PSpice cannot instantiate a Verilog-A module
+no cond_if   : this grammar has no conditional block; use if() in an expression
+no cond_elif : this grammar has no conditional block; use if() in an expression
+no cond_else : this grammar has no conditional block; use if() in an expression
+no xspice    : XSPICE code models are ngspice's
+no measure   : this grammar has no measurement; PSpice measures in Probe
+inert ports : in {to} the top level of a netlist has no ports; they are those of the module structural Verilog makes of it
+
+caveat tran skip_dc : UIC skips the DC solve and starts from .ic values; other simulators seed the first time point differently
+
+# DEV= and LOT= on a card and .MC are not read.
+no statistics : this grammar has none of PSpice's statistics (DEV=, LOT=, .MC)
+no statgroup : this grammar has none of PSpice's statistics (DEV=, LOT=, .MC)
+no vary : this grammar has none of PSpice's statistics (DEV=, LOT=, .MC)
+no correlate : this grammar has none of PSpice's statistics (DEV=, LOT=, .MC)
+# A library file has no wrapper around its sections; the name is carried
+# as a comment.
+block library
+  open   "*" "library" name
+  close  "*" "endlibrary"
+end
+caveat library name : PSpice has no library wrapper around its sections; it is written as a comment
+caveat subckt inline : PSpice has no inline subcircuits; the subcircuit is written as an ordinary one, so the devices in it are named one level deeper
+
+signals
+  vdiff = "v(%,%)"
+  v     = "v(%)"
+  i     = "i(%)"
+end
+
+functions
+  same abs min max sqrt exp pwr sgn sin cos tan asin acos sinh cosh tanh
+  same limit atan2 if v i table ddt stp
+  atan  = atan arctan
+  ln    = log
+  log10 = log10
+end
+# PWR drops the sign of its base and PWRS keeps it.
+means pwr(x, y) = pow(abs(x),y)
+means pwrs(x, y) = sgn(x)*pow(abs(x),y)
+# LIMIT keeps a value between the other two, whichever is the larger, as
+# ngspice's PSpice mode has it: Texas Instruments' 555 gives the upper first.
+means limit(x, a, b) = min(max(x,min(a,b)),max(a,b))
+says pow(x, y) = x**y
+says pwr(x, y) = sgn(x)*pow(abs(x),y)
+says x \ y = int(x/y)
+says fmod(x, y) = x%y
+says sign2(x, y) = abs(x)*(1-2*(y<0))
+says db(x) = 20*log10(abs(x))
+says sqr(x) = x*x
+
+variables
+  temper = temp
+  same time
+end
+# VT is the thermal voltage, k T / q, at the temperature of the run.
+means vt = 8.6173303e-5*(temper+273.15)
+
+# `&` and `|` are the logical operators, there being no `&&` and `||`.
+operators
+  pow "**"
+  xor "^"
+  not "~"
+  mod "%"
+  and "&"
+  or "|"
+end
+
+means x ^^ y = (x!=0)!=(y!=0)
+
+models
+  resistor   = res
+  capacitor  = cap
+  inductor   = ind
+  diode      = d
+  bjt npn    = npn
+  bjt pnp    = pnp
+  jfet n     = njf
+  jfet p     = pjf
+  mos1 n     = nmos level=1 | nmos !level
+  mos1 p     = pmos level=1 | pmos !level
+  mos2 n     = nmos level=2
+  mos2 p     = pmos level=2
+  mos3 n     = nmos level=3
+  mos3 p     = pmos level=3
+  bsim1 n    = nmos level=4
+  bsim1 p    = pmos level=4
+  bsim3 n    = nmos level=7
+  bsim3 p    = pmos level=7
+  bsim4 n    = nmos level=8
+  bsim4 p    = pmos level=8
+  vdmos      = vdmos
+  vswitch    = vswitch
+  cswitch    = iswitch
+end
+# T_ABS is the temperature of the device whatever the circuit's is: a makers'
+# `t_abs=-273.15` is a resistor without noise.
+modelparams resistor
+  same r tc1 tc2 tce
+  temp = t_abs
+end
+modelparams capacitor
+  same tc1 tc2
+  cap = c
+end
+modelparams inductor
+  same tc1 tc2
+  ind = l
+end
+# The resistance of its switch goes smoothly between the two levels and
+# remembers nothing, by the same cubic as Xyce's.
+threshold vswitch : von voff = vt vh
+threshold cswitch : ion ioff = it ih
+smooth vswitch : on=1 off=0 ron=1 roff=1e6
+smooth cswitch : on=1e-3 off=0 ron=1 roff=1e6
+
+# sweeps
+# .step repeats every analysis; .temp with several values runs each at every one.
+define what = ( var:"temp" | "param" param | src )
+rule  step      = ".step" ( sweep:"dec" | sweep:"oct" ) <what> start stop points
+rule  step      = ".step" <what> "list" ( values )+
+rule  step      = ".step" <what> start stop step
+rule  step      = var:".temp"=temp ( values )+
+no data : this grammar has no table of values; .step lists values with list
+no alter : this grammar has no line that runs the netlist again; a .step does
+no pattern : this grammar has no pattern source; a bit pattern is a PWL
+no libsection : a library of PSpice's is one file, without sections
+no lib : a library of PSpice's is one file, without sections
+no lossyline : this grammar has no model of a lossy line
+no model mos6 : no level of PSpice's was looked up for SPICE3's MOS6
+no model mos9 : no level of PSpice's was looked up for SPICE3's MOS9
+no model bsim2 : no level of PSpice's was looked up for BSIM2
+no script : PSpice has no control script; its analyses and outputs are netlist lines
+no csparam : only a control script reads a .csparam vector, and PSpice has none
+no native : the statement is another dialect's own, which no kind holds; only that dialect writes it
+no embed : VACASK embeds a file (a post-processing script) in the netlist; this dialect has no such statement, so save the file next to the netlist
