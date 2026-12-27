@@ -22,7 +22,7 @@ xyce
 | `spectre` | Spectre 25.10 | `.va` | no |
 | `hspice` | HSPICE Y-2026.03 | `.va` | no |
 | `ltspice` | LTspice 26.0.2 | no | no |
-| `espice` | circuit-spice 0887686e (26 December 2026) | no: its models are built in | no |
+| `espice` | circuit-spice ad266708 (26 December 2026) | no: its models are built in | no |
 
 Two more names can be written to, for tools that are not simulators. They have no file of their own and
 `sprack dialects` does not list them:
@@ -81,6 +81,9 @@ From 2d149d05 on it reads `poly` and `table`, `tce`, a condition on a call's own
 B in a formula (one in the same subcircuit), and `N` lines, IHP's resistors (`r3_cmc`) and varactor (`mosvar`) among them:
 an older one refuses each. The lines of ngspice that load those models, `pre_osdi`, are left out with a note. `.hb` takes
 100 harmonics at most.
+
+The temperature of a HICUM transistor (level 2) is a node on an `N` line from ad266708 on, and ngspice's `Q` with five nodes
+is written so. A VBIC does not heat itself in ESpice, and its temperature node is an error.
 
 In a formula `exp` of more than 709 is infinite. `1/(1+exp(1000*(2-v(g))))` has its answer all the same from circuit-spice
 9fc660f3 on; `ln(1+exp(x))` and quotients of two such exponentials have none, and the program says that it found none, where

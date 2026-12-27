@@ -14,6 +14,9 @@
 #
 # What the engine is about to get is marked NOT YET: its line is there, and
 # turning it on is taking away the one that says no.
+# NOT YET, in the main behind circuit-spice ad266708: .probe beside .save, PSP
+# 103 and 104 that heat themselves, L-UTSOI (level 76), HICUM level 0 and level
+# 68, each with the name of its module as a type.
 
 dialect espice
 
@@ -221,8 +224,11 @@ rule  ctlsrc    = name~"H" pos neg form:"poly" ~"(" dim?1 ~")" vsrcs#dim coeffs+
 rule  ctlsrc    = name~"E" pos neg form:"table" expr "=" ( ~"(" xs ~"," ys ~")" )+
 rule  ctlsrc    = name~"G" pos neg form:"table" expr "=" ( ~"(" xs ~"," ys ~")" )+
 rule  diode     = name~"D" pos neg master [area] { area=area ...params? }
+# HICUM's temperature is a node on an N line alone; left out, it heats itself
+# all the same if its card says so.
+write bjt[hicum2] = name~"N" c b e s tj master {...params}
 rule  bjt       = name~"Q" c b e [s] master [area] { area=area ...params? }
-no bjt tj : no bipolar transistor of ESpice names its temperature as a node; its VBIC does not heat itself
+no bjt tj : of ESpice's bipolar transistors HICUM level 2 alone names its temperature as a node; its VBIC does not heat itself
 rule  mosfet    = name~"M" d g s b master {...params}
 # Three-terminal power MOSFETs (VDMOS) have no bulk node.
 rule  mosfet    = name~"M" d g s master {...params}

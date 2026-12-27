@@ -244,6 +244,8 @@ ANSWERS = [
     ("mosvar", "vb g 0 -1 ac 1\nn1 g bi 0 c w=5u l=0.5u m=2\n.temp 85\n.model c mosvar level=1000 lmin=0.1u lmax=10u wmin=0.1u wmax=100u vfbo=-0.04 nsubo=3.8e23 rshs=700 rend=4e-4\n"
      "+uac=0.06 cfrl=1e-9 toxo=2.2n rshg=5 rpv=1e-11 swigate=1 lov=2e-8 iginvlw=1e6 igovw=1e6\n.ac lin 1 1g 1g\n", {"i(vb)": -1.77725794e-7 - 7.47268044e-5j}, "own"),
     ("N of a transistor", "vd d 0 1\nve e 0 1\nvg g 0 1\nn1 d g 0 0 nn w=1u l=0.13u\nm1 e g 0 0 nn w=1u l=0.13u\n.model nn psp103va type=1\nb1 z 0 v='i(vd)/i(ve)'\nr1 z 0 1k\n.op\n", {"v(z)": 1}, "own"),
+    # Kelvins are RTH times all the power it takes: 1 kohm, of the two sources' currents.
+    ("hicum's temperature", "vc c 0 1\nvb b 0 0.75\nn1 c b 0 0 t qm\n.model qm npn level=8 flcomp=2.4 c10=2e-32 qp0=2e-14 t0=5p ibeis=1e-19 mbei=1 rth=1k flsh=2\nb1 z 0 v='v(t)/(1k*(0-i(vc)*v(c)-i(vb)*v(b)))'\nr1 z 0 1k\n.op\n", {"v(z)": 1}, "own"),
     ("a module's loading lines", ".control\npre_osdi ./r3_cmc.osdi\n.endc\nv1 a 0 1\nr1 a 0 1k\n.op\n", {"i(v1)": -1e-3}),
     ("formula cube", FORMULA.format(-1.5, "v(c)**3"), {"v(a)": -3.375}, "own"),
     ("formula pow", FORMULA.format(-1.5, "pow(v(c),3)"), {"v(a)": -3.375}, "own"),
@@ -254,6 +256,7 @@ TRANSLATED = [
     # Run in ngspice 47: 1.85 mA. Each call answers for itself, by its values and the defaults.
     ("conditions of a call", "ngspice", ".param corner=1\n.subckt s a b k=1\n.if (corner==1)\nr0 a b 10k\n.else\nr0 a b 20k\n.endif\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\n"
      ".subckt t a b k=1\n.if (k==1)\nr1 a b 1k\n.elseif (k==2)\nr1 a m 1k\nr2 m b 3k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 t k=2\nx3 a 0 t\n.op\n", {"i(v1)": -1.85e-3}),
+    ("hicum's temperature on a Q", "ngspice", "vc c 0 1\nvb b 0 0.75\nq1 c b 0 0 t qm\n.model qm npn level=8 flcomp=2.4 c10=2e-32 qp0=2e-14 t0=5p ibeis=1e-19 mbei=1 rth=1k flsh=2\nb1 z 0 v='v(t)/(1k*(0-i(vc)*v(c)-i(vb)*v(b)))'\nr1 z 0 1k\n.op\n", {"v(z)": 1}),
     ("a T of LTspice", "ltspice", LINE.format("AC 1", "T1 a 0 b 0 Td=5n Z0=50") + ".ac lin 1 50meg 50meg\n", {"v(b)": -0.5j}),
     ("a Y that says it does not leak", "ngspice", LINE.format("1", "y1 a 0 b 0 lm") + ".model lm txl r=10 l=250n g=0 c=100p length=2\n.op\n", {"v(b)": 50 / 120}),
     ("ngspice's sign of a number", "ngspice", PARAM.format("1+-2**2"), {"v(a)": 5}),
@@ -297,6 +300,7 @@ REFUSED = [
     ("A device", "ngspice", "v1 a 0 1\na1 a b mm\n.model mm gain\nr1 b 0 1\n.op\n", "refused", "code models"),
     ("laplace", "hspice", "v1 a 0 1\ne1 b 0 laplace a 0 1 / 1 1e-6\nr1 b 0 1k\n.op\n", "laplace", "form = laplace"),
     ("current of a resistor", "ngspice", "v1 a 0 1\nr1 a 0 1k\nb1 b 0 v='2*i(r1)'\nr2 b 0 1k\n.op\n", "no V, E, H, L or B", None),
+    ("a second node left blank", "ngspice", "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\nb1 c 0 v='v(b,)'\nr3 c 0 1k\n.op\n", "a node or two", None),
     ("time in a formula", "ngspice", "b1 b 0 v='time'\nr2 b 0 1k\n.tran 1n 10n\n", "time", "time"),
     ("sffm", "ngspice", SOURCE.format("sffm(0 1 1k 5 1meg)"), "sffm", "PULSE, SIN, EXP and PWL"),
     ("am", "ngspice", SOURCE.format("am(1 0 1k 1meg 0)"), "am", "PULSE, SIN, EXP and PWL"),
