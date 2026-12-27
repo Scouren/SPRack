@@ -44,7 +44,7 @@ C1 out 0 100n $ load
 .end
 warning[caveat]: line 3: vsource.name: CDL describes connectivity for LVS: the source is kept with its DC value only, and an LVS deck usually leaves sources out
 info[loss]: line 3: vsource.acmag = 1 is not written: CDL describes connectivity, and only a source's DC value is kept
-error[unsupported]: line 6: analysis 'tran' cannot be written for cdl: CDL is a netlist, not a simulation deck; it has no analyses. Dialects that define it: espice, hspice, ltspice, ngspice, spectre, vacask, xyce
+error[unsupported]: line 6: analysis 'tran' cannot be written for cdl: CDL is a netlist, not a simulation deck; it has no analyses. Dialects that define it: espice, hspice, ltspice, ngspice, pspice, spectre, vacask, xyce
 $ echo $?
 1
 ```
