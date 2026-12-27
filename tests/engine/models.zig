@@ -558,7 +558,7 @@ test "what a maker writes for PSpice" {
     // A kind of a card that is not here says so.
     var r2: ir.Report = .init(a);
     _ = try tr(a, "pspice", "espice", "t\n.model QB AKO:QZ PNP(BF=150)\n.end\n", &r2);
-    try reported(&r2, .@"error", "model 'QB' is a kind of 'QZ', and no card of that name is here");
+    try reported(&r2, .@"error", "model 'QB' is a kind of 'qz', and no card of that name is here");
 }
 
 test "binned HSPICE models become one Spectre model group" {
