@@ -3,7 +3,7 @@
 What changed for someone translating netlists or using the Python package.
 Newest first within each section.
 
-## Unreleased
+## 0.10.0 (2027-01-01)
 
 ### Added
 
@@ -25,11 +25,30 @@ Newest first within each section.
 
 ### Fixed
 
+- HiSIM2 (`level=68`) into ESpice is written and no longer refused: the program agrees with ngspice 47 on it.
 - ngspice netlists lost lines, or were refused, over what ngspice 47 reads: text behind a `.end`; an `.include` or a `.lib` on the first line, which was taken for the title; `$PDK_ROOT` in those two, which was taken for a comment; `v1 a 0 dc vdd` and `pulse(0 vdd 1n)` with a parameter's bare name; `SINE(`; `.temp=25`; a comment behind a `;` without a blank; a subcircuit called `3bitdac`; `.model rm r(resistance=2k)`; a `.control` block without its `.endc`, or with a `.end` in it.
 - A `.meas` into ESpice with `cross=last`, or that holds one voltage against another (`when v(a)=v(b)`), was written as an expression, which the program refuses.
 - In an ngspice `.control` block `$x` is a variable; all from it on was read as a comment, without a word.
 - `Circuit.simulate` stopped with an IndexError behind a plot of no analysis it knows.
-- A program whose name holds a hyphen is found by a variable a shell can set (`_` for `-`).
+
+## 0.9.3 (2026-12-28)
+
+### Fixed
+
+- `tc=1m,2u` on a resistor was written as one parameter with two values, which Xyce and VACASK refuse; it is `tc1=` and `tc2=` now, and a capacitor's is translated too.
+- A TABLE of more than some twenty points, and any other long repeated group, was not read in any dialect: "no rule understood this line".
+- Braces inside an expression (`if(v(a)>{vth},1,0)`) group as parentheses do; the expression was carried over untranslated.
+- Xyce's smooth switch was written as one that jumps, or not at all; it is a resistor of its formula where the target has no such switch.
+- HSPICE's `poly(1)` with one coefficient is a linear source; the other simulators took the coefficient for a constant.
+
+## 0.9.2 (2026-12-26)
+
+### Fixed
+
+- A program with a hyphen in its name, in a grammar's `run` section, is found by a variable a shell can set: `SPRACK_MY_SPICE` for `my-spice`.
+- A minus before a power in an ngspice `.param` gave another value in the other simulators: `1+-2**2` is written `1+(-2)**2`, and `1+-x**2` is `1+x**(-2)`.
+- An ngspice MESA or HFET card lost its level, with no warning: `nmf level=3` and `level=4` were written as level 2, `nhfet level=6` as level 5.
+- `Circuit.simulate("ngspice")` gave no `dc` plot for a sweep of a resistor.
 
 ## 0.9.1 (2026-12-25)
 

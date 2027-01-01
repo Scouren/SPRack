@@ -636,7 +636,6 @@ end
 # The reader has a level for each of these four (10 and 58, 68, 73, 77), and
 # no build a model of it that is to be trusted.
 no model bsimsoi  : ESpice's reader knows BSIM-SOI (levels 10 and 58), but no build of the engine has the model yet
-no model hisim2   : ESpice refuses HiSIM2 (level 68): two compilers of its file are up to 15 times apart
 no model hisimhv  : ESpice's reader knows HiSIM-HV (level 73), but no build of the engine has the model yet
 no model bsimbulk : ESpice's reader knows BSIM-BULK (level 77), but no build of the engine has the model yet
 no model b3soipd  : ESpice has ngspice's BSIM3SOI in its fully and its dynamically depleted form (levels 55 and 56), not the partially depleted one (57)

@@ -264,6 +264,8 @@ TRANSLATED = [
     ("conditions of a call", "ngspice", ".param corner=1\n.subckt s a b k=1\n.if (corner==1)\nr0 a b 10k\n.else\nr0 a b 20k\n.endif\n.if (k==1)\nr1 a b 1k\n.else\nr1 a b 2k\n.endif\n.ends\n"
      ".subckt t a b k=1\n.if (k==1)\nr1 a b 1k\n.elseif (k==2)\nr1 a m 1k\nr2 m b 3k\n.endif\n.ends\nv1 a 0 1\nx1 a 0 s k=2\nx2 a 0 t k=2\nx3 a 0 t\n.op\n", {"i(v1)": -1.85e-3}),
     ("hicum's temperature on a Q", "ngspice", "vc c 0 1\nvb b 0 0.75\nq1 c b 0 0 t qm\n.model qm npn level=8 flcomp=2.4 c10=2e-32 qp0=2e-14 t0=5p ibeis=1e-19 mbei=1 rth=1k flsh=2\nb1 z 0 v='v(t)/(1k*(0-i(vc)*v(c)-i(vb)*v(b)))'\nr1 z 0 1k\n.op\n", {"v(z)": 1}),
+    # One coefficient of one input is HSPICE's slope: 5 times 2 V. In ESpice it is a constant.
+    ("hspice's one coefficient", "hspice", "va a 0 2\ne1 y 0 poly(1) a 0 5\nr1 y 0 1k\n.op\n", {"v(y)": 10}),
     ("a T of LTspice", "ltspice", LINE.format("AC 1", "T1 a 0 b 0 Td=5n Z0=50") + ".ac lin 1 50meg 50meg\n", {"v(b)": -0.5j}),
     ("a Y that says it does not leak", "ngspice", LINE.format("1", "y1 a 0 b 0 lm") + ".model lm txl r=10 l=250n g=0 c=100p length=2\n.op\n", {"v(b)": 50 / 120}),
     ("ngspice's sign of a number", "ngspice", PARAM.format("1+-2**2"), {"v(a)": 5}),
@@ -304,7 +306,6 @@ REFUSED = [
     ("Y that leaks", "ngspice", "v1 a 0 1\ny1 a 0 b 0 lm\nr1 b 0 50\n.model lm txl r=1 l=1n g=1m c=1p length=1\n.op\n", "leaks", "leaks"),
     ("O without a coil", "ngspice", "v1 a 0 1\no1 a 0 b 0 lm\nr1 b 0 50\n.model lm ltra r=1 l=0 c=1p len=1\n.op\n", "urc", "urc"),
     ("bsimsoi", "ngspice", NMOS.format("", "level=10"), "no model", "no build of the engine"),
-    ("hisim2", "ngspice", NMOS.format("", "level=68"), "not to be trusted", "two compilers"),
     ("hisimhv", "ngspice", NMOS.format("", "level=73"), "no model", "no build of the engine"),
     ("bsimbulk", "hspice", NMOS.format("", "level=77"), "no model", "no build of the engine"),
     ("b3soipd", "ngspice", NMOS.format("", "level=57"), "level 57", "partially depleted"),

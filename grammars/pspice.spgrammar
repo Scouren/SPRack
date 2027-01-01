@@ -292,6 +292,7 @@ rule  step      = ".step" <what> start stop step
 rule  step      = var:".temp"=temp ( values )+
 no data : this grammar has no table of values; .step lists values with list
 no alter : this grammar has no line that runs the netlist again; a .step does
+no fft : this grammar has no line for a spectrum; PSpice makes one in Probe
 no pattern : this grammar has no pattern source; a bit pattern is a PWL
 no libsection : a library of PSpice's is one file, without sections
 no lib : a library of PSpice's is one file, without sections

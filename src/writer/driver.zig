@@ -596,6 +596,8 @@ pub fn needsAll(g: *const Grammar, st: *const ir.Stmt) ?[]const u8 {
     if (g.modules != null) return "a netlist written as modules";
     // `respell.apply`: the net is renamed wherever the top level names it.
     if (g.respells.len > 0 and respell.holds(g, st)) return "a net the target respells";
+    // `switches.asResistors`: the card of a switch may come after it.
+    if (switches.holds(g, st)) return "a switch";
     if (script.isScript(g, st)) return "a control script";
     return switch (st.kind) {
         // `plugins.withCards`: a module may be named by any instance.

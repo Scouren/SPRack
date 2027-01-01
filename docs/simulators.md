@@ -101,8 +101,7 @@ no list of values, and the functions `abs`, `sqrt`, `log10` and `atan2` in a `.m
 signals needs (`db(v(a)+v(b))`). It refuses each by name.
 
 Not in the engine yet, and an error that says so: coupled lines (P), a line that leaks along its way (`g`), `ic=` on a
-transistor or a diode under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM-HV and BSIM-BULK. HiSIM2 is
-refused on purpose: two compilers of its file are far apart.
+transistor or a diode under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM-HV and BSIM-BULK.
 `python3 tests/espice.py` runs every line of the grammar in the program, and tells when one of these is there.
 
 ## PSpice
