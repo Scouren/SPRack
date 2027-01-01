@@ -54,6 +54,8 @@ pub const Val = struct {
     axis: bool = false,
     /// The values of a vector written in the script.
     items: []const Val = &.{},
+    /// A vector the script fills run by run: each run has its value.
+    gathered: bool = false,
 };
 
 /// The constructors and the operations; what has no form leaves its reason.
@@ -222,6 +224,7 @@ pub const Maker = struct {
     /// A value of `x`'s level and result, its text to be given.
     pub fn real(m: *Maker, x: Val) Error!Val {
         if (x.axis) return m.fail("no card computes with the axis of a result", .{});
+        if (x.gathered) return m.fail("no card computes with what several runs gave", .{});
         if (x.items.len > 0) return m.fail("no card computes with a vector of numbers", .{});
         return .{ .re = zero, .level = x.level, .plot = x.plot };
     }

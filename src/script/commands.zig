@@ -18,6 +18,8 @@ const Val = value.Val;
 const Error = value.Error;
 const Run = run.Run;
 const measures = @import("measures.zig");
+const changes = @import("changes.zig");
+const commandOf = run.commandOf;
 
 /// A statement of the script. One with no form here is an error that says
 /// why, and a comment in its place.
@@ -43,16 +45,23 @@ fn refuse(r: *Run, said: []const u8, why: []const u8) Allocator.Error!void {
 /// What is said of the script once all of it is read: each `let`, each
 /// variable, and the values inside devices that the cards name.
 pub fn finish(r: *Run) Allocator.Error!void {
-    for (r.lets.items) |l| r.report.add(
-        .info,
-        if (l.used) .oneway else .loss,
-        l.line,
-        "simctl: '{s}' is {s}",
-        .{ l.said, if (l.used)
-            "written out where a later line names it"
-        else
-            "not written: no later line asks for it" },
-    );
+    for (r.lets.items, 0..) |l, i| {
+        // A line of a loop is one line: used by any turn, it is used.
+        const before = for (r.lets.items[0..i]) |o| {
+            if (o.line == l.line) break true;
+        } else false;
+        if (before) continue;
+        const used = for (r.lets.items[i..]) |o| {
+            if (o.line == l.line and o.used) break true;
+        } else false;
+        r.report.add(.info, if (used) .oneway else .loss, l.line, "simctl: '{s}' is {s}", .{
+            l.said,
+            if (used)
+                "written out where a later line names it"
+            else
+                "not written: no later line asks for it",
+        });
+    }
     for (r.settings.items) |s| {
         if (!s.used) {
             r.line = s.line;
@@ -100,6 +109,7 @@ fn command(r: *Run, st: *const Stmt) Error!void {
     const args = if (role == .let or role == .set) written else try expanded(r, written);
     switch (role orelse return reread(r, st, cmd, args)) {
         .let => try let(r, args, try saidOf(r, st)),
+        .compose => try compose(r, args),
         .set => try set(r, st, args),
         .print => try print(r, args),
         .write => try write(r, args, std.mem.indexOfAny(u8, cmd, "dD") == null),
@@ -157,13 +167,26 @@ fn option(r: *Run, st: *const Stmt, cmd: []const u8, args: []const u8) Error!voi
     if (r.from.inertCommand(cmd, args) != null) return r.card(st.*);
     const line = try std.fmt.allocPrint(r.m.a, "\n.{s} {s}\n", .{ cmd, args });
     const got = try measures.readLine(r, line) orelse return r.card(st.*);
-    if (r.runs) return r.m.fail("the analyses before it ran without it", .{});
+    const temp = schema.slot(.options, "temp");
+    if (got.kind == .options and got.at(temp) != .none) {
+        var rest = got;
+        try rest.own(r.m.a);
+        try rest.set(r.m.a, temp, .none);
+        try changes.temperature(r, got.at(temp));
+        for (rest.values()) |v| {
+            if (v != .none) break;
+        } else return;
+        return r.card(rest);
+    }
+    if (r.runs or r.segments.items.len > 0)
+        return r.m.fail("the analyses before it ran without it", .{});
     return r.card(got);
 }
 
 /// The results of an analysis, the last of them the one looked at.
 fn opened(r: *Run, st: *const Stmt) Error!void {
     r.runs = true;
+    r.small = r.small or st.kind == .ac or st.kind == .sp or st.kind == .disto;
     // A noise has its curves and then its totals.
     for (0..if (st.kind == .noise) 2 else 1) |_| {
         var n: usize = 1;
@@ -198,6 +221,8 @@ fn let(r: *Run, args: []const u8, said: []const u8) Error!void {
     const eq = std.mem.indexOfScalar(u8, args, '=') orelse
         return r.m.fail("it is 'name = formula'", .{});
     const name = std.mem.trim(u8, args[0..eq], " \t");
+    if (name.len > 0) if (std.mem.indexOfScalar(u8, name, '[')) |open| if (open > 0)
+        return element(r, name[0..open], name[open + 1 ..], args[eq + 1 ..], said);
     if (name.len == 0 or std.mem.indexOfAny(u8, name, "[{$. ") != null)
         return r.m.fail("a name of the result looked at is wanted before the '='", .{});
     const text = try expanded(r, args[eq + 1 ..]);
@@ -211,12 +236,82 @@ fn let(r: *Run, args: []const u8, said: []const u8) Error!void {
             name, std.mem.trim(u8, args[eq + 1 ..], " \t"), r.m.why,
         });
     }
-    // One of the constants is set where it is; a new one is the result's.
-    const at = if (r.plot().names.contains(name) or !r.plots.items[0].names.contains(name))
+    // One of the constants is set where it is; a new one is the result's, and
+    // so is one the result has: a node's own name.
+    const here = r.plot().names.contains(name) or (r.plot().st != null and r.net.hasNode(name));
+    const at = if (here or !r.plots.items[0].names.contains(name))
         r.plot()
     else
         &r.plots.items[0];
     try at.names.put(r.m.a, name, n);
+}
+
+/// `let x[k] = formula`: a number of the script's own list, or what one run
+/// of several gives, which is asked for of every run.
+fn element(
+    r: *Run,
+    name: []const u8,
+    index: []const u8,
+    text: []const u8,
+    said: []const u8,
+) Error!void {
+    const a = r.m.a;
+    const v = try r.eval(std.mem.trim(u8, try expanded(r, text), " \t"), true);
+    const at = for ([_]*run.Plot{ r.plot(), &r.plots.items[0] }) |p| {
+        if (p.names.getPtr(name)) |n| break n;
+    } else null;
+    if (at) |n| if (n.val) |*old| if (old.items.len > 0 and v.re.num != null) {
+        const k = (try r.eval(std.mem.trim(u8, index, " \t]"), false)).re.num orelse -1;
+        if (k < 0 or k >= @as(f64, @floatFromInt(old.items.len)))
+            return r.m.fail("it sets a point past the end", .{});
+        const items = try a.dupe(Val, old.items);
+        items[@intFromFloat(k)] = v;
+        n.val = .{ .re = v.re, .level = .number, .items = items };
+        return;
+    };
+    try r.plots.items[0].names.put(a, name, .{
+        .val = .{ .re = v.re, .level = .wave, .gathered = true },
+    });
+    if (v.level == .wave) return asked(r, &.{v});
+    if (v.level == .measure) return scalar(r, name, v);
+    r.report.add(.info, .oneway, r.line, "simctl: '{s}' is {s} in this run", .{ said, v.re.s });
+}
+
+/// `compose x values 1 2 3`, `compose x start=0 stop=1 step=0.1`: a list of
+/// numbers.
+fn compose(r: *Run, args: []const u8) Error!void {
+    const a = r.m.a;
+    const sc = r.scope();
+    var p: formula.Parser = .{ .m = &r.m, .g = r.from, .scope = &sc, .text = args };
+    const name = p.takeWord() orelse return r.m.fail("it names no vector", .{});
+    var items: std.ArrayList(Val) = .empty;
+    if (p.isWord("values")) {
+        _ = p.takeWord();
+        while (!p.done()) try items.append(a, try p.next(false));
+    } else {
+        var by: [3]?f64 = @splat(null);
+        while (p.takeWord()) |word| {
+            const k: usize = if (std.ascii.eqlIgnoreCase(word, "start"))
+                0
+            else if (std.ascii.eqlIgnoreCase(word, "stop"))
+                1
+            else if (std.ascii.eqlIgnoreCase(word, "step")) 2 else 3;
+            if (k == 3 or !p.equals()) return r.m.fail("no card has its '{s}'", .{word});
+            by[k] = (try p.next(false)).re.num;
+        }
+        const from = by[0] orelse return r.m.fail("it says no start", .{});
+        const stop = by[1] orelse return r.m.fail("it says no stop", .{});
+        const step = by[2] orelse return r.m.fail("it says no step", .{});
+        const count = @floor((stop - from) / step + 1e-9);
+        if (!(count >= 0 and count < 1e5)) return r.m.fail("its step leads nowhere", .{});
+        var n: f64 = 0;
+        while (n <= count) : (n += 1) try items.append(a, try r.m.number(from + n * step));
+    }
+    for (items.items) |v| if (v.re.num == null) return r.m.fail("it holds a result", .{});
+    if (items.items.len == 0) return r.m.fail("it is empty", .{});
+    try r.plot().names.put(a, name, .{
+        .val = .{ .re = items.items[0].re, .level = .number, .items = items.items },
+    });
 }
 
 /// `set name = value`: one that steers the simulator, or a variable that a
@@ -243,8 +338,7 @@ fn set(r: *Run, st: *const Stmt, args: []const u8) Error!void {
     })) {
         .temp => {
             const v = try r.valueOf(try r.eval(text, false), .param);
-            if (r.runs) return r.m.fail("the analyses before it ran without it", .{});
-            try r.card(try cardOf(r, .options, "temp", v));
+            try changes.temperature(r, v);
         },
         .units => {
             r.degrees = std.ascii.startsWithIgnoreCase(text, "deg");
@@ -273,6 +367,7 @@ fn print(r: *Run, args: []const u8) Error!void {
         const from = p.at;
         const v = try p.next(false);
         const said = std.mem.trim(u8, text[from..p.at], " \t");
+        if (v.gathered or v.items.len > 0) continue;
         if (v.level != .wave) {
             try scalar(r, said, v);
         } else try seen.append(r.m.a, v);
@@ -309,7 +404,7 @@ fn asked(r: *Run, vals: []const Val) Error!void {
     var at: u32 = 0;
     while (at < r.plots.items.len) : (at += 1) {
         var items: std.ArrayList(Value) = .empty;
-        for (vals) |v| if (v.plot == at) {
+        for (vals) |v| if (v.plot == at and !v.gathered) {
             if (v.signal.len == 0) if (v.im) |im| {
                 // Two parts of a formula: a column each.
                 try items.append(r.m.a, .{ .expr = v.re.s });
@@ -415,7 +510,7 @@ fn ambiguous(r: *Run) Allocator.Error!void {
 }
 
 /// `text` with its `$x`, `$&v` and `${x}` written out; itself without one.
-fn expanded(r: *Run, text: []const u8) Error![]const u8 {
+pub fn expanded(r: *Run, text: []const u8) Error![]const u8 {
     const a = r.m.a;
     if (std.mem.indexOfScalar(u8, text, '$') == null) return text;
     var out: std.ArrayList(u8) = .empty;
@@ -439,6 +534,8 @@ fn expanded(r: *Run, text: []const u8) Error![]const u8 {
         switch (mark) {
             '&' => {
                 const v = try r.eval(name, false);
+                for (v.items) |x| try out.print(a, "{s} ", .{x.re.s});
+                if (v.items.len > 0) continue;
                 if (v.level == .wave or v.axis) return r.m.fail("'$&{s}' is a curve", .{name});
                 const plain = v.re.num != null or v.re.p == .atom;
                 try out.print(a, "{s}{s}{s}", .{
@@ -479,14 +576,6 @@ fn cardOf(
     var c = try ir.newStmt(r.m.a, kind, r.line);
     try c.set(r.m.a, schema.slot(kind, slot), v);
     return c;
-}
-
-fn commandOf(st: *const Stmt) struct { []const u8, []const u8 } {
-    assert(st.kind == .simctl);
-    return .{ if (st.get("cmd") == .atom) st.get("cmd").atom else "", switch (st.get("args")) {
-        .atom, .str, .expr => |x| x,
-        else => "",
-    } };
 }
 
 /// A statement of the script as its line was.

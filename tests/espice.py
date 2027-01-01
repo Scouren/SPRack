@@ -314,7 +314,7 @@ REFUSED = [
     ("order one", "ngspice", RC.format("1") + ".option maxord=1\n.tran 1n 10n\n", "order", "euler"),
     ("tolerance of 0", "ngspice", DIVIDER + ".option abstol=0\n.op\n", "out of its range", "tolerance of 0"),
     ("negative resistance", "ngspice", "i1 0 a 1m\nr1 a 0 -1k\nr2 a 0 500\n.op\n", "positive resistance", "negative resistance"),
-    ("alter", "hspice", DIVIDER + ".op\n.alter\nr1 a b 2k\n", ".alter", ".alter"),
+    ("alter", "hspice", DIVIDER + ".op\n.alter\nr1 a b 2k\n", ".alter", None),
     ("dcmatch", "hspice", DIVIDER + ".op\n.dcmatch v(b)\n", ".dcmatch", "mismatch"),
     ("dc by decades", "hspice", DIVIDER + ".dc v1 dec 10 1 10\n", "refused", "by a step"),
     ("window", "hspice", "v1 a 0 sin(0 1 1k)\nr1 a 0 1k\n.tran 1u 10m\n.fft v(a) np=64 window=gauss\n", "window", "window"),

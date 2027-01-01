@@ -24,6 +24,8 @@ pub const Scope = struct {
     /// A vector by its name; `in`: of the result of that name (`ac1`), ""
     /// for the one looked at. Fails where there is none.
     vector: *const fn (ctx: *anyopaque, in: []const u8, name: []const u8) Error!Val,
+    /// Is there a result of that name?
+    is_plot: *const fn (ctx: *anyopaque, name: []const u8) bool,
     /// Point `n` of `v`, `last` where it is counted from its length.
     point: *const fn (ctx: *anyopaque, v: Val, n: Point) Error!Val,
     /// The greatest or the least value of a wave.
@@ -138,7 +140,10 @@ pub const Parser = struct {
                 p.at == 0 or isName(p.text[p.at - 1]))) continue;
             if (o[2] != level) return null;
             p.at += o[0].len;
-            return o[1];
+            // `run < = 100`, as ngspice reads it.
+            const angle = o[1] == .lt or o[1] == .gt;
+            if (!angle or word or !p.equals()) return o[1];
+            return if (o[1] == .lt) .le else .ge;
         }
         return null;
     }
@@ -267,7 +272,12 @@ pub const Parser = struct {
         if (p.scope.vector(p.scope.ctx, word[0..dot], word[dot + 1 ..])) |v|
             return v
         else |e| if (e != error.NoForm) return e;
-        return p.scope.vector(p.scope.ctx, "", word);
+        // `x1.out` is a node in a call; with a result of that name, the reason is its own.
+        const why = p.m.why;
+        return p.scope.vector(p.scope.ctx, "", word) catch |e| {
+            if (p.scope.is_plot(p.scope.ctx, word[0..dot])) p.m.why = why;
+            return e;
+        };
     }
 
     fn literal(p: *Parser) Error!Val {
@@ -314,6 +324,11 @@ pub const Parser = struct {
         p.at += 1;
         const x = try p.next(true);
         p.blanks();
+        if (std.mem.eql(u8, fn_name, "empty") and p.take(')')) return .{
+            .re = x.re,
+            .level = .wave,
+            .gathered = true,
+        };
         if (!p.take(')')) return m.fail("'{s}' takes one value here", .{word});
         return p.function(fn_name, x);
     }

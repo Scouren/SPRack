@@ -205,3 +205,90 @@ test "the names of a script: its own, the netlist's, the constants', the angle's
     try has(out, ".meas ac ph find par('vp(out)*57.2957795130823') at=100\n");
     try has(out, ".dc v1 0 2 0.5\n.meas dc at__2 find v(out) at=1\n.meas dc third param={at__2*2.99792458e8}\n");
 }
+
+test "a loop over one value is a step over its list, and loops in each other are steps in each other" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // Run in both programs: v(out) is 0.5, 0.6667 and 0.75 (by hand: r2 over r1 + r2).
+    for ([_][]const u8{
+        "foreach r 1k 2k 3k\nalter r2 = $r\nop\nprint v(out)\nend\n",
+        "let r = 1k\nwhile r le 3k\nalter r2 r\nop\nprint v(out)\nlet r = r + 1k\nend\n",
+        "compose list start=1k stop=3k step=1k\nlet k = 0\ndowhile k < 3\nalter @r2[resistance] = list[k]\nop\nprint v(out)\nlet k = k + 1\nend\n",
+        "let r = 0\nrepeat 3\nlet r = r + 1k\nalter r2 = $&r\nop\nprint v(out)\nend\n",
+    }) |body| {
+        var r: ir.Report = .init(a);
+        const out = try divider(a, body, &r);
+        try clean(&r);
+        const thousands = std.mem.indexOf(u8, out, ".step r2 list 1k 2k 3k\n") != null;
+        if (!thousands) try has(out, ".step r2 list 1k 2000 3000\n");
+        try has(out, "\n.op\n.print op v(out)\n.end\n");
+        try reported(&r, .info, "script: its 3 runs are espice's .step over the values it gives");
+    }
+    // The outer loop is the slower step; two sources that go together go by one parameter.
+    var r: ir.Report = .init(a);
+    const nested = try tr(a, "ngspice", "espice", "t\n.param k=3\nv1 in 0 dc 1\nv2 b 0 dc 1\nr1 in b {k}\n.control\nalterparam k=4\nreset\n" ++
+        "foreach t -40 27\nforeach v 1 2 3\nset temp = $t\nalter v1 dc = $v\nalter v2 $v\nop\nprint i(v1)\nlet seen[3] = v(in)\nend\nend\nprint seen\n.endc\n.end\n", &r);
+    try clean(&r);
+    try has(nested, ".param k=4\nv1 in 0 dc {v1_dc}\nv2 b 0 dc {v1_dc}\nr1 in b {k}\n.param v1_dc=1\n" ++
+        ".step temp list -40 27\n.step param v1_dc list 1 2 3\n.op\n.print op i(v1)\n.print op v(in)\n");
+}
+
+test "a change before the first run is the netlist's own value" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    const out = try divider(a, "set temp=85\nalter v1 dc = 2V\nalter r2 3k\nop\n", &r);
+    try clean(&r);
+    try has(out, "v1 in 0 dc 2 ac 1\nr1 in out 1k\nr2 out 0 3k\n.temp 85\n.op\n.end\n");
+    // A small signal's size is nothing to an operating point that ran before it was changed.
+    var r2: ir.Report = .init(a);
+    try has(try divider(a, "op\nalter v1 ac = 0.5\nac dec 1 1 10\n", &r2), "v1 in 0 dc 1 ac 0.5\nr1 in out 1k\nr2 out 0 1k\n.op\n.ac dec 1 1 10\n");
+    try clean(&r2);
+}
+
+test "runs that are no list are an .alter each, a reset between random numbers is a Monte Carlo" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    const net = "t\nv1 a 0 dc 0\nv2 b 0 dc 0\nr1 a b 1k\n.control\n";
+    const out = try tr(a, "ngspice", "espice", net ++ "op\nalter v1 1\nop\nalter v2 1\nop\nalter v1 0\nop\n.endc\n.end\n", &r);
+    try clean(&r);
+    try has(out, ".op\n.alter\nv1 a 0 dc 1\n.alter\nv2 b 0 dc 1\n.alter\nv1 a 0 dc 0\n.end\n");
+    var r2: ir.Report = .init(a);
+    const mc = try tr(a, "ngspice", "espice", "t\nv1 a 0 dc 1\nr1 a 0 {agauss(1k,100,3)}\n.control\nlet n = 0\ndowhile n < 50\nreset\nop\n" ++
+        "print i(v1)\nlet n = n + 1\nend\n.endc\n.end\n", &r2);
+    try clean(&r2);
+    try has(mc, ".mc 50\n.op\n.print op i(v1)\n.end\n");
+    try reported(&r2, .warning, "its 50 runs of one circuit, each after a reset, are a Monte Carlo of as many");
+}
+
+test "a script whose runs hang on a result, or are not one netlist's, is refused whole" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    for ([_][2][]const u8{
+        .{ "op\nif v(out) > 0.4\nac dec 1 1 10\nend\n", "'gt' is of a value the script does not know" },
+        .{ "tran 1u 1m\nmeas tran x max v(out)\nalter r2 2k\ntran 1u 1m\nmeas tran y max v(out)\n", "what it measures with one value is not what it measures with another" },
+        .{ "op\nlet before = v(out)\nalter r2 2k\nop\nlet d = v(out)-before\nprint d\nalter xx 3\nop\n", "no element of the netlist itself is called 'xx'" },
+        .{ "foreach x 1 2\nop\n", "a block has no end" },
+        .{ "let k = 1\nwhile k > 0\nlet k = k + 1\nend\n", "it goes on for more than 100000 lines" },
+    }) |c| {
+        var r: ir.Report = .init(a);
+        const out = try divider(a, c[0], &r);
+        try reported(&r, .@"error", try std.mem.concat(a, u8, &.{ "script: espice says no such script, and half of it would be another answer: ", c[1] }));
+        // Its lines are named and left as comments, as before.
+        try has(out, "* [sprack] not written: ");
+        try testing.expect(std.mem.indexOf(u8, out, ".step") == null);
+    }
+    // A difference between two runs is no column of either.
+    var r: ir.Report = .init(a);
+    _ = try divider(a, "op\nlet before = v(out)\nalter r2 2k\nop\nlet d = v(out)-op1.before\nprint d\n", &r);
+    try reported(&r, .@"error", "'before' is of a run with other values");
+    // A choice between two things to say is none.
+    var r2: ir.Report = .init(a);
+    try has(try divider(a, "op\nif v(out) > 0.4\necho good\nelse\necho bad\nend\n", &r2), ".op\n.end\n");
+    try clean(&r2);
+}

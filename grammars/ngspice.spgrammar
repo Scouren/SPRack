@@ -759,7 +759,7 @@ inert simctl "set noaskquit" "set askquit" "unset askquit" "unset noaskquit" "se
 # units=degrees`, and a name is looked for in the result looked at, then
 # among the constants.
 commands
-  same let set print save run setplot linearize alter alterparam reset
+  same let set print save run setplot linearize alter alterparam reset compose
   same foreach while dowhile repeat if else end
   write  = write wrdata
   measure = meas measure
@@ -777,6 +777,7 @@ vectors
   imag = imag im
   max  = vecmax maximum
   min  = vecmin minimum
+  empty = unitvec vector
   ln   = ln log
   same db log10 exp sqrt sin cos tan atan floor ceil
 end

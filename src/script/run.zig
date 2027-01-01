@@ -10,6 +10,7 @@ const tree = @import("tree");
 const value = @import("value.zig");
 const formula = @import("formula.zig");
 const net_ = @import("net.zig");
+const changes = @import("changes.zig");
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 const Grammar = grammar.Grammar;
@@ -56,8 +57,20 @@ pub const Run = struct {
     /// What the values inside devices that a card names need saved.
     inside: ir.CaselessSet = .empty,
     degrees: bool = false,
-    /// An analysis has run.
+    /// Since the last change an analysis has run, and one of a small signal.
     runs: bool = false,
+    small: bool = false,
+    /// The first result of the circuit as it is.
+    first: u32 = 0,
+    /// What the script has changed, and what it will have at its `reset`.
+    edits: std.ArrayList(changes.Edit) = .empty,
+    pending: std.ArrayList(changes.Edit) = .empty,
+    segments: std.ArrayList(changes.Segment) = .empty,
+    /// The netlist.
+    stmts: []const Stmt,
+    /// How many loops and choices the line is in, and the lines so far.
+    depth: usize = 0,
+    lines: usize = 0,
     cards: std.ArrayList(Stmt) = .empty,
     line: u32 = 0,
 
@@ -74,6 +87,7 @@ pub const Run = struct {
             .to = to,
             .report = report,
             .net = try .of(a, stmts),
+            .stmts = stmts,
         };
         try r.plots.append(a, .{ .name = "const" });
         return r;
@@ -98,6 +112,7 @@ pub const Run = struct {
         return .{
             .ctx = r,
             .vector = vector,
+            .is_plot = isPlot,
             .point = point,
             .extreme = extreme,
             .complex = r.plot().complex(),
@@ -189,6 +204,19 @@ pub const Run = struct {
 
     fn vector(ctx: *anyopaque, in: []const u8, name: []const u8) Error!Val {
         const r: *Run = @ptrCast(@alignCast(ctx));
+        const v = try r.found(in, name);
+        if (v.plot != 0 and v.plot < r.first)
+            return r.m.fail("'{s}' is of a run with other values", .{name});
+        return v;
+    }
+
+    fn isPlot(ctx: *anyopaque, name: []const u8) bool {
+        const r: *Run = @ptrCast(@alignCast(ctx));
+        for (r.plots.items) |p| if (std.ascii.eqlIgnoreCase(p.name, name)) return true;
+        return false;
+    }
+
+    fn found(r: *Run, in: []const u8, name: []const u8) Error!Val {
         const at: u32 = if (in.len == 0) r.cur else for (r.plots.items, 0..) |p, i| {
             if (std.ascii.eqlIgnoreCase(p.name, in)) break @intCast(i);
         } else return r.m.fail("there is no result '{s}'", .{in});
@@ -357,6 +385,15 @@ pub const Run = struct {
 fn isProbe(text: []const u8) bool {
     const open = std.mem.indexOfScalar(u8, text, '(') orelse return false;
     return tree.isProbe(text[0..open]) and text[text.len - 1] == ')';
+}
+
+/// A `simctl` statement's command and the words behind it, "" for none.
+pub fn commandOf(st: *const Stmt) struct { []const u8, []const u8 } {
+    assert(st.kind == .simctl);
+    return .{ if (st.get("cmd") == .atom) st.get("cmd").atom else "", switch (st.get("args")) {
+        .atom, .str, .expr => |x| x,
+        else => "",
+    } };
 }
 
 fn isWord(text: []const u8) bool {

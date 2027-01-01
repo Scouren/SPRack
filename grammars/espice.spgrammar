@@ -417,6 +417,11 @@ read  step      = ".step" "lin" <stepwhat> start stop step
 rule  step      = ".step" <stepwhat> "list" ( values )+
 rule  step      = ".step" <stepwhat> start stop step
 read  step      = var:".temp"=temp ( values )+
+# What stands behind an .alter changes the netlist for one more run, on top of
+# those before it, as in HSPICE (ESpice's guide, reference.md and dialects.md).
+# NOT YET in circuit-spice 3fbd031d, which refuses the line by its name.
+rule  alter     = ".alter" [name]
+read  alter     = ".alter" ...
 # A Monte Carlo: every random function in the netlist drawn again each run.
 rule  montecarlo = ".mc" runs { seed=seed ...params }
 implied montecarlo variations = all
@@ -453,7 +458,6 @@ no envelope   : ESpice has no envelope-following analysis
 no qpss       : ESpice has no quasi-periodic steady-state analysis
 no optimize   : ESpice has no optimizer statement
 no data       : ESpice has no .data tables; .step lists the values of one thing with list
-no alter      : ESpice has no .alter; a rerun with other values is a .step
 no pattern    : ESpice has no pattern sources; a bit pattern is a PWL
 no native     : the statement is another dialect's own, which no kind holds; only that dialect writes it
 no embed      : VACASK embeds a file (a post-processing script) in the netlist; this dialect has no such statement, so save the file next to the netlist

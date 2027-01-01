@@ -23,6 +23,10 @@ pub const Net = struct {
     /// The parameters, and the names of measurements.
     params: ir.CaselessSet = .empty,
     measures: ir.CaselessSet = .empty,
+    /// The names of the netlist's own measurements.
+    own: ir.CaselessSet = .empty,
+    /// A value of it is drawn at random.
+    random: bool = false,
     /// What `.save` lines name, and whether there is one.
     saved: ir.CaselessSet = .empty,
     saves: bool = false,
@@ -32,6 +36,7 @@ pub const Net = struct {
     pub fn of(a: Allocator, stmts: []const Stmt) Allocator.Error!Net {
         var net: Net = .{};
         for (stmts) |*st| {
+            net.random = net.random or drawn(st);
             try net.nodesOf(a, st);
             const name = st.get("name");
             switch (st.kind) {
@@ -47,6 +52,7 @@ pub const Net = struct {
                     try net.devices.put(a, name.atom, st),
             }
         }
+        net.own = try net.measures.clone(a);
         // ngspice runs them by kind, whatever their order (measured, 47: of
         // .tran .ac .op .dc the last is the .tran).
         for ([_]Kind{ .ac, .dc, .op, .tran, .pz, .tf, .disto, .noise, .sens, .sp }) |k|
@@ -73,6 +79,24 @@ pub const Net = struct {
         if (net.nodes.contains(name)) return true;
         const inside = std.mem.indexOfScalar(u8, name, '.') orelse return false;
         return net.devices.contains(name[0..inside]);
+    }
+
+    /// Does a value of `st`, or of what it holds, come from a random function?
+    // Recursion: bounded by the nesting of blocks, ir.max_depth
+    fn drawn(st: *const Stmt) bool {
+        for (st.values()) |v| switch (v) {
+            .expr => |e| if (isRandom(e)) return true,
+            .params => |ps| for (ps) |p| if (p.val == .expr and isRandom(p.val.expr)) return true,
+            else => {},
+        };
+        for (st.body) |*s| if (drawn(s)) return true;
+        return false;
+    }
+
+    fn isRandom(text: []const u8) bool {
+        for ([_][]const u8{ "agauss(", "gauss(", "aunif(", "unif(", "limit(" }) |f|
+            if (std.mem.indexOf(u8, text, f) != null) return true;
+        return false;
     }
 
     fn nodesOf(net: *Net, a: Allocator, st: *const Stmt) Allocator.Error!void {

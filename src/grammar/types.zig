@@ -591,7 +591,7 @@ pub const Inert = struct { kind: Kind, key: []const u8, text: []const u8, into: 
 pub const Command = enum {
     // zig fmt: off
     let, set, print, write, save, measure, run, option, setplot, linearize,
-    alter, alterparam, reset,
+    alter, alterparam, reset, compose,
     foreach, @"while", dowhile, repeat, @"if", @"else", end,
     // zig fmt: on
 };
@@ -604,8 +604,9 @@ pub const Setting = enum { temp, units, curplot, file };
 /// What a function of a script's vectors computes (`vectors`), beside those
 /// of `schema.functions` that take one value: the size of a complex value,
 /// its decibels, its angle from -pi to pi and that angle going on past it,
-/// its parts, the greatest and the least of all points.
-pub const VectorFunction = enum { mag, db, ph, cph, real, imag, max, min };
+/// its parts, the greatest and the least of all points, a vector of so many
+/// points to be filled.
+pub const VectorFunction = enum { mag, db, ph, cph, real, imag, max, min, empty };
 
 /// `wavedc start|zero : why`, `wavedc ignored command args : why`: what a
 /// source with a waveform is worth in an analysis without time. `start`: its

@@ -13,6 +13,9 @@ const grammar = @import("grammar");
 const commands = @import("commands.zig");
 const measures = @import("measures.zig");
 const run = @import("run.zig");
+const flow = @import("flow.zig");
+const changes = @import("changes.zig");
+const value = @import("value.zig");
 const Allocator = std.mem.Allocator;
 const Grammar = grammar.Grammar;
 const Stmt = ir.Stmt;
@@ -36,39 +39,59 @@ pub fn asCards(
         if (isScript(to, st)) break i;
     } else return stmts;
     if (from.commands.len == 0) return stmts;
-    var r: run.Run = try .init(a, from, to, stmts, report);
-    for (stmts) |*st| {
-        if (!isScript(to, st)) continue;
+    var body: std.ArrayList(Stmt) = .empty;
+    for (stmts) |*st| if (isScript(to, st)) {
         report.add(.info, .oneway, st.line, "script: {s} has no control script; the {s} " ++
             "script's analyses and outputs are written as the netlist's own, in order", .{
             to.name, from.name,
         });
-        if (isProgram(from, st.body)) {
-            try r.cards.appendSlice(a, st.body);
-        } else for (st.body) |*c| try commands.statement(&r, c);
+        try body.appendSlice(a, st.body);
+    };
+    // What a script that comes to nothing said on its way is not said.
+    var said: ir.Report = .init(a);
+    var r: run.Run = try .init(a, from, to, stmts, &said);
+    const list = try a.dupe(Stmt, stmts);
+    for (list) |*st| st.* = try measures.ofNetlist(&r, st);
+    r.stmts = list;
+    const out = followed(&r, list, body.items) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NoForm => {
+            report.add(.@"error", .unsupported, r.line, "script: {s} says no such script, and " ++
+                "half of it would be another answer: {s}", .{ to.name, r.m.why });
+            return placed(a, to, list, first, body.items);
+        },
+    };
+    for (said.items.items, 0..) |d, i| {
+        for (said.items.items[0..i]) |before| {
+            if (d.line == before.line and std.mem.eql(u8, d.msg, before.msg)) break;
+        } else report.add(d.sev, d.code, d.line, "{s}", .{d.msg});
     }
-    try commands.finish(&r);
-    var out: std.ArrayList(Stmt) = .empty;
-    for (stmts, 0..) |*st, i| {
-        if (i == first) try out.appendSlice(a, r.cards.items);
-        if (!isScript(to, st)) try out.append(a, try measures.ofNetlist(&r, st));
-    }
-    return out.items;
+    return out;
 }
 
-/// Does the script choose or repeat what it runs, or change the circuit
-/// between two runs? Half of such a script is another answer.
-fn isProgram(from: *const Grammar, body: []const Stmt) bool {
-    for (body) |*st| {
-        if (st.kind != .simctl or st.get("cmd") != .atom) continue;
-        const word = st.get("cmd").atom;
-        switch (Grammar.roleOf(grammar.Command, from.commands, word) orelse continue) {
-            .alter, .alterparam, .foreach, .@"while", .dowhile => return true,
-            .repeat, .@"if", .@"else", .end => return true,
-            else => {},
-        }
+// ---- private ----
+
+fn followed(r: *run.Run, list: []Stmt, body: []const Stmt) value.Error![]Stmt {
+    try flow.block(r, body);
+    try commands.finish(r);
+    return changes.settle(r, list);
+}
+
+/// The netlist with `body`, the lines of its scripts as they are, in the
+/// place of the first.
+fn placed(
+    a: Allocator,
+    to: *const Grammar,
+    stmts: []const Stmt,
+    first: usize,
+    body: []const Stmt,
+) Allocator.Error![]Stmt {
+    var out: std.ArrayList(Stmt) = .empty;
+    for (stmts, 0..) |*st, i| {
+        if (i == first) try out.appendSlice(a, body);
+        if (!isScript(to, st)) try out.append(a, st.*);
     }
-    return false;
+    return out.items;
 }
 
 test {
