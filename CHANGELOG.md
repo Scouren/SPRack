@@ -20,10 +20,12 @@ Newest first within each section.
 
 ### Changed
 
+- Into ESpice: the options that only say how ngspice looks for a solution or prints (`itl1`, `pivtol`, `noinit`, `seed`, ...) are a note and no longer an error; `.alter` is written, which circuit-spice 3fbd031d does not read yet.
 - A command of an ngspice `.control` block that only shows something (`plot`, `echo`, `settype`, `set color0=white`, ...) is a note and no longer an error, in every other simulator's language; and a block that holds no analysis is no longer one.
 
 ### Fixed
 
+- ngspice netlists lost lines, or were refused, over what ngspice 47 reads: text behind a `.end`; an `.include` or a `.lib` on the first line, which was taken for the title; `$PDK_ROOT` in those two, which was taken for a comment; `v1 a 0 dc vdd` and `pulse(0 vdd 1n)` with a parameter's bare name; `SINE(`; `.temp=25`; a comment behind a `;` without a blank; a subcircuit called `3bitdac`; `.model rm r(resistance=2k)`; a `.control` block without its `.endc`, or with a `.end` in it.
 - A `.meas` into ESpice with `cross=last`, or that holds one voltage against another (`when v(a)=v(b)`), was written as an expression, which the program refuses.
 - In an ngspice `.control` block `$x` is a variable; all from it on was read as a comment, without a word.
 - `Circuit.simulate` stopped with an IndexError behind a plot of no analysis it knows.

@@ -47,7 +47,8 @@ pub fn number(self: *const Matcher, t: Tok) ?ir.Number {
 pub fn toValue(self: *const Matcher, ty: schema.SlotType, t: Tok) Allocator.Error!?Value {
     // The lexer marks only a word as the key of a `key=value`.
     assert(!t.f.key or t.tag == .word);
-    if (t.f.key and !self.allow_key) return null;
+    // `echo == x ==`: a command may say a `=` behind its word.
+    if (t.f.key and !self.allow_key and self.kind != .simctl) return null;
     const cfg = &self.g.lex;
     switch (ty) {
         // HSPICE `.meas dc "ia" ...` is the measurement ia: a label.
@@ -72,7 +73,9 @@ pub fn toValue(self: *const Matcher, ty: schema.SlotType, t: Tok) Allocator.Erro
             )) return null;
             // A model or subcircuit name starts like a name, not like an operator.
             if (!(std.ascii.isAlphanumeric(t.text[0]) or t.text[0] == '_')) return null;
-            if (lexer.parseNumber(self.arena, cfg, t.text) != null) return null;
+            // `3bitdac` is 3 with a unit, unless the netlist defines it.
+            if (lexer.parseNumber(self.arena, cfg, t.text) != null and
+                !self.declared.contains(t.text)) return null;
             return .{ .atom = try self.spelled(t) };
         },
         .atom => return if (t.tag == .word or t.tag == .str)
@@ -86,7 +89,8 @@ pub fn toValue(self: *const Matcher, ty: schema.SlotType, t: Tok) Allocator.Erro
                 // and never when it names a model or subcircuit.
                 // After `=` a bare name is a parameter reference where
                 // the dialect reads undelimited expressions there.
-                if (!(cfg.ident_values or cfg.bare_expr or (cfg.bare_after_eq and t.f.val)))
+                if (!(cfg.ident_values or cfg.bare_expr or (cfg.bare_after_eq and t.f.val) or
+                    isParameter(self, t.text)))
                     return null;
                 if (!lexer.isIdent(t.text) or self.declared.contains(t.text)) return null;
                 return .{ .expr = t.raw };
@@ -104,6 +108,14 @@ pub fn toValue(self: *const Matcher, ty: schema.SlotType, t: Tok) Allocator.Erro
         },
         .text, .params, .signal => return null,
     }
+}
+
+/// Is `word` a parameter of the netlist, in a kind that takes one bare
+/// (`values strict but vsource`)?
+fn isParameter(self: *const Matcher, word: []const u8) bool {
+    const params = self.params orelse return false;
+    for (self.g.lex.ident_kinds) |k| if (k == self.kind) return params.contains(word);
+    return false;
 }
 
 /// One recorded signal starting at `ti`: `v(out)`, `v(a,b)`, `out`, `v1:p`.

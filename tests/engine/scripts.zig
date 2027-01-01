@@ -91,9 +91,9 @@ test "in a script $x is a variable, and only `$ ` begins a comment" {
     var arena_state: Arena = .init(testing.allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
-    const src = "t\nv1 in 0 dc 1 $comment\nr1 in 0 1k\n.control\nset top = 1meg\nac dec 10 1 $top $ up\nprint v(in)\n.endc\n.end\n";
+    const src = "t\nv1 in 0 dc 1 $comment\nr1 in 0 1k\n.control\nset top = 1meg\nac dec 10 1 $top $ up\nprint v(in);more\n.endc\n.end\n";
     var r: ir.Report = .init(a);
-    try has(try tr(a, "ngspice", "ngspice", src, &r), "v1 in 0 dc 1 $ comment\nr1 in 0 1k\n.control\nset top = 1meg\nac dec 10 1 $top $ up\nprint v(in)\n");
+    try has(try tr(a, "ngspice", "ngspice", src, &r), "v1 in 0 dc 1 $ comment\nr1 in 0 1k\n.control\nset top = 1meg\nac dec 10 1 $top $ up\nprint v(in) $ more\n");
     var r2: ir.Report = .init(a);
     try has(try tr(a, "ngspice", "espice", src, &r2), ".ac dec 10 1 1meg\n.print ac v(in)\n");
     try clean(&r2);
@@ -319,4 +319,58 @@ test "a script whose runs hang on a result, or are not one netlist's, is refused
     var r2: ir.Report = .init(a);
     try has(try divider(a, "op\nif v(out) > 0.4\necho good\nelse\necho bad\nend\n", &r2), ".op\n.end\n");
     try clean(&r2);
+}
+
+test "ngspice lines that were not read: a comment behind a ;, a parameter bare in a source, a path with a variable" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // Each run in ngspice 47: it takes them, and the value is what stands here.
+    var r: ir.Report = .init(a);
+    const out = try tr(a, "ngspice", "espice", "t\n.param vdd=1.8 top=2\n.include $KIT/a.inc\n.lib $KIT/b.lib tt\n.temp=100\n" ++
+        "v1 a 0 dc vdd;the supply\nv2 b 0 pulse(0 top 0 1n 1n 1u 2u)\nv3 c 0 SINE(0 1 1k) ac 1\nv5 e 0 sin(0 1 1k) ac 1 dc 0\n" ++
+        "x1 a b 3bit\n.subckt 3bit a b\nr1 a b rm\n.model rm r(resistance=2k)\n.ends\nrc c 0 1k\nre e 0 1k\n.op\n.end\nrb b 0 1k\n", &r);
+    try clean(&r);
+    try has(out, "t\n.param vdd=1.8 top=2\n.include \"$KIT/a.inc\"\n.lib \"$KIT/b.lib\" tt\n.temp 100\n" ++
+        "v1 a 0 dc {vdd} $ the supply\nv2 b 0 pulse(0 {top} 0 1n 1n 1u 2u)\nv3 c 0 ac 1 sin(0 1 1k)\nv5 e 0 dc 0 ac 1 sin(0 1 1k)\nx1 a b 3bit\n");
+    // What stands behind .end is the netlist's too.
+    try has(out, ".model rm r r=2k\n.ends 3bit\n");
+    try has(out, ".op\nrb b 0 1k\n.end\n");
+    // A file is read from the first line too, which is no title then.
+    var r3: ir.Report = .init(a);
+    try has(try tr(a, "ngspice", "espice", ".include models.inc\nv1 a 0 1\nr1 a 0 1k\n.op\n.end\n", &r3), "untitled\n.include \"models.inc\"\nv1 a 0 dc 1\n");
+    // A word that is no parameter of the netlist is none.
+    var r2: ir.Report = .init(a);
+    _ = try tr(a, "ngspice", "espice", "t\nv1 a 0 dc vddd\nr1 a 0 1k\n.op\n.end\n", &r2);
+    try testing.expectEqual(1, r2.countCode(.untranslated));
+}
+
+test "a script without its end, with an .end in it, and bare names in the netlist beside it" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // ngspice 47 runs both scripts; a missing .endc is a warning there too.
+    var r: ir.Report = .init(a);
+    const out = try tr(a, "ngspice", "espice", "t\n.title The Name\nv1 in 0 dc=1 ac=2\nr1 in out 1k\nr2 out 0 1k\n.save all onoise_spectrum\n.print op out in\n.control\nop\n" ++
+        "echo ==== done ====\nprint out\n.end\n.endc\n", &r);
+    try clean(&r);
+    try has(out, "* .title The Name\nv1 in 0 dc 1 ac 2\n");
+    try has(out, ".save all onoise_spectrum\n.print op v(out) v(in)\n.op\n.print op v(out)\n.end\n");
+    var r2: ir.Report = .init(a);
+    try has(try tr(a, "ngspice", "espice", "t\nv1 in 0 1\nr1 in 0 1k\n.control\nop\nprint in\n.end\n", &r2), ".op\n.print op v(in)\n.end\n");
+    try reported(&r2, .warning, "script block is not closed");
+    try clean(&r2);
+}
+
+test "options that say how ngspice searches and prints are a note into ESpice, and one that ends a run is an error" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    try has(try tr(a, "ngspice", "espice", "t\nv1 a 0 1\nr1 a 0 1k\n.options itl1=500 pivtol=1e-13 noinit seed=3 reltol=1e-4\n.op\n.end\n", &r), ".option reltol=1e-4\n");
+    try clean(&r);
+    try testing.expectEqual(4, r.countCode(.loss));
+    var r2: ir.Report = .init(a);
+    _ = try tr(a, "ngspice", "espice", "t\nv1 a 0 1\nr1 a 0 1k\n.options autostop savecurrents\n.op\n.end\n", &r2);
+    try testing.expectEqual(2, r2.count(.@"error"));
 }

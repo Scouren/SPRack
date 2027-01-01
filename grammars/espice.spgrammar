@@ -118,11 +118,12 @@ tolerances
   trtol  = 7
 end
 inert into options klu sparse acct noacct numdgt nopage list node nomod opts post probe ingold filetype : ESpice reads it for ngspice's sake; no answer of it depends on it
-# Measured, an RC and a diode in .op, .ac and .tran: ngspice 47 gives the same
-# numbers with each of them as without.
+# Measured, a diode behind a resistor in .op, .ac and .tran: ngspice 47 gives
+# the same numbers with each of them as without (noopiter to 8e-6). Not so with
+# `autostop`, which ends a transient once its .meas cards have what they want.
 inert into options itl1 itl2 itl3 itl4 itl5 itl6 gminsteps srcsteps noopiter : it is how long and by what way ngspice looks for a solution, not which one
 inert into options pivtol pivrel pivot : it is how ngspice orders its matrix, not what it solves
-inert into options noinit measdgt warn maxwarns num_threads autostop : it is what ngspice prints, and how it runs meanwhile
+inert into options noinit measdgt warn maxwarns num_threads : it is what ngspice prints, and how it runs meanwhile
 inert into options seed : it is where ngspice's random numbers begin; {to} draws its own, which are others, under .mc alone
 inert options in out : .width sets the columns of printed output, and ESpice prints no table
 
@@ -178,10 +179,11 @@ signals
   # against, where that is one too: `when v(a)={v(b)}` is refused.
   col   = "%"
   level = "%"
-  # A value inside a device, @m1[gm]; in a subcircuit @x1.m1[gm] (ngspice's
-  # @m.x1.m1[gm] is read by ESpice too).
-  p     = "@%[%]"
   ix    = "@%1[i%2]"
+  # A value inside a device, @m1[gm]; in a subcircuit @x1.m1[gm] (ngspice's
+  # @m.x1.m1[gm] is read by ESpice too). After ix, so @m1[id] stays a
+  # terminal's current.
+  p     = "@%[%]"
   # An expression in a .meas; .print, which does nothing, may hold any.
   expr  = "par('%')"
   expr  = "%"
@@ -300,12 +302,11 @@ end
 params inductor
   same dtemp ic m nt scale tc1 tc2 temp
 end
-# ac= is the magnitude, as a key.
 params vsource
-  same td ac
+  same td
 end
 params isource
-  same m td ac
+  same m td
 end
 params diode
   same area dtemp ic l lm lp m off perim pj temp w wm wp
@@ -730,6 +731,7 @@ noparam diode rsw error : ESpice's diode has no RSW and refuses a card that give
 noparam diode ttt1 error : ESpice's diode has no TTT1 and refuses a card that gives it
 noparam diode ttt2 error : ESpice's diode has no TTT2 and refuses a card that gives it
 noparam diode vp error : ESpice's diode has no VP and refuses a card that gives it
+noparam vdmos mfg warning : it is the maker's name, a word, and ESpice takes numbers there
 noparam vdmos vp error : ESpice's VDMOS has no VP and refuses a card that gives it
 noparam mos6 nvth error : ESpice's MOS6 has no NVTH and refuses a card that gives it
 noparam bsim3 lmlt error : ESpice's BSIM3 has no LMLT and refuses a card that gives it

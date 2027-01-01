@@ -23,11 +23,15 @@ How the text is cut into lines, words and numbers. Each line is optional.
 ```text
 lexer
   case      insensitive            # or: sensitive
-  title     yes                    # first line is a title; optional prefix: yes "// "
+  title     yes                    # first line is a title; optional prefix: yes "// ";
+                                   # yes unless ".lib": such a line is a statement
   comment   line "*"               # whole-line comments
   comment   tail "$" ";"           # trailing comments
   comment   script "$ " ";"        # trailing comments of a control script, which
                                    # need no blank before them ($x is a variable)
+  comment   paths ".lib"           # lines of these words have those too: $X is
+                                   # part of the path
+  comment   glued ";"              # a trailing comment without a blank before it
   comment   block "/*" "*/"
   annotation "*@"                  # a line that starts with this mark is an
                                    # annotation, a line for a tool that reads
@@ -45,7 +49,9 @@ lexer
                                    # or: quotes '"' string (the default);
                                    # quotes '"' string unquoted-in-expr: ... but
                                    # {"a/2"} is {a/2} (ngspice)
-  values    strict                 # or: idents (a bare name may be a value)
+  values    strict                 # or: idents (a bare name may be a value), or:
+                                   # strict but vsource (in that kind a parameter
+                                   # the netlist defines may)
   scale     meg=6 k=3 m=-3 u=-6    # suffix = power of ten; longest match wins
   readscale _=0 %=-2               # accepted when reading, never written
   oddscale  mil=25.4e-6            # multipliers that are not powers of ten
@@ -53,7 +59,7 @@ lexer
   numbers   strict                 # a malformed number (3.3.0) is refused
   vectors   comma except tc        # `[a, b]` and `ic=1, 0` written with commas, a
                                    # `tc=1m 1u` with blanks; or: space
-  end       ".end"
+  end       ".end"                 # nothing behind it is read, or: ".end" goes-on
 end
 ```
 
@@ -114,6 +120,8 @@ end                                # and the words it may not be. Any other is
                                    # (VACASK's 'a[0]'), or `each`, a mark before
                                    # every such character (Spectre's B\[0\]).
                                    # Read, the marks are dropped
+script cards                       # a control script of another dialect is followed
+                                   # and written as this one's own lines (below)
 wrap "control" "endc" : op dc tran # these kinds are collected into one block
 raw ".control" ".endc"             # kept verbatim, never translated
 raw "embed" ">>>FILE" : reason     # and why no other dialect can take it
@@ -779,6 +787,9 @@ signals                            # how recordable things are written: v vdiff 
   v = "v(%)"                       # vdb vm vp vr vi all idb im ip ir ii ix expr p.
   i = "%:p"                        # One not listed cannot be said
   p.gm = "lx7(%1)"                 # one device parameter its own way, before `p`
+  col = "%"                        # a column by its own name (`onoise_total`)
+  level = "%"                      # what a measurement holds a signal against, where
+                                   # that reads the circuit: a signal, no expression
   hier = ":"                       # joins a path through subcircuits (x1:n); with
 end                                # `hierl` the leaf's letter also goes before a
                                    # device's (m.x1.m1)
@@ -874,6 +885,45 @@ instance naming its variant, at any depth. Any other value (a global
 parameter, which can be swept or altered) is an `unsupported` error that
 names the parameter, and the instance is not written: it is never taken
 for the default one.
+
+## A script as cards
+
+ngspice's `.control` block is a program. A dialect without one that says `script cards` gets it followed line by line,
+by what the source's grammar says of its own commands:
+
+```text
+commands                           # what a command is for = its words here
+  same let print alter foreach end
+  write = write wrdata
+end
+settings                           # the variables that steer the simulator itself:
+  same temp units curplot          # the temperature, the angle's unit, the result
+  file = filetype wr_*             # looked at, the layout of a file that is written
+end
+vectors                            # what a function of a formula computes: mag, db, ph
+  ph  = ph phase                   # (-pi to pi), cph (past it), real, imag, max, min,
+  max = vecmax maximum             # empty (a vector to be filled), or a canonical
+  ln  = ln log                     # function of one value
+end
+constants
+  pi = 3.141592653589793
+end
+```
+
+| of the script | as a card |
+|---|---|
+| an analysis | itself; the netlist's own, once, by `run` |
+| `print`, `write`, `wrdata` | a `.print` of the analysis before it; a number that measurements give is a `.meas ... param=` |
+| `meas` | a `.meas`; a bare name is a node's voltage |
+| `let` | nothing by itself: written out where a later line names it |
+| `alter`, `alterparam`, `set temp` before the first run | the netlist's own value |
+| ... in a loop, or between runs that ask the same | a `.step` over the values, one for each loop; an `.alter` each where they are no product of lists |
+| `reset` in a loop, and random numbers in the netlist | a `.mc` of as many runs |
+| a command of an `inert simctl` line | nothing, and a note |
+
+A formula of a small signal is kept as its two parts, and as the product it is: `db(v(a)/v(b))` is `vdb(a)-vdb(b)`.
+What no card says is an error with its reason, where it is asked for; a script whose runs hang on a result, or that
+measures one thing in one run and another in the next, is refused whole, for half of it would be another answer.
 
 ## Modules
 

@@ -51,7 +51,10 @@ pub fn asCards(
     var said: ir.Report = .init(a);
     var r: run.Run = try .init(a, from, to, stmts, &said);
     const list = try a.dupe(Stmt, stmts);
-    for (list) |*st| st.* = try measures.ofNetlist(&r, st);
+    for (list) |*st| {
+        st.* = try measures.ofNetlist(&r, st);
+        st.* = try commands.ofNetlist(&r, st);
+    }
     r.stmts = list;
     const out = followed(&r, list, body.items) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,

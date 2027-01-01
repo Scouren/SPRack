@@ -13,11 +13,13 @@ dialect ngspice
 
 lexer
   case      insensitive
-  title     yes
+  title     yes unless ".include" ".inc" ".lib"   # the file is read, first line or not (run, 47)
   comment   line "*"
   annotation "*@"          # a line a tool reads (cktImg's `*@ order m1 m2`), whole, in its scope
   comment   tail "$" ";" "//"
   comment   script "$ " ";" "//"   # in a .control block $x is a variable; `echo a//b` says a (run, 47)
+  comment   paths ".include" ".inc" ".lib"   # ... and $PDK_ROOT of the environment in these
+  comment   glued ";"            # v1 a 0 1;a comment
   continue  lead "+"
   continue  trail "\\"
   parens    space
@@ -26,11 +28,11 @@ lexer
   expr      after-equals
   quotes    '"' string unquoted-in-expr  # .param t="a*3", r1 n 0 "2*rv" and r="2*rv" are refused
                                  # ... but dw={"a/2+b"} is dw={a/2+b} (run; sky130's resistor cards)
-  values    strict
+  values    strict but vsource isource   # v1 a 0 dc vdd and pulse(0 vdd 1n) take the parameter (run, 47)
   scale     meg=6 t=12 g=9 k=3 m=-3 u=-6 n=-9 p=-12 f=-15 a=-18
   oddscale  mil=25.4e-6
   units     ignore
-  end       ".end"
+  end       ".end" goes-on       # a subcircuit behind it is one (run, 47)
 end
 
 verilog-a compiled : pre_osdi loads the OSDI file OpenVAF compiles a .va source to
@@ -108,6 +110,7 @@ read  options   = ".opts" { temp=temp reltol=reltol abstol=abstol vntol=vntol gm
 # depends on (inert below).
 read  options   = ".width" {...params}
 rule  options   = ".temp" temp
+read  options   = ".temp" ~"=" temp
 rule  options   = ".options" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
 read  options   = ".option" { temp=temp reltol=reltol abstol=abstol vntol=vntol gmin=gmin gmin=gmindc tnom=tnom scale=scale wnflag=wnflag method=method maxord=maxord chgtol=chgtol trtol=trtol rshunt=gshunt cshunt=cshunt ...params? }
 rule  save      = ".save" signals+
@@ -123,11 +126,12 @@ rule  inductor  = name~"L" pos neg [l] { l=l ...params }
 rule  inductor  = name~"L" pos neg master [l] {...params}
 rule  mutual    = name~"K" l1 l2 k
 # The waveform of a V or I source; vsource and isource share these slots.
-define wave = ( wave:"pulse" ~"(" val0 val1 [delay [rise [fall [width [period [count]]]]]] ~")" | wave:"sin"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" | wave:"exp" ~"(" val0 val1 [td1 [tau1 [td2 [tau2]]]] ~")" | wave:"pwl" ~"(" pwl+ ~")" | wave:"sffm" ~"(" sinedc ampl fsig?0 mdi?0 freq [delay [mphase [sphase]]] ~")" | wave:"sffm" ~"(" sinedc ampl [fsig [mdi]] ~")" | wave:"am" ~"(" sinedc?0 val0?0 ampl fsig freq [delay [mphase [sphase]]] ~")" | wave:"trnoise" ~"(" wargs+ ~")" | wave:"trrandom" ~"(" wargs+ ~")" )
+define wave = ( wave:"pulse" ~"(" val0 val1 [delay [rise [fall [width [period [count]]]]]] ~")" | wave:"sin"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" | wave:"exp" ~"(" val0 val1 [td1 [tau1 [td2 [tau2]]]] ~")" | wave:"pwl" ~"(" pwl+ ~")" | wave:"sffm" ~"(" sinedc ampl fsig?0 mdi?0 freq [delay [mphase [sphase]]] ~")" | wave:"sffm" ~"(" sinedc ampl [fsig [mdi]] ~")" | wave:"am" ~"(" sinedc?0 val0?0 ampl fsig freq [delay [mphase [sphase]]] ~")" | wave:"trnoise" ~"(" wargs+ ~")" | wave:"trrandom" ~"(" wargs+ ~")" | wave:"sine"=sine ~"(" sinedc?$dc ampl [freq [delay [damp [sphase]]]] ~")" )
 rule  vsource   = name~"V" pos neg [ ["dc"] dc ] [ "ac" acmag [acphase] ] [ <wave> ] [ "distof1" distof1 [distof1ph] ] [ "distof2" distof2 [distof2ph] ] [ "portnum" portnum [ "z0" z0 ] ] {r=repeat ...params}
 read  vsource   = name~"V" pos neg [ ["dc"] dc ] [ <wave> ] [ "ac" acmag [acphase] ] [ "distof1" distof1 [distof1ph] ] [ "distof2" distof2 [distof2ph] ] [ "portnum" portnum [ "z0" z0 ] ] {r=repeat ...params}
 # `dc` with no value before a waveform: ngspice 45 runs it (gf180mcu's test decks).
 read  vsource   = name~"V" pos neg "dc" <wave> [ "ac" acmag [acphase] ] {r=repeat ...params}
+read  vsource   = name~"V" pos neg <wave> "ac" acmag [acphase] "dc" dc {r=repeat ...params}
 read  vsource   = name~"V" pos neg "ac" acmag [acphase] "dc" dc [ "distof1" distof1 [distof1ph] ] [ "distof2" distof2 [distof2ph] ] [ "portnum" portnum [ "z0" z0 ] ] {r=repeat ...params}
 # b4: `dc=` as a key, and `ac` with no magnitude, which is 1.
 read  vsource   = name~"V" pos neg [ { dc=dc! } ] [ ( "ac" acmag [acphase] | acmag:"ac"=1 ) ] [ <wave> ] {r=repeat ...params}
@@ -632,7 +636,7 @@ modelparams resistor only
   tc1    = tc1 tc1r
   tc2    = tc2 tc2r
   defw   = defw w
-  r      = r res
+  r      = r res resistance
   same rsh tce l kf af tnom bv_max lf wf ef
 end
 modelparams capacitor
@@ -737,7 +741,7 @@ rule  measure@script = ( "meas" | "measure" ) analysis name spec...
 rule  simctl@script    = cmd [ args... ]
 # The commands that only drive the run of the script itself: outside
 # ngspice's control language they have nothing to say.
-inert simctl run quit exit reset destroy remcirc remzerovec : a netlist for {to} runs its analyses without it
+inert simctl run quit exit reset destroy remcirc remzerovec ".end" : a netlist for {to} runs its analyses without it
 # Those that show what was computed or say something, and the variables of a
 # plot, the screen, the results' digits and the machine (ngspice's manual,
 # 17.5 and 17.7): a diode behind a resistor in op, ac and tran gives the same
@@ -759,7 +763,7 @@ inert simctl "set noaskquit" "set askquit" "unset askquit" "unset noaskquit" "se
 # units=degrees`, and a name is looked for in the result looked at, then
 # among the constants.
 commands
-  same let set print save run setplot linearize alter alterparam reset compose
+  same let set print save title run setplot linearize alter alterparam reset compose
   same foreach while dowhile repeat if else end
   write  = write wrdata
   measure = meas measure

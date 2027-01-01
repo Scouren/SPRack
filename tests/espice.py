@@ -201,6 +201,13 @@ ANSWERS = [
      {"m1": 7.354e-8, "m3": 2.2235e-6, "m4": 0.1070884, "m5": 0.999922, "m6": 3.2235e-6, "m8": 0.42, "m10": 1, "m11": 1, "m13": 0, "m14": 1.4709e-7, "m15": 8.555e5, "m16": 3.1e-6, "m18": 1}, "own"),
     ("measures of ac and dc", "v1 a 0 dc 1 ac 1\nr1 a b 1k\nr2 b 0 1k\nc1 b 0 1n\n.dc v1 0 2 0.5\n.ac dec 10 1k 10meg\n.measure dc d1 find v(b) at=1\n.measure dc d2 when v(b)=0.6\n.measure ac a1 find vdb(b) at=1k\n.measure ac a6 max vm(b)\n",
      {"d1": 0.5, "d2": 1.2, "a1": -6.020643, "a6": 0.4999975}),
+    # By hand: at the corner half of the voltage is at r1 and half at c1, 45 degrees to either side; the noise of 500 ohms.
+    ("parts of a pair and of a current", RC.format("dc 0 ac 1") + ".ac dec 20 10k 100meg\n.meas ac x find vdb(a,b) at=1meg\n.meas ac p find vp(a,b) at=1meg\n.meas ac r find vr(a,b) at=1meg\n"
+     ".meas ac m find vm(a,b) at=1meg\n.meas ac i find vi(a,b) at=1meg\n.meas ac y find idb(v1) at=1meg\n.meas ac u find ir(v1) at=1meg\n.meas ac w find ii(v1) at=1meg\n.meas ac z find im(v1) at=1meg\n.meas ac q find ip(v1) at=1meg\n",
+     {"x": -3.0103, "p": 0.785398, "r": 0.5, "m": 0.707107, "i": 0.5, "y": -63.0103, "u": -5e-4, "w": -5e-4, "z": 7.07107e-4, "q": -2.356194}, "own"),
+    ("a level that is a signal", "v1 a 0 pwl(0 0 1u 1)\nr1 a 0 1k\nv2 b 0 0.25\nr2 b 0 1k\n.tran 10n 1u\n.meas tran t when v(a)=v(b) cross=last\n.meas tran u when v(a)=par('2*v(b)')\n", {"t": 2.5e-7, "u": 5e-7}, "own"),
+    ("a column of a noise", "v1 a 0 dc 0 ac 1\nr1 a b 1k\nr2 b 0 1k\n.noise v(b) v1 dec 1 1k 10k\n.save all onoise_spectrum\n.print noise onoise_spectrum\n", {"onoise_spectrum": 2.87787e-9}, "own"),
+    ("ac= of a source", "v1 a 0 dc 1 ac=2\nr1 a 0 1k\ni1 0 b dc 0 ac=3\nr2 b 0 1k\n.ac lin 1 1k 1k\n", {"v(a)": 2, "v(b)": 3000}),
     # topology: solved, with a warning
     ("island", "v1 a 0 1\nc1 a b 1n\nc2 b 0 3n\n.op\n", {"v(b)": 0.25}),
     # expressions in .param
@@ -273,6 +280,12 @@ TRANSLATED = [
     ("a pulse of two values", "ngspice", SOURCE.format("pulse(0 1)"), {"q": 9.95e-6}),
     ("a pulse without its edges", "ngspice", SOURCE.format("pulse(0 1 1u)"), {"q": 8.95e-6}),
     ("a control script's lines", "ngspice", DIVIDER + ".control\nop\nrun\n.endc\n", {"v(b)": 0.5}),
+    ("a control script's loop", "ngspice", DIVIDER + ".control\nforeach r 1k 2k 3k\nalter r2 = $r\nop\nprint v(b)\nend\n.endc\n", {"v(b)": 0.5, "2:v(b)": 2 / 3, "3:v(b)": 0.75}),
+    ("a control script's loops in each other", "ngspice", ".param k=1k\nv1 a 0 1\nr1 a b {k} tc1=0.01\nr2 b 0 1k tc1=0\n.control\nforeach t 27 127\nforeach v 1 2\nset temp = $t\nalter v1 dc = $v\nop\nend\nend\n.endc\n",
+     {"v(b)": 0.5, "2:v(b)": 1, "3:v(b)": 1 / 3, "4:v(b)": 2 / 3}),
+    ("a control script's formulas", "ngspice", RC.format("dc 0 ac 2") + ".control\nac dec 20 10k 100meg\nlet g = db(v(b)/v(a))\nlet lag = 180/pi*ph(v(b))\nmeas ac top max g\nlet half = top-3.0103\n"
+     "meas ac f when g=half\nmeas ac l find lag at=f\nlet margin = 180 + l\nprint margin\nlet start = g[0]\nprint start\n.endc\n", {"f": 1e6, "l": -45, "margin": 135, "start": -4.3427e-4}),
+    ("a control script's values inside a device", "ngspice", NMOS.replace(".op\n", "").format("", "level=54") + ".control\nop\nprint @m1[gm] @m1[id] @vd[i]\n.endc\n", {"i(vd)": -1.936145e-4, "@m1[id]": 1.936145e-4}),
     ("a longest step", "hspice", "v1 a 0 sin(0 1 1meg)\nr1 a 0 1k\n.option delmax=10n\n.tran 0.1u 1u\n", {"v(a)@2.5e-7": 1}),
     ("an exponential from 0", "xyce", "v1 a 0 exp(0 1 0 1u 5u 1u)\nr1 a 0 1k\n.tran 0.1u 10u\n", {"v(a)@1e-6": 0.632121}),
     ("a hold of 25 degrees", "hspice", "v1 a 0 1\nr1 a 0 1k tc1=0.01\n.temp 35\n.op\n", {"i(v1)": -1e-3 / 1.1}),

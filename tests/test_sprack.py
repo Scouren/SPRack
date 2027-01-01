@@ -214,12 +214,14 @@ def test_code():
     assert any(e.code == "untranslated" for e in c.netlist("xyce", strict=False).report.errors)
     raises(ValueError, lambda: c.code(".op\n", "zspice"), "unknown dialect")
     # An ngspice .control block in a code block is a script (#50): written
-    # back for ngspice; a script of commands only has no Xyce form.
+    # back for ngspice; `run` has nothing to say to Xyce, and `let` no form there.
     ctl = sprack.Circuit("ctl")
     ctl.R("1", "a", 0, "1k")
     ctl.code(".control\nrun\n.endc\n")
     assert ".control\nrun\n.endc\n" in ctl.netlist("ngspice")
-    raises(sprack.Unsupported, lambda: ctl.netlist("xyce"), "statement 'script' cannot be written for xyce")
+    assert "run" not in ctl.netlist("xyce")
+    ctl.code(".control\nlet x = 1\n.endc\n")
+    raises(sprack.Unsupported, lambda: ctl.netlist("xyce"), "simctl: 'let x = 1' is a command of ngspice's control language")
     # A parameter defined outside the block keeps its spelling inside it
     # (Spectre is case-sensitive): the deck Schemify writes for Simulate.
     pc = sprack.Circuit("cm")

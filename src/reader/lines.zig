@@ -41,6 +41,8 @@ pub const Lines = struct {
     base: u32 = 0,
     /// Every physical line has been read, or the end marker met.
     done: bool = false,
+    /// The end marker was met, and what stands behind it is read (`goes-on`).
+    past_end: bool = false,
     last_kind: ?LineKind = null,
     // What the joiner carries from one physical line to the next.
     it: std.mem.SplitIterator(u8, .scalar),
@@ -52,6 +54,8 @@ pub const Lines = struct {
     open: bool = false,
     /// Inside a script, whose trailing comments are others.
     in_script: bool = false,
+    /// So is the statement being joined: an end marker there ends nothing.
+    cur_script: bool = false,
     first: []const u8 = "",
     first_tail: []const u8 = "",
     cur: std.ArrayList(u8) = .empty,
@@ -168,6 +172,7 @@ pub const Lines = struct {
     }
 
     fn note(l: *Lines, kind: LineKind, t: []const u8, no: u32) Allocator.Error!void {
+        if (l.past_end) return;
         if (kind == .blank) {
             // Runs of blank lines collapse, and none leads the file.
             if (l.open) {
@@ -196,12 +201,13 @@ pub const Lines = struct {
             };
             l.open = false;
             if (try l.isEnd(ln)) {
-                l.done = true;
-                return;
-            }
-            try l.emit(ln);
+                l.done = !l.cfg.end_goes_on;
+                l.past_end = true;
+                if (l.done) return;
+            } else try l.emit(ln);
         }
-        for (l.pending.items) |p| try l.emit(p);
+        // Behind the end marker a comment is of nothing any more.
+        if (!l.past_end) for (l.pending.items) |p| try l.emit(p);
         l.pending.clearRetainingCapacity();
         assert(!l.open);
     }
@@ -210,8 +216,8 @@ pub const Lines = struct {
     fn isEnd(l: *Lines, ln: Line) Allocator.Error!bool {
         assert(ln.kind == .code);
         const m = l.cfg.end_marker;
-        if (m.len == 0 or ln.text.len < m.len or !std.ascii.eqlIgnoreCase(ln.text[0..m.len], m))
-            return false;
+        if (l.cur_script or m.len == 0 or ln.text.len < m.len) return false;
+        if (!std.ascii.eqlIgnoreCase(ln.text[0..m.len], m)) return false;
         var scratch: std.heap.ArenaAllocator = .init(ir.big);
         defer scratch.deinit();
         var toks: std.ArrayList(Tok) = .empty;
@@ -246,7 +252,10 @@ pub const Lines = struct {
         }
         if (l.first_phys) {
             l.first_phys = false;
-            if (cfg.title) {
+            const own = for (cfg.title_unless) |word| {
+                if (startsWithWord(std.mem.trimStart(u8, phys, " \t"), word)) break true;
+            } else false;
+            if (cfg.title and !own) {
                 l.title = titleOf(cfg, phys);
                 return;
             }
@@ -295,7 +304,7 @@ pub const Lines = struct {
         if (!l.done) {
             l.done = true;
             const n = l.made();
-            if (n > l.base and l.get(n - 1).kind == .blank) _ = l.buf.pop();
+            if (!l.past_end and n > l.base and l.get(n - 1).kind == .blank) _ = l.buf.pop();
         }
     }
 
@@ -360,7 +369,10 @@ pub const Lines = struct {
         const continues = l.trail or
             (cfg.cont_lead.len > 0 and std.mem.startsWith(u8, lead, cfg.cont_lead));
         if (!continues) l.open_delim = "";
-        const script = l.in_script and cfg.script_comments.len > 0;
+        const path = for (cfg.path_lines) |word| {
+            if (startsWithWord(lead, word)) break true;
+        } else false;
+        const script = (l.in_script or path) and cfg.script_comments.len > 0;
         if (tailStart(cfg, &l.classes, lead, &l.open_delim, script)) |cut| {
             body = lead[0..cut[0]];
             tail = commentText(lead[cut[0] + cut[1] ..]);
@@ -396,6 +408,7 @@ pub const Lines = struct {
         try l.flush();
         if (l.done) return;
         l.open = true;
+        l.cur_script = l.in_script;
         l.cur_no = no;
         l.first = body;
         l.first_tail = tail;
@@ -524,6 +537,8 @@ fn tailStart(
         if (skipped) continue;
         if (class.tail_mark and script) {
             if (startsWithAny(line[i..], cfg.script_comments)) |n| return .{ i, n };
+        } else if (class.tail_mark and startsWithAny(line[i..], cfg.glued_comments) != null) {
+            return .{ i, startsWithAny(line[i..], cfg.glued_comments).? };
         } else if (class.tail_mark and (i == 0 or line[i - 1] == ' ' or line[i - 1] == '\t')) {
             if (startsWithAny(line[i..], cfg.tail_comments)) |n| return .{ i, n };
         }

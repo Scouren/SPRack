@@ -32,6 +32,8 @@ pub const Matcher = struct {
     win: *lexer.Window,
     lines: *lexer.Lines,
     declared: *const Declared,
+    /// The parameters the netlist defines, by lower-cased name.
+    params: ?*const std.StringHashMapUnmanaged([]const u8) = null,
     kind: Kind = .@"opaque",
     /// The capture in progress is followed by a literal `=`, so a word in
     /// front of `=` is a value here and not the key of a parameter.

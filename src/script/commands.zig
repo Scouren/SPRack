@@ -474,6 +474,57 @@ fn everything(r: *Run) Error!void {
 
 /// `save all out v1#branch @m1[gm]`, before the analysis it is for.
 fn save(r: *Run, args: []const u8) Error!void {
+    const c = try cardOf(r, .save, "signals", try recorded(r, args));
+    try r.net.save(r.m.a, &c);
+    try r.card(c);
+}
+
+/// A `.save` or a `.print` of the netlist that its rules leave unread for a
+/// bare name in it (`.print tran out`), by the names a script has; a `.title`
+/// as a comment; the `ac=1` of a source as its magnitude.
+pub fn ofNetlist(r: *Run, st: *const Stmt) Allocator.Error!Stmt {
+    if (st.kind == .vsource or st.kind == .isource) return withMagnitude(r, st);
+    if (st.kind != .@"opaque" or st.raw.len < 2 or st.raw[0] != '.') return st.*;
+    const end = std.mem.indexOfAny(u8, st.raw, " \t") orelse return st.*;
+    const role = Grammar.roleOf(grammar.Command, r.from.commands, st.raw[1..end]);
+    var args = std.mem.trim(u8, st.raw[end..], " \t");
+    r.line = st.line;
+    if (role == .title) {
+        r.report.add(.info, .cosmetic, st.line, "'{s}' is a comment: {s} takes the title of a " ++
+            "netlist from its first line", .{ st.raw, r.to.name });
+        return .{ .kind = .comment, .raw = st.raw, .line = st.line };
+    }
+    if (role == .print) {
+        const to = std.mem.indexOfAny(u8, args, " \t") orelse return st.*;
+        const kind = schema.kindFromName(args[0..to]) orelse return st.*;
+        if (!schema.runs(kind)) return st.*;
+        const items = recorded(r, args[to..]) catch return st.*;
+        var c = try cardOf(r, .print, "signals", items);
+        try c.set(r.m.a, schema.slot(.print, "style"), .{ .atom = "print" });
+        try c.set(r.m.a, schema.slot(.print, "analysis"), .{ .atom = @tagName(kind) });
+        return c;
+    }
+    if (role != .save) return st.*;
+    args = st.raw[end..];
+    return cardOf(r, .save, "signals", recorded(r, args) catch return st.*);
+}
+
+fn withMagnitude(r: *Run, st: *const Stmt) Allocator.Error!Stmt {
+    const ps = st.get("params");
+    if (st.get("acmag") != .none or ps != .params) return st.*;
+    const at = for (ps.params, 0..) |p, i| {
+        if (std.ascii.eqlIgnoreCase(p.key, "ac")) break i;
+    } else return st.*;
+    var c = st.*;
+    c.bound = (try r.m.a.dupe(Value, st.values())).ptr;
+    const rest = try std.mem.concat(r.m.a, ir.Param, &.{ ps.params[0..at], ps.params[at + 1 ..] });
+    try c.set(r.m.a, schema.slotOf(st.kind, "params").?, .{ .params = rest });
+    try c.set(r.m.a, schema.slotOf(st.kind, "acmag").?, ps.params[at].val);
+    return c;
+}
+
+/// The names of `args` as the slot of a `.save` holds them.
+fn recorded(r: *Run, args: []const u8) Error!Value {
     const a = r.m.a;
     var items: std.ArrayList(Value) = .empty;
     // The names are of an analysis still to come: any one's.
@@ -495,13 +546,20 @@ fn save(r: *Run, args: []const u8) Error!void {
             try items.append(a, .{ .atom = try std.fmt.allocPrint(a, "v({s})", .{n}) });
             continue;
         }
+        // A noise is saved by the names of its columns.
+        const from = p.at;
+        if (p.takeWord()) |w| if (std.ascii.startsWithIgnoreCase(w, "onoise") or
+            std.ascii.startsWithIgnoreCase(w, "inoise"))
+        {
+            try items.append(a, .{ .atom = try std.fmt.allocPrint(a, "col({s})", .{w}) });
+            continue;
+        };
+        p.at = from;
         const v = try p.next(false);
         if (v.signal.len == 0) return r.m.fail("it wants a name", .{});
         try items.append(a, .{ .atom = v.signal });
     }
-    const c = try cardOf(r, .save, "signals", .{ .list = items.items });
-    try r.net.save(a, &c);
-    try r.card(c);
+    return .{ .list = items.items };
 }
 
 const any_analysis: Stmt = .{ .kind = .op };

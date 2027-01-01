@@ -18,11 +18,20 @@ pub const LexCfg = struct {
     title: bool = true,
     /// Written before the title, stripped when reading (`// ` in Spectre).
     title_prefix: []const u8 = "",
+    /// `title yes unless ".lib"`: a first line that starts with one of these
+    /// words is a statement, and the netlist has no title.
+    title_unless: []const []const u8 = &.{},
     line_comments: []const []const u8 = &.{},
     tail_comments: []const []const u8 = &.{},
     /// Those of a script (`comment script "$ " ";"`), which need no blank
     /// before them, and the words that open and close one (`block script`).
     script_comments: []const []const u8 = &.{},
+    /// The words of lines that name a file, where a variable is part of the
+    /// path and a trailing comment as in a script (`comment paths ".lib"`).
+    path_lines: []const []const u8 = &.{},
+    /// Trailing comments that need no blank before them anywhere (`comment
+    /// glued ";"`).
+    glued_comments: []const []const u8 = &.{},
     script: ?[2][]const u8 = null,
     /// `annotation "*@"`: a line that starts with this mark is an
     /// annotation, a line for a tool that reads the netlist (cktImg's
@@ -46,6 +55,8 @@ pub const LexCfg = struct {
     bare_after_eq: bool = false,
     /// A bare identifier may stand where a value is expected (`R1 a b rval`).
     ident_values: bool = false,
+    /// `values strict but vsource`: in these kinds it may all the same.
+    ident_kinds: []const Kind = &.{},
     /// `quotes '"' string unquoted-in-expr`: quotes around all an expression's
     /// delimiters hold say nothing, `{"a/2"}` is a/2.
     expr_unquoted: bool = false,
@@ -71,6 +82,8 @@ pub const LexCfg = struct {
     strict_numbers: bool = false,
     /// Statement that ends the input (`.end`).
     end_marker: []const u8 = "",
+    /// `end ".end" goes-on`: what stands behind it is read all the same.
+    end_goes_on: bool = false,
     /// A mark before a character a word may not hold (`B\[0\]`): read, the
     /// character is the word's and the mark is dropped. Set by the
     /// `names` section's `escape each`; `escape whole` sets the mark that
@@ -590,7 +603,7 @@ pub const Inert = struct { kind: Kind, key: []const u8, text: []const u8, into: 
 /// (`commands`): the engine follows a script by these.
 pub const Command = enum {
     // zig fmt: off
-    let, set, print, write, save, measure, run, option, setplot, linearize,
+    let, set, print, write, save, measure, title, run, option, setplot, linearize,
     alter, alterparam, reset, compose,
     foreach, @"while", dowhile, repeat, @"if", @"else", end,
     // zig fmt: on

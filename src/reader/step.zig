@@ -147,8 +147,10 @@ pub const Reader = struct {
             .closed => return out.toOwnedSlice(self.arena),
             .eof => break,
         };
+        // A script goes on to the end of the file, and is run.
         if (block) |b|
-            self.report.add(.@"error", .invalid, 0, "{s} block is not closed", .{@tagName(b.kind)});
+            self.report.add(if (b.kind == .script) .warning else .@"error", .invalid, 0, "{s} " ++
+                "block is not closed", .{@tagName(b.kind)});
         return out.toOwnedSlice(self.arena);
     }
 

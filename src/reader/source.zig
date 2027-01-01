@@ -113,6 +113,7 @@ pub const Source = struct {
                 .keep = .{ .perm = perm, .src = src },
             },
         };
+        s.r.m.params = &s.r.spell.params;
         errdefer s.r.spell.deinit();
         // The spelling table is filled in the first pass: nothing that pass
         // decides depends on it.

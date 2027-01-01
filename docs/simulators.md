@@ -70,7 +70,8 @@ ngspice runs a digital module through its code model `d_cosim`: SPRack writes th
 ## ESpice
 
 `espice` is the language circuit-spice reads: ngspice's, with `.step`, `.mc`, `.fft`, `.pss`, `.hb` and what goes with
-them, and without a control language. `Circuit.simulate("espice")` finds the program on PATH or by
+them, and without a control language. An ngspice `.control` block is followed and comes out as cards
+([which](grammar-reference.md#a-script-as-cards)). `Circuit.simulate("espice")` finds the program on PATH or by
 `$SPRACK_CIRCUIT_SPICE`; it is to be called circuit-spice, for it looks at its own name. Build it with every model
 (`-Dmodels=all`): a default build refuses a bipolar transistor, a JFET and most MOS levels by name.
 
@@ -94,6 +95,10 @@ ngspice holds `exp` at 1e99 and gives 227.96 without a word. `max(x,0)+ln(1+exp(
 
 `.pz`, `.trannoise`, `.pss`, `.hb` and what rests on them have no way to say a line's delay. Beside a T each is an error
 of the translation; beside an O or a Y the program says it and gives no answer.
+
+From a `.control` block SPRack writes two things that circuit-spice 3fbd031d does not read yet: `.alter`, for runs that are
+no list of values, and the functions `abs`, `sqrt`, `log10` and `atan2` in a `.meas`, which a formula of several small
+signals needs (`db(v(a)+v(b))`). It refuses each by name.
 
 Not in the engine yet, and an error that says so: coupled lines (P), a line that leaks along its way (`g`), `ic=` on a
 transistor or a diode under UIC (the program refuses it), and the levels of BSIM-SOI, HiSIM-HV and BSIM-BULK. HiSIM2 is

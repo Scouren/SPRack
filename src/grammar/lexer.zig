@@ -1,12 +1,14 @@
 //! The `lexer ... end` section of a grammar into a `LexCfg`.
 
 const std = @import("std");
+const schema = @import("schema");
 const context = @import("context.zig");
 const types = @import("types.zig");
 const C = context.C;
 const Error = context.Error;
 const Lines = context.Lines;
 const args = context.args;
+const kindOf = context.kindOf;
 const parseDecimal = context.parseDecimal;
 const LexCfg = types.LexCfg;
 const OddScale = types.OddScale;
@@ -36,6 +38,9 @@ fn setting(c: *C, cfg: *LexCfg, no: u32, line: []const u8) Error!void {
     } else if (eql(u8, key, "title") and n >= 1) {
         cfg.title = eql(u8, a[1], "yes");
         if (n == 2) cfg.title_prefix = a[2];
+        if (n > 2 and eql(u8, a[2], "unless")) for (a[3..]) |w| {
+            cfg.title_unless = try c.add([]const u8, cfg.title_unless, w);
+        };
     } else if (eql(u8, key, "comment") and n >= 2) {
         try comments(c, cfg, no, a);
     } else if (eql(u8, key, "annotation") and n == 1) {
@@ -63,8 +68,10 @@ fn setting(c: *C, cfg: *LexCfg, no: u32, line: []const u8) Error!void {
             cfg.vector_blank = try c.add([]const u8, cfg.vector_blank, k);
     } else if (eql(u8, key, "quotes") and n >= 2 and eql(u8, a[1], "\"")) {
         try quotes(c, cfg, no, a);
-    } else if (eql(u8, key, "values") and n == 1) {
+    } else if (eql(u8, key, "values") and (n == 1 or (n > 2 and eql(u8, a[2], "but")))) {
         cfg.ident_values = eql(u8, a[1], "idents");
+        for (a[@min(3, a.len)..]) |k|
+            cfg.ident_kinds = try c.add(schema.Kind, cfg.ident_kinds, try kindOf(c, no, k));
     } else if (eql(u8, key, "scale") or eql(u8, key, "readscale")) {
         for (a[1..]) |pair| try scale(c, cfg, no, key[0] == 's', pair);
     } else if (eql(u8, key, "oddscale")) {
@@ -73,8 +80,9 @@ fn setting(c: *C, cfg: *LexCfg, no: u32, line: []const u8) Error!void {
         cfg.strict_numbers = true;
     } else if (eql(u8, key, "units") and n == 1) {
         cfg.units_ignored = eql(u8, a[1], "ignore");
-    } else if (eql(u8, key, "end") and n == 1) {
+    } else if (eql(u8, key, "end") and (n == 1 or (n == 2 and eql(u8, a[2], "goes-on")))) {
         cfg.end_marker = try c.foldIf(!cfg.case_sensitive, a[1]);
+        cfg.end_goes_on = n == 2;
     } else return c.fail(no, "unknown lexer setting `{s}`", .{line});
 }
 
@@ -84,6 +92,10 @@ fn comments(c: *C, cfg: *LexCfg, no: u32, a: []const []const u8) Error!void {
         for (a[2..]) |x| cfg.line_comments = try c.add([]const u8, cfg.line_comments, x);
     } else if (std.mem.eql(u8, a[1], "tail")) {
         for (a[2..]) |x| cfg.tail_comments = try c.add([]const u8, cfg.tail_comments, x);
+    } else if (std.mem.eql(u8, a[1], "glued")) {
+        for (a[2..]) |x| cfg.glued_comments = try c.add([]const u8, cfg.glued_comments, x);
+    } else if (std.mem.eql(u8, a[1], "paths")) {
+        for (a[2..]) |x| cfg.path_lines = try c.add([]const u8, cfg.path_lines, x);
     } else if (std.mem.eql(u8, a[1], "script")) {
         for (a[2..]) |x| cfg.script_comments = try c.add([]const u8, cfg.script_comments, x);
     } else if (std.mem.eql(u8, a[1], "block") and a.len == 4) {
