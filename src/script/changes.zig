@@ -27,8 +27,14 @@ pub const Edit = struct {
     }
 };
 
-/// What ran with one set of values: the cards that ask for it.
-pub const Segment = struct { cards: []const Stmt, edits: []const Edit, drawn: bool };
+/// What ran with one set of values: the cards that ask for it, and whether
+/// the netlist's own analyses are among them (`run`).
+pub const Segment = struct {
+    cards: []const Stmt,
+    edits: []const Edit,
+    drawn: bool,
+    own: bool,
+};
 
 /// More runs than this are no list anybody reads.
 const max_runs = 5000;
@@ -116,8 +122,10 @@ fn close(r: *Run, drawn: bool) Allocator.Error!void {
         .cards = try r.cards.toOwnedSlice(r.m.a),
         .edits = try r.m.a.dupe(Edit, r.edits.items),
         .drawn = drawn,
+        .own = r.own,
     });
     r.runs = false;
+    r.own = false;
     r.small = false;
     r.first = @intCast(r.plots.items.len);
     r.net.measures = try r.net.own.clone(r.m.a);
@@ -181,10 +189,16 @@ fn shared(r: *Run, all: []const Segment) Error![]const Stmt {
     for (all[0].cards) |*c| if (asks(c)) try out.append(a, c.*);
     var alike = true;
     for (all[1..]) |s| alike = alike and sameCards(all[0].cards, s.cards);
+    // The netlist's analyses run with every value, asked for or not.
+    if (r.net.analyses.items.len > 0) for (all) |s| {
+        alike = alike and s.own;
+    };
     if (alike) return out.items;
+    if (r.net.own.count() > 0)
+        return r.m.fail("the netlist's own measurements are of one run", .{});
     for (all) |s| for (s.cards) |*c| {
         if (!asks(c)) continue;
-        if (c.kind == .measure or r.net.own.count() > 0)
+        if (c.kind == .measure and !(try inAll(all, c)))
             return r.m.fail("what it measures with one value is not what it measures with " ++
                 "another, and a netlist measures the same in every run", .{});
         for (out.items) |*o| {
@@ -194,6 +208,14 @@ fn shared(r: *Run, all: []const Segment) Error![]const Stmt {
     r.report.add(.warning, .caveat, r.line, "script: it does not ask the same of each of its " ++
         "{d} runs; {s} gives all of it for each", .{ all.len, r.to.name });
     return out.items;
+}
+
+/// Does every run ask for `c`?
+fn inAll(all: []const Segment, c: *const Stmt) Allocator.Error!bool {
+    for (all) |s| for (s.cards) |*o| {
+        if (o.eql(c)) break;
+    } else return false;
+    return true;
 }
 
 /// Do two runs ask the same, in whatever order?
@@ -493,8 +515,12 @@ fn slotOf(kind: schema.Kind, word: []const u8) ?[]const u8 {
     return null;
 }
 
+/// The slot a step over the element itself sets; "" of a source with a
+/// waveform, which such a step would hold at its value (run: `.step v1` in
+/// circuit-spice 3fbd031d, beside a pulse).
 fn principal(r: *const Run, name: []const u8) []const u8 {
     const st = r.net.devices.get(name) orelse return "";
+    if (st.get("wave") != .none) return "";
     return ir.principalParam(st.kind) orelse "";
 }
 

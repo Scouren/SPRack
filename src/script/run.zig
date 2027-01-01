@@ -60,6 +60,8 @@ pub const Run = struct {
     /// Since the last change an analysis has run, and one of a small signal.
     runs: bool = false,
     small: bool = false,
+    /// So have the netlist's own analyses.
+    own: bool = false,
     /// The first result of the circuit as it is.
     first: u32 = 0,
     /// What the script has changed, and what it will have at its `reset`.

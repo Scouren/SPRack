@@ -351,6 +351,11 @@ fn isLast(v: Value) bool {
 fn levelText(e: *Emit, v: Value) Allocator.Error!?[]const u8 {
     if (isLast(v)) return v.expr;
     if (try e.signalText(v.expr)) |t| return t;
+    // `par('2*v(b)')`, read as it is written.
+    for (e.g.signals) |sf| if (std.mem.eql(u8, sf.form, "expr")) {
+        const head = sf.template[0..std.mem.indexOfScalar(u8, sf.template, '%').?];
+        if (head.len > 0 and std.mem.startsWith(u8, v.expr, head)) return v.expr;
+    };
     var out: std.ArrayList(u8) = .empty;
     return if (try signalExpr(e, &out, v)) out.items else null;
 }

@@ -59,7 +59,7 @@ pub fn finish(r: *Run) Allocator.Error!void {
             if (used)
                 "written out where a later line names it"
             else
-                "not written: no later line asks for it",
+                "not written: no later line that is written asks for it",
         });
     }
     for (r.settings.items) |s| {
@@ -115,12 +115,12 @@ fn command(r: *Run, st: *const Stmt) Error!void {
         .write => try write(r, args, std.mem.indexOfAny(u8, cmd, "dD") == null),
         .save => try save(r, args),
         .setplot => try choose(r, std.mem.trim(u8, args, " \t")),
-        .run => for (r.net.analyses.items) |own| try opened(r, own),
+        .run => {
+            r.own = true;
+            for (r.net.analyses.items) |own| try opened(r, own);
+        },
         .option => try option(r, st, cmd, args),
-        .linearize => r.report.add(.warning, .caveat, r.line, "simctl: '{s} {s}' is not " ++
-            "written: {s} gives a curve at the times of its own steps, not at even ones", .{
-            cmd, args, r.to.name,
-        }),
+        .linearize => try linearize(r, args),
         else => try reread(r, st, cmd, args),
     }
 }
@@ -144,6 +144,7 @@ fn analysis(r: *Run, st: *const Stmt) Error!void {
     for (r.net.analyses.items) |own| if (own.eql(&c)) {
         r.report.add(.info, .cosmetic, st.line, "the netlist has this {t} itself: it is " ++
             "written once", .{st.kind});
+        r.own = true;
         return opened(r, own);
     };
     for (r.cards.items) |*own| if (own.eql(&c)) {
@@ -181,6 +182,24 @@ fn option(r: *Run, st: *const Stmt, cmd: []const u8, args: []const u8) Error!voi
     if (r.runs or r.segments.items.len > 0)
         return r.m.fail("the analyses before it ran without it", .{});
     return r.card(got);
+}
+
+/// `linearize`: the result at even steps, as a result of its own.
+fn linearize(r: *Run, args: []const u8) Error!void {
+    const st = try r.analysis();
+    const old = r.cur;
+    var names = try r.plot().names.clone(r.m.a);
+    r.report.add(.warning, .caveat, r.line, "simctl: 'linearize{s}{s}' is not written: {s} " ++
+        "gives a curve at the times of its own steps, not at even ones", .{
+        if (args.len > 0) " " else "", args, r.to.name,
+    });
+    try opened(r, st);
+    // Its curves are in the new result too.
+    var it = names.valueIterator();
+    while (it.next()) |n| if (n.val) |*v| {
+        if (v.level == .wave and v.plot == old) v.plot = r.cur;
+    };
+    r.plot().names = names;
 }
 
 /// The results of an analysis, the last of them the one looked at.

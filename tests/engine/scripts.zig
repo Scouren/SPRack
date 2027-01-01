@@ -180,7 +180,7 @@ test "a let is written out where a later line names it" {
         ".meas ac ph find par('57.2957795130823*vp(out)') at={f3}\n.meas ac pm param={180+ph}\n" ++
         ".meas ac max__1 max " ++ g ++ "\n.meas ac f4 when " ++ g ++ "={max__1-3}\n.print ac vm(in,out) " ++ g ++ "\n");
     try reported(&r, .info, "simctl: 'let g = db(v(out)/v(in))' is written out where a later line names it");
-    try reported(&r, .info, "simctl: 'let lost = deriv(g)' is not written: no later line asks for it");
+    try reported(&r, .info, "simctl: 'let lost = deriv(g)' is not written: no later line that is written asks for it");
     try reported(&r, .info, "simctl: 'n' is 1, whatever the simulation gives");
     // One with no form is an error where it is asked for: by its name, and by a file that holds all there is.
     for ([_][]const u8{ "print lost", "write x.raw" }) |line| {
@@ -246,6 +246,34 @@ test "a change before the first run is the netlist's own value" {
     var r2: ir.Report = .init(a);
     try has(try divider(a, "op\nalter v1 ac = 0.5\nac dec 1 1 10\n", &r2), "v1 in 0 dc 1 ac 0.5\nr1 in out 1k\nr2 out 0 1k\n.op\n.ac dec 1 1 10\n");
     try clean(&r2);
+}
+
+test "a step beside a waveform is over a parameter, and what one run alone asks is given by all" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // `.step v1` would hold the source at its value, and ngspice's alter leaves the pulse.
+    var r: ir.Report = .init(a);
+    const src = "t\nv1 a 0 dc 0 pulse(0 1 1n 1n 1n 1u 2u)\nr1 a b 1k\nr2 b 0 1k\n.control\nforeach v 2 3\nalter v1 dc = $v\nop\ntran 1n 10n\nend\n.endc\n.end\n";
+    try has(try tr(a, "ngspice", "espice", src, &r), "v1 a 0 dc {v1_dc} pulse(0 1 1n 1n 1n 1u 2u)\nr1 a b 1k\nr2 b 0 1k\n.param v1_dc=2\n.step param v1_dc list 2 3\n.op\n.tran 1n 10n\n.end\n");
+    try clean(&r);
+    // The netlist's own .op runs with the second value alone, by `run`.
+    var r2: ir.Report = .init(a);
+    const own = "t\nv1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.op\n.control\nalter r2 = 2k\ndc v1 0 1 1\nalter r2 = 3k\nrun\n.endc\n.end\n";
+    try has(try tr(a, "ngspice", "espice", own, &r2), ".step r2 list 2k 3k\n.op\n.dc v1 0 1 1\n");
+    try reported(&r2, .warning, "script: it does not ask the same of each of its 2 runs; espice gives all of it for each");
+    try clean(&r2);
+}
+
+test "a result at even steps has the curves of the one it is made of" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    const src = "t\nv1 a 0 sin(0 1 1k)\nr1 a b 1k\nr2 b 0 1k\n.control\ntran 10u 1m\nlet w = v(b)*2\nlinearize\nmeas tran m max w\nprint v(b)\n.endc\n.end\n";
+    try has(try tr(a, "ngspice", "espice", src, &r), ".tran 10u 1m\n.meas tran m max par('v(b)*2')\n.print tran v(b)\n");
+    try reported(&r, .warning, "simctl: 'linearize' is not written");
+    try clean(&r);
 }
 
 test "runs that are no list are an .alter each, a reset between random numbers is a Monte Carlo" {
