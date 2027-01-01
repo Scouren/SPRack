@@ -196,28 +196,25 @@ pub const Writer = struct {
         assert(st.kind == .simctl);
         if (std.mem.eql(u8, w.sourceOf(st), w.g.name)) return false;
         if (w.sourceGrammar(st) != null) return true;
-        const cmd = if (st.get("cmd") == .atom) st.get("cmd").atom else "";
-        if (w.g.inertReason(st.kind, cmd) != null) return false;
+        const cmd, const args = commandOf(st);
+        if (w.g.inertCommand(cmd, args) != null) return false;
         for (if (w.caps) |c| c.grammars else &.{}) |*g| {
-            if (g.inertReason(st.kind, cmd) != null) return true;
+            if (g.inertCommand(cmd, args) != null) return true;
         }
         return false;
     }
 
-    /// Why command `cmd` of a `simctl` statement is left out here: the
+    /// Why the command of `st`, a `simctl` statement, is left out here: the
     /// `inert` line of the dialect it was read in, with this dialect named
     /// where the line says `{to}`. A statement of no dialect this binary
     /// has a grammar for (one built from JSON or Python) is every
     /// built-in dialect's: the first that lists the command decides.
-    pub fn inertCommand(
-        w: *Writer,
-        st: *const ir.Stmt,
-        cmd: []const u8,
-    ) Allocator.Error!?[]const u8 {
+    pub fn inertCommand(w: *Writer, st: *const ir.Stmt) Allocator.Error!?[]const u8 {
+        const cmd, const args = commandOf(st);
         const why = if (w.sourceGrammar(st)) |sg|
-            sg.inertReason(st.kind, cmd)
+            sg.inertCommand(cmd, args)
         else for (if (w.caps) |c| c.grammars else &.{}) |*g| {
-            if (g.inertReason(st.kind, cmd)) |text| break text;
+            if (g.inertCommand(cmd, args)) |text| break text;
         } else null;
         const text = why orelse return null;
         return try reasonFor(w.arena, text, w.g.name);
@@ -257,6 +254,15 @@ pub const Writer = struct {
         return w.g.blockOf(kind) != null;
     }
 };
+
+/// A `simctl` statement's command and the words behind it, "" for none.
+pub fn commandOf(st: *const ir.Stmt) struct { []const u8, []const u8 } {
+    assert(st.kind == .simctl);
+    return .{ if (st.get("cmd") == .atom) st.get("cmd").atom else "", switch (st.get("args")) {
+        .atom, .str, .expr => |x| x,
+        else => "",
+    } };
+}
 
 /// The kinds of `stmts` and of what they hold, at any depth.
 // Recursion: bounded by the nesting of blocks, ir.max_depth

@@ -16,4 +16,5 @@ test {
     _ = @import("engine/structure.zig");
     _ = @import("engine/grammar.zig");
     _ = @import("engine/devices.zig");
+    _ = @import("engine/scripts.zig");
 }

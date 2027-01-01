@@ -177,11 +177,11 @@ test "lines no rule understands are errors across dialects and untouched within 
     var report: ir.Report = .init(a);
     const sp = try tr(a, "ngspice", "spectre", src, &report);
     try has(sp, "// [sprack] untranslated ngspice: .alter second run\n");
-    // The control script is read (#50); Spectre has none to write it as.
-    try has(sp, "// [sprack] not written: run\n// [sprack] not written: plot v(a)\n");
+    // The control script is read (#50); Spectre has none, and nothing to say for these two.
+    try reported(&report, .info, "simctl: 'run' is not written");
+    try reported(&report, .info, "simctl: 'plot v(a)' is not written: it shows or says something");
     try testing.expectEqual(1, report.countCode(.untranslated));
-    try testing.expectEqual(1, report.countCode(.unsupported));
-    try testing.expectEqual(2, report.count(.@"error"));
+    try testing.expectEqual(1, report.count(.@"error"));
 
     // Same dialect: untouched, case and all.
     var r2: ir.Report = .init(a);

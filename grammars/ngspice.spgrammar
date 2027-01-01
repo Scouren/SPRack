@@ -735,7 +735,20 @@ rule  measure@script = ( "meas" | "measure" ) analysis name spec...
 rule  simctl@script    = cmd [ args... ]
 # The commands that only drive the run of the script itself: outside
 # ngspice's control language they have nothing to say.
-inert simctl run quit exit reset destroy remcirc : a netlist for {to} runs its analyses without it
+inert simctl run quit exit reset destroy remcirc remzerovec : a netlist for {to} runs its analyses without it
+# Those that show what was computed or say something, and the variables of a
+# plot, the screen, the results' digits and the machine (ngspice's manual,
+# 17.5 and 17.7): a diode behind a resistor in op, ac and tran gives the same
+# numbers with each of them as without (47). `set` with any other variable is
+# an error: it may change an answer (temp, units), or be read later as $x. So
+# is `optran`: `optran 0 0 0 10n 1u 0` gives that diode 0.6143 V, not 0.6294.
+inert simctl plot iplot asciiplot gnuplot hardcopy echo settype display listing show showmod status rusage version history help bug edit setcs "#*" : it shows or says something, and no result hangs on it
+inert simctl shell cd mkdir : it is the machine's, not the circuit's, and no result hangs on it
+inert simctl setplot : it chooses the results the commands after it look at; {to} gives those of every analysis
+inert simctl "set color*" "set xbrushwidth" "set xgridwidth" "set hcopy*" "set svg_*" "set gnuplot_terminal" "set plotstyle" "set curplottitle" "set curplotname" "set curplotdate" "set width" "set height" "set nobreak" "set noprintscale" "unset color*" "unset hcopy*" : it is how ngspice draws or prints, and no result hangs on it
+inert simctl "set curplot" : it chooses the results the commands after it look at; {to} gives those of every analysis
+inert simctl "set numdgt" "option numdgt" "options numdgt" : it is the number of digits ngspice prints, and no result hangs on it
+inert simctl "set noaskquit" "set askquit" "unset askquit" "unset noaskquit" "set num_threads" "set ngdebug" "set ng_nomodcheck" "set noinit" "set noacct" : it is how ngspice runs and what it says meanwhile, and no result hangs on it
 # `.csparam freq = {freq}`: the parameter's value, as a vector of the same
 # name in the control script.
 rule  csparam   = ".csparam" {...params}

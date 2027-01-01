@@ -13,6 +13,10 @@ Newest first within each section.
 
 - The node of an oscillator, `oscnode` of `hb` and `pss`, and the number of harmonics of a `.four`, `harms`: ESpice's `.hb v(a) 1g 16` and `.four 1k v(out) 16`. An error where the target has no word for them.
 
+### Changed
+
+- A command of an ngspice `.control` block that only shows something (`plot`, `echo`, `settype`, `set color0=white`, ...) is a note and no longer an error, in every other simulator's language; and a block that holds no analysis is no longer one.
+
 ### Fixed
 
 - `tc=1m,2u` on a resistor was written for Spectre as `tc1=[1m 2u]` and for Xyce as `tc1=1m 2u`; it is `tc1=` and `tc2=` now, and a capacitor's is read too.

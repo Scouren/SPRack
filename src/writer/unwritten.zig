@@ -125,11 +125,7 @@ fn notWritten(w: *Writer, a: Allocator, s: *const ir.Stmt) Error!void {
         return;
     }
     if (s.kind == .simctl) {
-        const args: []const u8 = switch (s.get("args")) {
-            .atom, .str, .expr => |x| x,
-            else => "",
-        };
-        const cmd = if (s.get("cmd") == .atom) s.get("cmd").atom else "";
+        const cmd, const args = statement.commandOf(s);
         const blank = if (args.len > 0) " " else "";
         return output.comment(w, try a.print("[sprack] not written: {s}{s}{s}", .{
             cmd, blank, args,

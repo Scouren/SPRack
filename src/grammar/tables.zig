@@ -2,6 +2,7 @@
 //! questions the reader and writer ask of them.
 
 const std = @import("std");
+const assert = std.debug.assert;
 const schema = @import("schema");
 const Kind = schema.Kind;
 const index = @import("index.zig");
@@ -259,6 +260,20 @@ pub const Grammar = struct {
         return null;
     }
 
+    /// Why the command `cmd args` of a control language has nothing to say
+    /// outside it: the line that names the command, or (`"set color*"`) it
+    /// and its first word, a `*` at the end of either standing for any rest.
+    pub fn inertCommand(g: *const Grammar, cmd: []const u8, args: []const u8) ?[]const u8 {
+        const first = args[0 .. std.mem.indexOfAny(u8, args, " \t=") orelse args.len];
+        for (g.inerts) |in| {
+            if (in.kind != .simctl or in.key.len == 0) continue;
+            const two = std.mem.indexOfScalar(u8, in.key, ' ') orelse in.key.len;
+            if (!isWord(in.key[0..two], cmd)) continue;
+            if (two == in.key.len or isWord(in.key[two + 1 ..], first)) return in.text;
+        }
+        return null;
+    }
+
     /// The same for `key` of another dialect's statement, which no slot
     /// holds: only a line that says `into` speaks of that.
     pub fn inertInto(g: *const Grammar, kind: Kind, key: []const u8) ?[]const u8 {
@@ -490,3 +505,13 @@ pub const Grammar = struct {
         return null;
     }
 };
+
+// ---- private ----
+
+/// Is `word` the one a key names, case ignored, or does it start as one
+/// that ends in `*`?
+fn isWord(key: []const u8, word: []const u8) bool {
+    assert(key.len > 0);
+    if (key[key.len - 1] != '*') return std.ascii.eqlIgnoreCase(key, word);
+    return std.ascii.startsWithIgnoreCase(word, key[0 .. key.len - 1]);
+}

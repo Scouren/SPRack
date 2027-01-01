@@ -46,7 +46,7 @@ pub fn stmt(w: *Writer, st: *const ir.Stmt) Error!void {
     // A control script where there is none: its analyses and outputs
     // are the deck's own; its other commands are said one by one.
     if (st.kind == .script and !w.g.canWrite(.script) and for (st.body) |c| {
-        if (c.kind != .simctl and c.kind != .comment) break true;
+        if (c.kind != .comment) break true;
     } else false) return scriptAsDeck(w, st);
     if (st.kind == .native) return native(w, st);
     if (st.kind == .func and !w.g.canWrite(.func)) return inlinedFunc(w, st);
@@ -246,8 +246,8 @@ fn native(w: *Writer, st: *const ir.Stmt) Error!void {
     try output.comment(w, try w.arena.print("[sprack] not written: {s}", .{said.items}));
 }
 
-/// A control script where there is none, holding more than commands:
-/// what it holds is written as the netlist's own.
+/// A control script where there is none: what it holds is written as the
+/// netlist's own, a command by what its dialect says of it.
 fn scriptAsDeck(w: *Writer, st: *const ir.Stmt) Error!void {
     w.report.add(
         .info,
@@ -312,18 +312,14 @@ fn embedRefused(w: *Writer, st: *const ir.Stmt) Error!bool {
 /// has nothing to say, unsupported otherwise.
 fn foreignCommand(w: *Writer, st: *const ir.Stmt) Error!void {
     assert(st.kind == .simctl);
-    const cmd = if (st.get("cmd") == .atom) st.get("cmd").atom else "";
-    const args: []const u8 = switch (st.get("args")) {
-        .atom, .str, .expr => |x| x,
-        else => "",
-    };
+    const cmd, const args = statement.commandOf(st);
     const said = try w.arena.print("{s}{s}{s}", .{ cmd, if (args.len > 0)
         " "
     else
         "", args });
     // The dialect the command is of says which of its commands
     // have nothing to say outside it (`inert simctl run ...`).
-    if (try w.inertCommand(st, cmd)) |why| {
+    if (try w.inertCommand(st)) |why| {
         w.report.add(
             .info,
             .loss,

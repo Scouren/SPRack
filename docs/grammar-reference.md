@@ -531,6 +531,7 @@ caveat hdl path=*.va -> *.osdi : ...         # and written with the other suffix
 inert options post : ...                     # left out, an info note
 inert into options post : ...                # also out of another dialect's netlist
 inert simctl run quit : ...                  # for a command, its words
+inert simctl "set color*" : ...              # ... with the first word behind it; `*`: any end
 inert tran : {to} draws the circuit ...      # with no parameter: the statement
 ```
 
