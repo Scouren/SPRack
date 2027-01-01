@@ -551,8 +551,7 @@ rule  measure   = ( ".meas" | ".measure" ) analysis name op:"trig"=trig trig { v
 rule  measure   = ( ".meas" | ".measure" ) analysis name op:"find"=find out "when" when ~"=" whenval { td=whentd rise=whenn@whenedge:rise fall=whenn@whenedge:fall cross=whenn@whenedge:cross }
 rule  measure   = ( ".meas" | ".measure" ) analysis name op:"find"=find out { at=at! }
 rule  measure   = ( ".meas" | ".measure" ) analysis name op:"when"=when when ~"=" whenval { td=whentd rise=whenn@whenedge:rise fall=whenn@whenedge:fall cross=whenn@whenedge:cross }
-rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"avg"=avg | op:"rms"=rms | op:"max"=max | op:"min"=min | op:"pp"=pp | op:"integ"=integ | op:"min_at"=min_at | op:"max_at"=max_at ) out { from=from to=to }
-rule  measure   = ( ".meas" | ".measure" ) analysis name op:"trig"=trig { at=at! } "targ" targ { val=targval td=targtd rise=targn@targedge:rise fall=targn@targedge:fall cross=targn@targedge:cross }
+rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"avg"=avg | op:"rms"=rms | op:"max"=max | op:"min"=min | op:"pp"=pp | op:"integ"=integ ) out { from=from to=to }
 # ngspice 45 parses DERIV and ERR but measures neither ("currently not
 # supported", com_measure2.c), so a derivative has no form here.
 rule  measure   = ( ".meas" | ".measure" ) analysis name op:"param"=param ~"=" expr

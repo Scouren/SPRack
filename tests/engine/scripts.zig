@@ -138,10 +138,10 @@ test "a measurement of a script is a .meas card, with its signals, levels and wo
         ".meas tran pk max_at v(out) from=0 to=1m\n.meas tran half when v(out)=v(in) cross=2\n" ++
         ".ac dec 10 1 1meg\n.meas ac top max vdb(out)\n.meas ac f3 when vdb(out)={top-3} cross=last\n" ++
         ".meas ac ph find vp(out) at={f3}\n.meas ac m find vm(out) at=1k\n");
-    // What the netlist's own card says so is no formula either.
+    // What the netlist's own card says so is no formula either; beside a script it is read as one's.
     var r2: ir.Report = .init(a);
     const own = try tr(a, "ngspice", "espice", "t\nv1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.tran 1u 1m\n.meas tran x when v(a)=v(b) rise=last\n" ++
-        ".meas tran y trig at=1u targ v(b) val=0.5 rise=1 td=2u\n.end\n", &r2);
+        ".meas tran y trig at=1u targ v(b) val=0.5 rise=1 td=2u\n.control\nrun\n.endc\n.end\n", &r2);
     try clean(&r2);
     try has(own, ".meas tran x when v(a)=v(b) rise=last\n.meas tran y trig at=1u targ v(b) val=0.5 td=2u rise=1\n");
 }

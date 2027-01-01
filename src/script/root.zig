@@ -11,6 +11,7 @@ const std = @import("std");
 const ir = @import("ir");
 const grammar = @import("grammar");
 const commands = @import("commands.zig");
+const measures = @import("measures.zig");
 const run = @import("run.zig");
 const Allocator = std.mem.Allocator;
 const Grammar = grammar.Grammar;
@@ -50,7 +51,7 @@ pub fn asCards(
     var out: std.ArrayList(Stmt) = .empty;
     for (stmts, 0..) |*st, i| {
         if (i == first) try out.appendSlice(a, r.cards.items);
-        if (!isScript(to, st)) try out.append(a, st.*);
+        if (!isScript(to, st)) try out.append(a, try measures.ofNetlist(&r, st));
     }
     return out.items;
 }

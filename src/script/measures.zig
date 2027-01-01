@@ -18,7 +18,7 @@ const Run = run.Run;
 
 /// `cmd args` by the source's rules for a line of a script; null where it
 /// is none of them, or not one line.
-pub fn read(r: *Run, cmd: []const u8, args: []const u8) Error!?Stmt {
+pub fn read(r: *Run, cmd: []const u8, args: []const u8) Allocator.Error!?Stmt {
     const block = r.from.blockOf(.script) orelse return null;
     const src = try std.fmt.allocPrint(r.m.a, "\n{s}\n{s} {s}\n{s}\n", .{
         block.open[0].text, cmd, args, block.close[0].text,
@@ -31,10 +31,24 @@ pub fn read(r: *Run, cmd: []const u8, args: []const u8) Error!?Stmt {
 }
 
 /// The one statement of `src`, a netlist behind its title.
-pub fn readLine(r: *Run, src: []const u8) Error!?Stmt {
+pub fn readLine(r: *Run, src: []const u8) Allocator.Error!?Stmt {
     var said: ir.Report = .init(r.m.a);
     const nl = try reader.read(r.from, r.m.a, src, &said, .{});
     return if (said.hasErrors() or nl.stmts.len != 1) null else nl.stmts[0];
+}
+
+/// A `.meas` of the netlist that the rules carry as text, as a script's own
+/// rules read it: `trig at=1n targ`, `max_at`.
+pub fn ofNetlist(r: *Run, st: *const Stmt) Allocator.Error!Stmt {
+    if (st.kind != .measure or st.get("spec") != .atom) return st.*;
+    const text = try std.fmt.allocPrint(r.m.a, "{s} {s} {s}", .{
+        if (st.get("analysis") == .atom) st.get("analysis").atom else "",
+        if (st.get("name") == .atom) st.get("name").atom else "",
+        st.get("spec").atom,
+    });
+    r.line = st.line;
+    const got = try read(r, r.wordFor(.measure), text) orelse return st.*;
+    return if (got.kind == .measure and got.get("spec") == .none) got else st.*;
 }
 
 /// A measurement as the card that makes it, and its name as a value.

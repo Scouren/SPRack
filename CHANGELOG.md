@@ -15,7 +15,7 @@ Newest first within each section.
 
 - An ngspice `.control` block into ESpice: what it prints or writes (`print`, `write`, `wrdata`, `save`) is a `.print` or a `.save` of the analysis before it, and `set temp=`, `option` and `$x` are followed.
 - A `let` of such a block is written out where a `meas` or a `print` names it: `let g=db(v(out)/v(in))`, `meas ac f3 when g=-3` is `.meas ac f3 when par('vdb(out)-vdb(in)')=-3`. What no line can say of one (`deriv`, `cph`) is an error where it is asked for.
-- The measurements of such a block (`meas`): a node by its bare name, a level that is a formula of earlier results, `cross=last`, `min_at` and `max_at`, `trig at=`. The last two kinds are read and written in a `.meas` too.
+- The measurements of such a block (`meas`): a node by its bare name, a level that is a formula of earlier results, `cross=last`, `min_at` and `max_at`, `trig at=`.
 
 ### Changed
 
