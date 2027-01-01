@@ -97,8 +97,9 @@ fn command(r: *Run, st: *const Stmt) Error!void {
     const role = Grammar.roleOf(grammar.Command, r.from.commands, cmd);
     // What only shows something may name what it likes.
     if (role == null and r.from.inertCommand(cmd, written) != null) return r.card(st.*);
-    const args = if (role == .set or role == .let) written else try expanded(r, written);
+    const args = if (role == .let or role == .set) written else try expanded(r, written);
     switch (role orelse return reread(r, st, cmd, args)) {
+        .let => try let(r, args, try saidOf(r, st)),
         .set => try set(r, st, args),
         .print => try print(r, args),
         .write => try write(r, args, std.mem.indexOfAny(u8, cmd, "dD") == null),
@@ -190,6 +191,32 @@ fn choose(r: *Run, name: []const u8) Error!void {
         r.plots.items.len,
     }) });
     r.cur = @intCast(r.plots.items.len - 1);
+}
+
+/// `name = formula`. One with no form is an error where it is asked for.
+fn let(r: *Run, args: []const u8, said: []const u8) Error!void {
+    const eq = std.mem.indexOfScalar(u8, args, '=') orelse
+        return r.m.fail("it is 'name = formula'", .{});
+    const name = std.mem.trim(u8, args[0..eq], " \t");
+    if (name.len == 0 or std.mem.indexOfAny(u8, name, "[{$. ") != null)
+        return r.m.fail("a name of the result looked at is wanted before the '='", .{});
+    const text = try expanded(r, args[eq + 1 ..]);
+    var n: run.Named = .{ .val = null, .let = r.lets.items.len };
+    try r.lets.append(r.m.a, .{ .said = said, .line = r.line });
+    if (r.eval(std.mem.trim(u8, text, " \t"), true)) |v| {
+        n.val = v;
+    } else |e| {
+        if (e != error.NoForm) return e;
+        n.why = try std.fmt.allocPrint(r.m.a, "'{s}' is '{s}': {s}", .{
+            name, std.mem.trim(u8, args[eq + 1 ..], " \t"), r.m.why,
+        });
+    }
+    // One of the constants is set where it is; a new one is the result's.
+    const at = if (r.plot().names.contains(name) or !r.plots.items[0].names.contains(name))
+        r.plot()
+    else
+        &r.plots.items[0];
+    try at.names.put(r.m.a, name, n);
 }
 
 /// `set name = value`: one that steers the simulator, or a variable that a

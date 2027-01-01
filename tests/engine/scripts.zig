@@ -163,3 +163,45 @@ test "a name measured twice, an analysis there is twice, a result of another ana
     _ = try divider(a, "tran 1u 1m\nmeas tran x max v(in)\nac dec 10 1 1k\nmeas ac y when vdb(out)=tran1.x\n", &r3);
     try reported(&r3, .@"error", "'x' was measured in another analysis");
 }
+
+test "a let is written out where a later line names it" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    // Run in both programs: f3 1.58786e5, pm 135.07 with 1 nF at out and no r2.
+    const out = try divider(a, "let w = 0.5\nac dec 10 1 1meg\nlet g = db(v(out)/v(in))\nlet p = 180/pi*ph(v(out))\nlet n = 2*w\n" ++
+        "meas ac gain find g at=1k\nlet target = gain-3\nmeas ac f3 when g=target cross=$&n\nmeas ac ph find p at=f3\n" ++
+        "let pm = 180 + ph\nprint pm f3 n\nlet top = vecmax(g)-3\nmeas ac f4 when g=$&top\nprint mag(v(in)-v(out)) g\nlet lost = deriv(g)\n" ++
+        "plot lost\n", &r);
+    try clean(&r);
+    const g = "par('vdb(out)-vdb(in)')";
+    try has(out, ".ac dec 10 1 1meg\n.meas ac gain find " ++ g ++ " at=1k\n.meas ac f3 when " ++ g ++ "={gain-3} cross=1\n" ++
+        ".meas ac ph find par('57.2957795130823*vp(out)') at={f3}\n.meas ac pm param={180+ph}\n" ++
+        ".meas ac max__1 max " ++ g ++ "\n.meas ac f4 when " ++ g ++ "={max__1-3}\n.print ac vm(in,out) " ++ g ++ "\n");
+    try reported(&r, .info, "simctl: 'let g = db(v(out)/v(in))' is written out where a later line names it");
+    try reported(&r, .info, "simctl: 'let lost = deriv(g)' is not written: no later line asks for it");
+    try reported(&r, .info, "simctl: 'n' is 1, whatever the simulation gives");
+    // One with no form is an error where it is asked for: by its name, and by a file that holds all there is.
+    for ([_][]const u8{ "print lost", "write x.raw" }) |line| {
+        var r2: ir.Report = .init(a);
+        _ = try divider(a, try std.mem.concat(a, u8, &.{ "op\nlet lost = deriv(v(out))\n", line, "\n" }), &r2);
+        try testing.expectEqual(1, r2.count(.@"error"));
+        try reported(&r2, .@"error", try std.mem.concat(a, u8, &.{ "simctl: '", line, "' is not written for espice: 'lost' is 'deriv(v(out))': no card has the function 'deriv'" }));
+    }
+}
+
+test "the names of a script: its own, the netlist's, the constants', the angle's unit" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    // A parameter by .csparam; a let of a result does not hide the constants; the last point of a transient.
+    const out = try tr(a, "ngspice", "espice", "t\n.param vdd=2\n.csparam top = {vdd}\nv1 in 0 dc 1 ac 1\nr1 in out 1k\nr2 out 0 1k\n" ++
+        ".control\nset units=degrees\nlet e = 3\ntran 1u 1m\nmeas tran half when v(out)=top/2 rise=1\nlet end = v(out)[length(v(out))-1]\n" ++
+        "print end e time\nac dec 10 1 1k\nmeas ac ph find vp(out) at=100\ndc v1 0 2 0.5\nlet third = v(out)[2]*c\nprint third\n.endc\n.end\n", &r);
+    try clean(&r);
+    try has(out, ".meas tran half when v(out)={vdd/2} rise=1\n.meas tran at__1 find v(out) at=1m\n.meas tran end param={at__1}\n");
+    try has(out, ".meas ac ph find par('vp(out)*57.2957795130823') at=100\n");
+    try has(out, ".dc v1 0 2 0.5\n.meas dc at__2 find v(out) at=1\n.meas dc third param={at__2*2.99792458e8}\n");
+}
