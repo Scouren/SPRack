@@ -141,12 +141,13 @@ rule  print     = ( style:".print"=print | style:".plot"=plot | style:".probe"=p
 caveat print style : ESpice reads the line and prints nothing: its output file has every node, or what .save names
 
 # Measurements in their common forms, so that the probes and numbers in them
-# are translated; anything else (trig at=, min_at, max_at) is carried as text.
+# are translated; anything else is carried as text.
 rule  measure   = ( ".meas" | ".measure" ) analysis name op:"trig"=trig trig { val=trigval td=trigtd rise=trign@trigedge:rise fall=trign@trigedge:fall cross=trign@trigedge:cross } "targ" targ { val=targval td=targtd rise=targn@targedge:rise fall=targn@targedge:fall cross=targn@targedge:cross }
 rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"find"=find | op:"deriv"=deriv | op:"derivative"=deriv ) out "when" when ~"=" whenval { td=whentd rise=whenn@whenedge:rise fall=whenn@whenedge:fall cross=whenn@whenedge:cross }
 rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"find"=find | op:"deriv"=deriv | op:"derivative"=deriv ) out { at=at! }
 rule  measure   = ( ".meas" | ".measure" ) analysis name op:"when"=when when ~"=" whenval { td=whentd rise=whenn@whenedge:rise fall=whenn@whenedge:fall cross=whenn@whenedge:cross }
-rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"avg"=avg | op:"rms"=rms | op:"max"=max | op:"min"=min | op:"pp"=pp | op:"integ"=integ | op:"integral"=integ ) out { from=from to=to }
+rule  measure   = ( ".meas" | ".measure" ) analysis name ( op:"avg"=avg | op:"rms"=rms | op:"max"=max | op:"min"=min | op:"pp"=pp | op:"integ"=integ | op:"integral"=integ | op:"min_at"=min_at | op:"max_at"=max_at ) out { from=from to=to }
+rule  measure   = ( ".meas" | ".measure" ) analysis name op:"trig"=trig { at=at! } "targ" targ { val=targval td=targtd rise=targn@targedge:rise fall=targn@targedge:fall cross=targn@targedge:cross }
 rule  measure   = ( ".meas" | ".measure" ) analysis name op:"param"=param ~"=" expr
 rule  measure   = ( ".meas" | ".measure" ) analysis name spec...
 caveat measure spec : carried as text: the probes, expressions and numbers in it were not translated
@@ -173,8 +174,10 @@ signals
   ip    = "ip(%)"
   ir    = "ir(%)"
   ii    = "ii(%)"
-  # A column by its own name, `onoise_total`.
+  # A column by its own name, `onoise_total`; and what a .meas holds a signal
+  # against, where that is one too: `when v(a)={v(b)}` is refused.
   col   = "%"
+  level = "%"
   # A value inside a device, @m1[gm]; in a subcircuit @x1.m1[gm] (ngspice's
   # @m.x1.m1[gm] is read by ESpice too).
   p     = "@%[%]"
@@ -423,6 +426,9 @@ own ".mc" : the second number of ESpice's .mc lets every resistor, capacitor, co
 
 takes ac points whole >= 1 : ESpice refuses a sweep whose number of points is not a whole one, 1 or more
 takes ac fstart >= 0 : ESpice refuses a frequency below 0
+takes measure trign >= 1 : ESpice counts the edges of a measurement from one
+takes measure targn >= 1 : ESpice counts the edges of a measurement from one
+takes measure whenn >= 1 : ESpice counts the edges of a measurement from one
 takes resistor r >= 0 : ESpice refuses a negative resistance
 takes tran maxstep >= 0 : ESpice refuses a negative step
 caveat tran skip_dc : UIC skips the DC solve: a node starts where an .ic puts it, and every other at 0 V; other simulators seed the first time point differently

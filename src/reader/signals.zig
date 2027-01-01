@@ -161,7 +161,7 @@ fn fillSignal(
 
 /// A line that says how something is written, and no signal is read by.
 fn isOwn(form: []const u8) bool {
-    for ([_][]const u8{ "hier", "hierl", "col" }) |f| if (std.mem.eql(u8, form, f))
+    for ([_][]const u8{ "hier", "hierl", "col", "level" }) |f| if (std.mem.eql(u8, form, f))
         return true;
     return false;
 }

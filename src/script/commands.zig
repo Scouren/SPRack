@@ -82,6 +82,7 @@ fn follow(r: *Run, st: *const Stmt) Error!void {
     if (schema.runs(st.kind)) return analysis(r, st);
     return switch (st.kind) {
         .simctl => command(r, st),
+        .measure => measures.follow(r, st),
         .save => {
             try r.net.save(r.m.a, st);
             try r.card(st.*);

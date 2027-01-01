@@ -14,6 +14,7 @@ Newest first within each section.
 - The node of an oscillator, `oscnode` of `hb` and `pss`, and the number of harmonics of a `.four`, `harms`: ESpice's `.hb v(a) 1g 16` and `.four 1k v(out) 16`. An error where the target has no word for them.
 
 - An ngspice `.control` block into ESpice: what it prints or writes (`print`, `write`, `wrdata`, `save`) is a `.print` or a `.save` of the analysis before it, and `set temp=`, `option` and `$x` are followed.
+- The measurements of such a block (`meas`): a node by its bare name, a level that is a formula of earlier results, `cross=last`, `min_at` and `max_at`, `trig at=`. The last two kinds are read and written in a `.meas` too.
 
 ### Changed
 
@@ -21,6 +22,7 @@ Newest first within each section.
 
 ### Fixed
 
+- A `.meas` into ESpice with `cross=last`, or that holds one voltage against another (`when v(a)=v(b)`), was written as an expression, which the program refuses.
 - In an ngspice `.control` block `$x` is a variable; all from it on was read as a comment, without a word.
 - `Circuit.simulate` stopped with an IndexError behind a plot of no analysis it knows.
 - A program whose name holds a hyphen is found by a variable a shell can set (`_` for `-`).

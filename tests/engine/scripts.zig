@@ -122,3 +122,44 @@ test "what no card says of a print is an error by its reason" {
         try has(out, try std.mem.concat(a, u8, &.{ "* [sprack] not written: ", c[0], "\n" }));
     }
 }
+
+test "a measurement of a script is a .meas card, with its signals, levels and words" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    // Run in ngspice 47 and circuit-spice 3fbd031d with a 1 nF at out: the same numbers.
+    const out = try divider(a, "tran 1u 1m\nmeas tran t1 trig v(in) val=0.5 rise=1 targ out val='0.5/2' fall=last\n" ++
+        "meas tran pk MAX_AT v(out) from=0 to=1m\nmeas tran half when v(out)=v(in) cross=2\n" ++
+        "ac dec 10 1 1meg\nmeas ac top max vdb(out)\nmeas ac f3 find frequency when vdb(out) = top-3 cross =last\n" ++
+        "meas ac ph find vp(out) at=f3\nmeas ac m find vmag(out) at = 1k\n", &r);
+    try clean(&r);
+    try has(out, ".meas tran t1 trig v(in) val=0.5 rise=1 targ v(out) val=0.25 fall=last\n" ++
+        ".meas tran pk max_at v(out) from=0 to=1m\n.meas tran half when v(out)=v(in) cross=2\n" ++
+        ".ac dec 10 1 1meg\n.meas ac top max vdb(out)\n.meas ac f3 when vdb(out)={top-3} cross=last\n" ++
+        ".meas ac ph find vp(out) at={f3}\n.meas ac m find vm(out) at=1k\n");
+    // What the netlist's own card says so is no formula either.
+    var r2: ir.Report = .init(a);
+    const own = try tr(a, "ngspice", "espice", "t\nv1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.tran 1u 1m\n.meas tran x when v(a)=v(b) rise=last\n" ++
+        ".meas tran y trig at=1u targ v(b) val=0.5 rise=1 td=2u\n.end\n", &r2);
+    try clean(&r2);
+    try has(own, ".meas tran x when v(a)=v(b) rise=last\n.meas tran y trig at=1u targ v(b) val=0.5 td=2u rise=1\n");
+}
+
+test "a name measured twice, an analysis there is twice, a result of another analysis" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // circuit-spice computes with the first of two results of one name, ngspice with the last.
+    var r: ir.Report = .init(a);
+    const twice = try divider(a, "tran 1u 1m\nmeas tran x max v(in)\nmeas tran x min v(in)\nmeas tran t when v(in)=x/2 rise=1\n", &r);
+    try clean(&r);
+    try has(twice, ".meas tran x max v(in)\n.meas tran x__1 min v(in)\n.meas tran t when v(in)={x__1/2} rise=1\n");
+    try reported(&r, .info, "measure: 'x' is measured before: this one is 'x__1'");
+    var r2: ir.Report = .init(a);
+    _ = try divider(a, "tran 1u 1m\nmeas tran x max v(in)\ntran 1u 2m\n", &r2);
+    try reported(&r2, .@"error", "measure: 'x' is of one tran of the script, and espice measures each of the 2 there are");
+    var r3: ir.Report = .init(a);
+    _ = try divider(a, "tran 1u 1m\nmeas tran x max v(in)\nac dec 10 1 1k\nmeas ac y when vdb(out)=tran1.x\n", &r3);
+    try reported(&r3, .@"error", "'x' was measured in another analysis");
+}

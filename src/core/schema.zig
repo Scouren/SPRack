@@ -358,11 +358,11 @@ pub const operators = std.meta.fieldNames(Op).* ++ [_][]const u8{ "negpow", "els
 
 /// Signal forms a `signals` section may spell.
 pub const signal_forms = [_][]const u8{
-    "v",     "vdiff", "i",  "vdb", "vm", "vp", "vr",   "vi", "all",
+    "v",     "vdiff", "i",     "vdb", "vm", "vp", "vr",   "vi", "all",
     // b4: devices, sources, outputs. A branch current in dB, magnitude,
     // phase, real and imaginary part; a terminal current (`M1:d`, two
     // names); `expr` writes an expression recorded as a signal (`-i(vc)`).
-    "idb",   "im",    "ip", "ir",  "ii", "ix", "expr",
+    "idb",   "im",    "ip",    "ir",  "ii", "ix", "expr",
     // A device's own parameter, `p(m1,gm)`: the device, then the parameter.
     "p",
     // `hier = ":"`: how a device's path through subcircuits is joined in `p`
@@ -370,7 +370,9 @@ pub const signal_forms = [_][]const u8{
      "hier",
     "hierl",
     // `col(onoise_total)`: a column that is neither a node's nor a device's.
-    "col",
+    // `level = "%"`: what a measured signal is held against, where that reads
+    // the circuit itself: a signal there, and no expression.
+    "col",   "level",
 };
 
 const Def = struct { Kind, Class, []const u8 };
@@ -477,7 +479,8 @@ const defs = [_]Def{
     .{ .print, .control, "style:atom analysis:atom signals:signal* params:params" },
     .{ .ic, .control, "values:params" },
     .{ .nodeset, .control, "values:params" },
-    // `op` is trig (from trig to targ), find (out at `at` or when `when`
+    // `op` is trig (from trig, or from `at`, to targ), min_at/max_at (where
+    // the least or the greatest of out is), find (out at `at` or when `when`
     // crosses whenval), when, avg/rms/max/min/pp/integ (of out, from..to),
     // deriv (of out, at or when) or param (expr). An edge is rise, fall or
     // cross; its count says which crossing. `spec` is the text of a

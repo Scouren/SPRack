@@ -152,6 +152,7 @@ pub fn slotText(e: *Emit, idx: u8, quoted: bool) Allocator.Error!?[]const u8 {
         if (e.g.enumOf(e.st.kind, idx)) |em| return enumText(e, sl, v.atom, em, quoted);
     }
     if (sl.ty == .signal) return signalSlot(e, idx);
+    if (isLevel(e, v)) return levelText(e, v);
     // Between quotes a name is text (`instance="a.b"`), where a name is escaped whole.
     if (e.g.names) |*n| if (isName(sl) and (n.each or !quoted))
         return try e.valueText(try tables.escapedValue(e.arena, n, v), quoted);
@@ -330,6 +331,28 @@ fn signalSlot(e: *Emit, idx: u8) Allocator.Error!?[]const u8 {
         } else try out.appendSlice(e.arena, try e.valueText(it, false));
     }
     return out.items;
+}
+
+/// What a measurement holds a signal against, where that reads the circuit
+/// and the dialect has a signal there, not an expression (`level` of its
+/// `signals`).
+fn isLevel(e: *const Emit, v: Value) bool {
+    if (e.st.kind != .measure or v != .expr) return false;
+    if (!expr.readsCircuit(v.expr) and !isLast(v)) return false;
+    for (e.g.signals) |sf| if (std.mem.eql(u8, sf.form, "level")) return true;
+    return false;
+}
+
+/// `rise=last`, a word and no parameter.
+fn isLast(v: Value) bool {
+    return std.ascii.eqlIgnoreCase(v.expr, "last");
+}
+
+fn levelText(e: *Emit, v: Value) Allocator.Error!?[]const u8 {
+    if (isLast(v)) return v.expr;
+    if (try e.signalText(v.expr)) |t| return t;
+    var out: std.ArrayList(u8) = .empty;
+    return if (try signalExpr(e, &out, v)) out.items else null;
 }
 
 /// A signal given as an expression, onto `out`; false (with `why` set)
