@@ -167,6 +167,9 @@ const Writing = struct {
                     return j;
                 }
                 try wr.problems.append(wr.arena, .{ .kind = .function, .text = name });
+            } else if (probeForm(wr.g, name)) |head| {
+                w.writeAll(head) catch return error.OutOfMemory;
+                return j;
             } else if (wr.foreign) {
                 const key = try lowered(wr.arena, name);
                 const defined = if (wr.user_funcs) |uf| uf.contains(key) else false;
@@ -198,6 +201,17 @@ const Writing = struct {
         aw.writer.writeAll(tree.spelling(op)) catch return error.OutOfMemory;
     }
 };
+
+/// How the dialect calls the part of a signal `name` is (`vdb`), where its
+/// `signals` say it as a call.
+fn probeForm(g: *const Grammar, name: []const u8) ?[]const u8 {
+    if (name.len < 2 or !tree.isProbe(name)) return null;
+    for (g.signals) |sf| if (std.ascii.eqlIgnoreCase(sf.form, name)) {
+        const t = sf.template;
+        return if (std.mem.endsWith(u8, t, "(%)")) t[0 .. t.len - 3] else null;
+    };
+    return null;
+}
 
 /// Does canonical `text` read the circuit: a probe, or the time?
 pub fn readsCircuit(text: []const u8) bool {

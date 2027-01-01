@@ -20,6 +20,10 @@ pub const LexCfg = struct {
     title_prefix: []const u8 = "",
     line_comments: []const []const u8 = &.{},
     tail_comments: []const []const u8 = &.{},
+    /// Those of a script (`comment script "$ " ";"`), which need no blank
+    /// before them, and the words that open and close one (`block script`).
+    script_comments: []const []const u8 = &.{},
+    script: ?[2][]const u8 = null,
     /// `annotation "*@"`: a line that starts with this mark is an
     /// annotation, a line for a tool that reads the netlist (cktImg's
     /// `*@ order m1 m2`), kept whole in its scope and written with this
@@ -581,6 +585,27 @@ pub const Rewrite = struct {
 /// `{to}` in `text` stands for the dialect being written. `inert into ...`:
 /// a translation into this dialect leaves another's such parameter out so too.
 pub const Inert = struct { kind: Kind, key: []const u8, text: []const u8, into: bool = false };
+
+/// What a command of a control language is for, whatever it is called
+/// (`commands`): the engine follows a script by these.
+pub const Command = enum {
+    // zig fmt: off
+    let, set, print, write, save, measure, run, option, setplot, linearize,
+    alter, alterparam, reset,
+    foreach, @"while", dowhile, repeat, @"if", @"else", end,
+    // zig fmt: on
+};
+
+/// What a variable of a script sets in the simulator itself (`settings`):
+/// the temperature, the unit of angles, the result looked at, how a file it
+/// writes is laid out.
+pub const Setting = enum { temp, units, curplot, file };
+
+/// What a function of a script's vectors computes (`vectors`), beside those
+/// of `schema.functions` that take one value: the size of a complex value,
+/// its decibels, its angle from -pi to pi and that angle going on past it,
+/// its parts, the greatest and the least of all points.
+pub const VectorFunction = enum { mag, db, ph, cph, real, imag, max, min };
 
 /// `wavedc start|zero : why`, `wavedc ignored command args : why`: what a
 /// source with a waveform is worth in an analysis without time. `start`: its

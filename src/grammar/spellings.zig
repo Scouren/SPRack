@@ -34,6 +34,19 @@ pub fn operators(c: *C, g: *Grammar, lines: *Lines) Error!void {
     g.operators = try parseSpellings(c, lines, false, "operator", &schema.operators);
 }
 
+/// `commands`, `settings`, `vectors`, `constants`: the control language.
+pub fn control(c: *C, g: *Grammar, lines: *Lines, head: []const u8) Error!void {
+    const known: ?[]const []const u8, const into: *[]const Spellings = switch (head[0]) {
+        's' => .{ std.meta.fieldNames(types.Setting), &g.settings },
+        'v' => .{ &vector_functions, &g.vectors },
+        else => if (std.mem.eql(u8, head, "commands"))
+            .{ std.meta.fieldNames(types.Command), &g.commands }
+        else
+            .{ null, &g.constants },
+    };
+    into.* = try parseSpellings(c, lines, true, head, known);
+}
+
 /// `params kind`, then its parameters up to `end`.
 pub fn params(c: *C, g: *Grammar, lines: *Lines, rest: []const u8) Error!void {
     const fold = !g.lex.case_sensitive;
@@ -71,6 +84,8 @@ pub fn signals(c: *C, g: *Grammar, lines: *Lines) Error!void {
 }
 
 // ---- private ----
+
+const vector_functions = std.meta.fieldNames(types.VectorFunction).* ++ schema.functions;
 
 /// `known` null: any name goes (instance parameters), and `name>0` marks
 /// one that must be positive.

@@ -17,6 +17,7 @@ lexer
   comment   line "*"
   annotation "*@"          # a line a tool reads (cktImg's `*@ order m1 m2`), whole, in its scope
   comment   tail "$" ";" "//"
+  comment   script "$ " ";" "//"   # in a .control block $x is a variable; `echo a//b` says a (run, 47)
   continue  lead "+"
   continue  trail "\\"
   parens    space
@@ -749,6 +750,49 @@ inert simctl "set color*" "set xbrushwidth" "set xgridwidth" "set hcopy*" "set s
 inert simctl "set curplot" : it chooses the results the commands after it look at; {to} gives those of every analysis
 inert simctl "set numdgt" "option numdgt" "options numdgt" : it is the number of digits ngspice prints, and no result hangs on it
 inert simctl "set noaskquit" "set askquit" "unset askquit" "unset noaskquit" "set num_threads" "set ngdebug" "set ng_nomodcheck" "set noinit" "set noacct" : it is how ngspice runs and what it says meanwhile, and no result hangs on it
+# What a dialect without scripts has to know to write one as its own lines
+# (`script cards`): what each command is for, which variables steer ngspice
+# itself, and what the functions of a script's vectors compute. Measured in
+# ngspice 47: `log` is the natural one, abs() of a small signal its size, ph()
+# goes from -pi to pi and cph() on past it, all in degrees after `set
+# units=degrees`, and a name is looked for in the result looked at, then
+# among the constants.
+commands
+  same let set print save run setplot linearize alter alterparam reset
+  same foreach while dowhile repeat if else end
+  write  = write wrdata
+  measure = meas measure
+  option = option options
+end
+settings
+  same temp units curplot
+  file = filetype wr_* appendwrite rawfile
+end
+vectors
+  mag  = mag magnitude abs
+  ph   = ph phase
+  cph  = cph cphase
+  real = real re
+  imag = imag im
+  max  = vecmax maximum
+  min  = vecmin minimum
+  ln   = ln log
+  same db log10 exp sqrt sin cos tan atan floor ceil
+end
+constants
+  pi      = 3.141592653589793
+  e       = 2.718281828459045
+  c       = 299792458
+  kelvin  = -273.15
+  echarge = 1.602176634e-19
+  boltz   = 1.380649e-23
+  planck  = 6.62607015e-34
+  yes     = 1
+  true    = 1
+  no      = 0
+  false   = 0
+end
+inert simctl setseed "set rndseed" : it is where ngspice's random numbers begin; {to} draws its own, which are others
 # `.csparam freq = {freq}`: the parameter's value, as a vector of the same
 # name in the control script.
 rule  csparam   = ".csparam" {...params}

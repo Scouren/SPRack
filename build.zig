@@ -230,6 +230,11 @@ const module_specs = [_]ModuleSpec{
         .imports = &.{ "schema", "grammar", "ir", "dialects", "lexer", "expr" },
     },
     .{
+        .name = "script",
+        .path = "src/script/root.zig",
+        .imports = &.{ "schema", "tree", "grammar", "ir", "lexer", "reader" },
+    },
+    .{
         .name = "writer",
         .path = "src/writer/root.zig",
         .imports = &.{
@@ -245,6 +250,7 @@ const module_specs = [_]ModuleSpec{
             "alter",
             "cond",
             "topology",
+            "script",
         },
     },
     .{

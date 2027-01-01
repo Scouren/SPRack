@@ -118,6 +118,8 @@ pub fn block(
         return c.fail(lines.no, "block needs both open and close", .{});
     if (closed and close[0].tag != .lit)
         return c.fail(lines.no, "a closed block's close starts with a word", .{});
+    if (kind == .script and open[0].tag == .lit and close[0].tag == .lit)
+        g.lex.script = .{ open[0].text, close[0].text };
     g.blocks = try c.add(
         Block,
         g.blocks,

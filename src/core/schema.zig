@@ -369,6 +369,8 @@ pub const signal_forms = [_][]const u8{
     // and `ix`; `hierl` also puts the device's letter first (`m.x1.m1`).
      "hier",
     "hierl",
+    // `col(onoise_total)`: a column that is neither a node's nor a device's.
+    "col",
 };
 
 const Def = struct { Kind, Class, []const u8 };

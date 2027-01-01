@@ -86,6 +86,8 @@ inert hdl : ESpice runs the Verilog-A models compiled into it when it is built (
 no script : ESpice sets a .control block aside with a warning; its analyses and outputs are netlist lines
 raw ".control" ".endc" : ESpice does not run a .control block, it sets it aside with a warning
 no simctl : ESpice has no control language besides its dot cards
+# A script is followed and comes out as cards; `docs/simulators.md` says how.
+script cards
 read  csparam   = ".csparam" {...params}
 inert csparam : only a control script reads a .csparam vector, and {to} is given none; ESpice reads the line and does nothing with it
 
@@ -116,6 +118,12 @@ tolerances
   trtol  = 7
 end
 inert into options klu sparse acct noacct numdgt nopage list node nomod opts post probe ingold filetype : ESpice reads it for ngspice's sake; no answer of it depends on it
+# Measured, an RC and a diode in .op, .ac and .tran: ngspice 47 gives the same
+# numbers with each of them as without.
+inert into options itl1 itl2 itl3 itl4 itl5 itl6 gminsteps srcsteps noopiter : it is how long and by what way ngspice looks for a solution, not which one
+inert into options pivtol pivrel pivot : it is how ngspice orders its matrix, not what it solves
+inert into options noinit measdgt warn maxwarns num_threads autostop : it is what ngspice prints, and how it runs meanwhile
+inert into options seed : it is where ngspice's random numbers begin; {to} draws its own, which are others, under .mc alone
 inert options in out : .width sets the columns of printed output, and ESpice prints no table
 
 rule  ic        = ".ic" { v(*)=values }
@@ -152,11 +160,25 @@ signals
   vp    = "vp(%)"
   vr    = "vr(%)"
   vi    = "vi(%)"
+  vdb   = "vdb(%,%)"
+  vm    = "vm(%,%)"
+  vp    = "vp(%,%)"
+  vr    = "vr(%,%)"
+  vi    = "vi(%,%)"
   all   = "all"
   i     = "%#branch"
+  # The parts of a current in a small signal, in a .meas.
+  idb   = "idb(%)"
+  im    = "im(%)"
+  ip    = "ip(%)"
+  ir    = "ir(%)"
+  ii    = "ii(%)"
+  # A column by its own name, `onoise_total`.
+  col   = "%"
   # A value inside a device, @m1[gm]; in a subcircuit @x1.m1[gm] (ngspice's
   # @m.x1.m1[gm] is read by ESpice too).
   p     = "@%[%]"
+  ix    = "@%1[i%2]"
   # An expression in a .meas; .print, which does nothing, may hold any.
   expr  = "par('%')"
   expr  = "%"
@@ -275,11 +297,12 @@ end
 params inductor
   same dtemp ic m nt scale tc1 tc2 temp
 end
+# ac= is the magnitude, as a key.
 params vsource
-  same td
+  same td ac
 end
 params isource
-  same m td
+  same m td ac
 end
 params diode
   same area dtemp ic l lm lp m off perim pj temp w wm wp

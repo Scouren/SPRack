@@ -149,6 +149,15 @@ pub const Grammar = struct {
     signals: []const SignalForm = &.{},
     functions: []const Spellings = &.{},
     variables: []const Spellings = &.{},
+    /// What the commands, the variables, the functions and the constants of
+    /// the control language are (`types.Command`, `Setting`, `VectorFunction`).
+    commands: []const Spellings = &.{},
+    settings: []const Spellings = &.{},
+    vectors: []const Spellings = &.{},
+    constants: []const Spellings = &.{},
+    /// A script of another dialect is followed and written as this one's
+    /// own lines (`script cards`).
+    script_cards: bool = false,
     operators: []const Spellings = &.{},
     absent: []const Absent = &.{},
     converts: []const Convert = &.{},
@@ -271,6 +280,14 @@ pub const Grammar = struct {
             if (!isWord(in.key[0..two], cmd)) continue;
             if (two == in.key.len or isWord(in.key[two + 1 ..], first)) return in.text;
         }
+        return null;
+    }
+
+    /// The word of `list` (`commands`, `settings`) that `word` is, a `*` at
+    /// the end of a spelling standing for any rest.
+    pub fn roleOf(comptime Role: type, list: []const Spellings, word: []const u8) ?Role {
+        for (list) |e| for (e.spellings) |s|
+            if (isWord(s, word)) return std.meta.stringToEnum(Role, e.canon);
         return null;
     }
 

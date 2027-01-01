@@ -50,6 +50,8 @@ pub const Lines = struct {
     trail: bool = false,
     open_delim: []const u8 = "",
     open: bool = false,
+    /// Inside a script, whose trailing comments are others.
+    in_script: bool = false,
     first: []const u8 = "",
     first_tail: []const u8 = "",
     cur: std.ArrayList(u8) = .empty,
@@ -258,6 +260,9 @@ pub const Lines = struct {
             try l.note(.comment, std.mem.trimEnd(u8, lead, " \t"), no);
             return;
         }
+        if (cfg.script) |words| for (words, [_]bool{ true, false }) |word, in| {
+            if (startsWithWord(lead, word)) l.in_script = in;
+        };
         var body, const tail = l.cutTail(lead);
         if (body.len == 0) {
             // The whole line was a trailing-style comment.
@@ -355,7 +360,8 @@ pub const Lines = struct {
         const continues = l.trail or
             (cfg.cont_lead.len > 0 and std.mem.startsWith(u8, lead, cfg.cont_lead));
         if (!continues) l.open_delim = "";
-        if (tailStart(cfg, &l.classes, lead, &l.open_delim)) |cut| {
+        const script = l.in_script and cfg.script_comments.len > 0;
+        if (tailStart(cfg, &l.classes, lead, &l.open_delim, script)) |cut| {
             body = lead[0..cut[0]];
             tail = commentText(lead[cut[0] + cut[1] ..]);
         }
@@ -432,9 +438,10 @@ const ByteClass = bitpack struct(u8) {
                 for (&classes) |*class| class.expr_open = true;
             } else classes[d[0][0]].expr_open = true;
         }
-        for (cfg.tail_comments) |m| {
-            if (m.len > 0) classes[m[0]].tail_mark = true;
-        }
+        for ([_][]const []const u8{ cfg.tail_comments, cfg.script_comments }) |marks|
+            for (marks) |m| if (m.len > 0) {
+                classes[m[0]].tail_mark = true;
+            };
         return classes;
     }
 };
@@ -442,6 +449,11 @@ const ByteClass = bitpack struct(u8) {
 pub fn startsWithAny(s: []const u8, markers: []const []const u8) ?usize {
     for (markers) |m| if (m.len > 0 and std.mem.startsWith(u8, s, m)) return m.len;
     return null;
+}
+
+fn startsWithWord(line: []const u8, word: []const u8) bool {
+    return std.ascii.startsWithIgnoreCase(line, word) and
+        (line.len == word.len or std.ascii.isWhitespace(line[word.len]));
 }
 
 pub fn commentText(s: []const u8) []const u8 {
@@ -475,6 +487,7 @@ fn tailStart(
     classes: *const ByteClass.Table,
     line: []const u8,
     open: *[]const u8,
+    script: bool,
 ) ?struct { usize, usize } {
     if (cfg.tail_comments.len == 0) return null;
     var i: usize = 0;
@@ -509,7 +522,9 @@ fn tailStart(
             }
         };
         if (skipped) continue;
-        if (class.tail_mark and (i == 0 or line[i - 1] == ' ' or line[i - 1] == '\t')) {
+        if (class.tail_mark and script) {
+            if (startsWithAny(line[i..], cfg.script_comments)) |n| return .{ i, n };
+        } else if (class.tail_mark and (i == 0 or line[i - 1] == ' ' or line[i - 1] == '\t')) {
             if (startsWithAny(line[i..], cfg.tail_comments)) |n| return .{ i, n };
         }
         i += 1;

@@ -84,6 +84,8 @@ fn comments(c: *C, cfg: *LexCfg, no: u32, a: []const []const u8) Error!void {
         for (a[2..]) |x| cfg.line_comments = try c.add([]const u8, cfg.line_comments, x);
     } else if (std.mem.eql(u8, a[1], "tail")) {
         for (a[2..]) |x| cfg.tail_comments = try c.add([]const u8, cfg.tail_comments, x);
+    } else if (std.mem.eql(u8, a[1], "script")) {
+        for (a[2..]) |x| cfg.script_comments = try c.add([]const u8, cfg.script_comments, x);
     } else if (std.mem.eql(u8, a[1], "block") and a.len == 4) {
         cfg.block_comment = .{ a[2], a[3] };
     } else return c.fail(no, "comment must be 'line', 'tail' or 'block \"open\" " ++

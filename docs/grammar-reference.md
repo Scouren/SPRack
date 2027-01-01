@@ -26,6 +26,8 @@ lexer
   title     yes                    # first line is a title; optional prefix: yes "// "
   comment   line "*"               # whole-line comments
   comment   tail "$" ";"           # trailing comments
+  comment   script "$ " ";"        # trailing comments of a control script, which
+                                   # need no blank before them ($x is a variable)
   comment   block "/*" "*/"
   annotation "*@"                  # a line that starts with this mark is an
                                    # annotation, a line for a tool that reads

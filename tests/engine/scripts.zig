@@ -34,12 +34,91 @@ test "a command that only shows something is a note; one that may change an answ
     var r2: ir.Report = .init(a);
     try has(try tr(a, "ngspice", "espice", "t\nv1 a 0 1\nr1 a 0 1k\n.op\n.control\nrun\nplot v(a)\n.endc\n.end\n", &r2), ".op\n.end\n");
     try clean(&r2);
-    // The temperature, the angle's unit, a variable read later, the way to the operating point
-    // (`optran 0 0 0 10n 1u 0` moves a slow one), and a word ngspice does not know.
-    for ([_][]const u8{ "set temp=85", "set units=degrees", "set x=3", "optran 0 0 0 10n 1u 0", "colour red" }) |line| {
+    // A variable that may mean something, the way to the operating point (`optran 0 0 0 10n 1u 0`
+    // moves a slow one), and a word ngspice does not know.
+    for ([_][]const u8{ "set x=3", "optran 0 0 0 10n 1u 0", "colour red" }) |line| {
         var r3: ir.Report = .init(a);
         _ = try divider(a, try std.mem.concat(a, u8, &.{ line, "\nop\n" }), &r3);
         try testing.expectEqual(1, r3.count(.@"error"));
         try reported(&r3, .@"error", try std.mem.concat(a, u8, &.{ "simctl: '", line }));
+    }
+}
+
+test "what a script prints or writes is asked for of the analysis before it" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var r: ir.Report = .init(a);
+    const out = try divider(a, "set filetype=ascii\nset wr_singlescale\nsave all\nop\nprint v(out) in v(in)-v(out) > x.txt\n" ++
+        "ac dec 10 1 1meg\nwrdata bode.txt vdb(out) ph(v(out))\nprint v(out)*2\nwrite all.raw\nquit\n", &r);
+    try clean(&r);
+    // The voltage between two nodes is a signal; a formula of a small signal has two parts.
+    try has(out, ".save all\n.op\n.print op v(out) v(in) v(in,out)\n.ac dec 10 1 1meg\n" ++
+        ".print ac vdb(out) vp(out)\n.print ac par('vr(out)*2') par('vi(out)*2')\n.end\n");
+    // The layout of a file that is not written is a warning, and the file a note.
+    try reported(&r, .warning, "simctl: 'set filetype=ascii' is not written: it is how a file the script writes is laid out");
+    try reported(&r, .info, "the file 'bode.txt' is not written: espice writes its results to the one its command names");
+    // The netlist's own, by `run`: of .tran .op ngspice 47 runs the .tran last, and that is looked at.
+    var r2: ir.Report = .init(a);
+    const own = try tr(a, "ngspice", "espice", "t\nv1 a 0 1\nr1 a 0 1k\n.tran 1n 1u\n.op\n.control\nrun\nprint v(a) v1#branch\nprint op1.v(a)\n.endc\n.end\n", &r2);
+    try has(own, ".print tran v(a) i(v1)\n.print op v(a)\n");
+    // Asked for twice with nothing between, an analysis is one card.
+    var r3: ir.Report = .init(a);
+    const once = try divider(a, "op\nprint v(in)\nop\nprint v(out)\n", &r3);
+    try has(once, ".op\n.print op v(in)\n.print op v(out)\n.end\n");
+    try reported(&r3, .info, "the script has this op before, with nothing changed since");
+}
+
+test "a value inside a device that a script prints is saved too" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const net = "t\nvd d 0 1\nvg g 0 1\nm1 d g 0 0 nn\n.model nn nmos level=54\n.control\n";
+    // ngspice reads it from the device, save or no save (run, 47); ESpice only keeps what a .save names.
+    var r: ir.Report = .init(a);
+    const out = try tr(a, "ngspice", "espice", net ++ "op\nprint @m1[gm] @m1[id] @vd[i]\n.endc\n.end\n", &r);
+    try clean(&r);
+    try has(out, ".print op @m1[gm] @m1[id] i(vd)\n.save all @m1[id] @m1[gm]\n");
+    // Beside a .save there is, nothing but the value.
+    var r2: ir.Report = .init(a);
+    const beside = try tr(a, "ngspice", "espice", net ++ "save g d @m1[id]\nop\nprint @m1[gm] @m1[id]\n.endc\n.end\n", &r2);
+    try clean(&r2);
+    try has(beside, ".save v(g) v(d) @m1[id]\n.op\n");
+    try has(beside, ".save @m1[gm]\n");
+}
+
+test "in a script $x is a variable, and only `$ ` begins a comment" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const src = "t\nv1 in 0 dc 1 $comment\nr1 in 0 1k\n.control\nset top = 1meg\nac dec 10 1 $top $ up\nprint v(in)\n.endc\n.end\n";
+    var r: ir.Report = .init(a);
+    try has(try tr(a, "ngspice", "ngspice", src, &r), "v1 in 0 dc 1 $ comment\nr1 in 0 1k\n.control\nset top = 1meg\nac dec 10 1 $top $ up\nprint v(in)\n");
+    var r2: ir.Report = .init(a);
+    try has(try tr(a, "ngspice", "espice", src, &r2), ".ac dec 10 1 1meg\n.print ac v(in)\n");
+    try clean(&r2);
+    // One nobody set.
+    var r3: ir.Report = .init(a);
+    _ = try divider(a, "ac dec 10 1 $top\n", &r3);
+    try reported(&r3, .@"error", "simctl: 'ac dec 10 1 $top' is not written for espice: the script sets no variable 'top'");
+}
+
+test "what no card says of a print is an error by its reason" {
+    var arena_state: Arena = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    for ([_][2][]const u8{
+        .{ "print cph(v(out))", "'cph' goes on past half a turn, and no card says that" },
+        .{ "print deriv(v(out))", "no card has the function 'deriv'" },
+        .{ "print nowhere", "no vector is called 'nowhere'" },
+        .{ "print ac1.v(out)+op1.v(out)", "it takes the results of two analyses together" },
+        .{ "print frequency*2", "no card computes with the axis of a result" },
+        .{ "wrdata x.txt", "it names nothing" },
+    }) |c| {
+        var r: ir.Report = .init(a);
+        const out = try divider(a, try std.mem.concat(a, u8, &.{ "op\nac dec 10 1 1meg\n", c[0], "\n" }), &r);
+        try testing.expectEqual(1, r.count(.@"error"));
+        try reported(&r, .@"error", try std.mem.concat(a, u8, &.{ "simctl: '", c[0], "' is not written for espice: ", c[1] }));
+        try has(out, try std.mem.concat(a, u8, &.{ "* [sprack] not written: ", c[0], "\n" }));
     }
 }

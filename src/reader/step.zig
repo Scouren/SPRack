@@ -338,10 +338,14 @@ pub const Reader = struct {
         out: anytype,
     ) Allocator.Error!bool {
         const first = self.toks()[ti];
+        const variable = block != null and block.?.kind == .script and
+            std.mem.indexOfScalar(u8, self.lines.get(first.lno).text, '$') != null;
         for (self.g.readCandidates(if (first.tag == .word) first.text else null)) |ri| {
             const rule = &self.g.rules[ri];
             if (rule.dir == .write or self.g.isEnding(rule)) continue;
             if (!self.g.ruleHere(rule, if (block) |b| b.kind else null)) continue;
+            // A variable is text of the line, which is not one yet; in a path it stays.
+            if (variable and rule.kind != .simctl and rule.kind != .hdl) continue;
             if (!try self.m.run(rule.kind, rule.pat, ti)) continue;
             // A rule for `opaque` names a statement this grammar recognises
             // but does not translate; it stops later rules from misreading it.

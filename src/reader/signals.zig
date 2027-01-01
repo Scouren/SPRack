@@ -24,7 +24,7 @@ pub fn signalCanon(
     var args: [3][]const u8 = undefined;
     for (g.signals) |sf| {
         // An expression is told by its syntax, not by a template.
-        if (std.mem.eql(u8, sf.form, "expr") or isHier(sf.form)) continue;
+        if (std.mem.eql(u8, sf.form, "expr") or isOwn(sf.form)) continue;
         const n = matchTemplate(sf.template, folded, text, &args) orelse continue;
         assert(n <= args.len);
         // A terminal is one letter: `M1:ds` is a parameter where `M1:d` is a terminal.
@@ -159,8 +159,11 @@ fn fillSignal(
     return if (k == n) out.items else null;
 }
 
-fn isHier(form: []const u8) bool {
-    return std.mem.eql(u8, form, "hier") or std.mem.eql(u8, form, "hierl");
+/// A line that says how something is written, and no signal is read by.
+fn isOwn(form: []const u8) bool {
+    for ([_][]const u8{ "hier", "hierl", "col" }) |f| if (std.mem.eql(u8, form, f))
+        return true;
+    return false;
 }
 
 /// Match `text` against a template such as `v(%,%)`; `%` stands for a name.
