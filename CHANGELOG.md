@@ -26,6 +26,8 @@ Newest first within each section.
 ### Fixed
 
 - HiSIM2 (`level=68`) into ESpice is written and no longer refused: the program agrees with ngspice 47 on it.
+- A coil across a source (a transformer on a sine) and coils side by side are a warning into ESpice and no longer an error: the program has had their operating point since 1 January 2027.
+- `ac=2` on an ngspice source is `ac 2`, into every other simulator; the value was lost.
 - ngspice netlists lost lines, or were refused, over what ngspice 47 reads: text behind a `.end`; an `.include` or a `.lib` on the first line, which was taken for the title; `$PDK_ROOT` in those two, which was taken for a comment; `v1 a 0 dc vdd` and `pulse(0 vdd 1n)` with a parameter's bare name; `SINE(`; `.temp=25`; a comment behind a `;` without a blank; a subcircuit called `3bitdac`; `.model rm r(resistance=2k)`; a `.control` block without its `.endc`, or with a `.end` in it.
 - A `.meas` into ESpice with `cross=last`, or that holds one voltage against another (`when v(a)=v(b)`), was written as an expression, which the program refuses.
 - In an ngspice `.control` block `$x` is a variable; all from it on was read as a comment, without a word.

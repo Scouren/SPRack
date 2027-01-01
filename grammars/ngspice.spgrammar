@@ -135,11 +135,17 @@ read  vsource   = name~"V" pos neg <wave> "ac" acmag [acphase] "dc" dc {r=repeat
 read  vsource   = name~"V" pos neg "ac" acmag [acphase] "dc" dc [ "distof1" distof1 [distof1ph] ] [ "distof2" distof2 [distof2ph] ] [ "portnum" portnum [ "z0" z0 ] ] {r=repeat ...params}
 # b4: `dc=` as a key, and `ac` with no magnitude, which is 1.
 read  vsource   = name~"V" pos neg [ { dc=dc! } ] [ ( "ac" acmag [acphase] | acmag:"ac"=1 ) ] [ <wave> ] {r=repeat ...params}
+# `ac=2` is `ac 2`: an equals sign is a blank there.
+read  vsource   = name~"V" pos neg [ ["dc"] dc ] { ac=acmag! } [ <wave> ] {r=repeat ...params}
+read  vsource   = name~"V" pos neg { dc=dc! ac=acmag! } [ <wave> ] {r=repeat ...params}
 rule  isource   = name~"I" pos neg [ ["dc"] dc ] [ "ac" acmag [acphase] ] [ <wave> ] [ "distof1" distof1 [distof1ph] ] [ "distof2" distof2 [distof2ph] ] [ "portnum" portnum [ "z0" z0 ] ] {r=repeat ...params}
 read  isource   = name~"I" pos neg [ ["dc"] dc ] [ <wave> ] [ "ac" acmag [acphase] ] [ "distof1" distof1 [distof1ph] ] [ "distof2" distof2 [distof2ph] ] [ "portnum" portnum [ "z0" z0 ] ] {r=repeat ...params}
 read  isource   = name~"I" pos neg "ac" acmag [acphase] "dc" dc [ "distof1" distof1 [distof1ph] ] [ "distof2" distof2 [distof2ph] ] [ "portnum" portnum [ "z0" z0 ] ] {r=repeat ...params}
 read  isource   = name~"I" pos neg "dc" <wave> [ "ac" acmag [acphase] ] {r=repeat ...params}
 read  isource   = name~"I" pos neg [ { dc=dc! } ] [ ( "ac" acmag [acphase] | acmag:"ac"=1 ) ] [ <wave> ] {r=repeat ...params}
+# `ac=2` is `ac 2`: an equals sign is a blank there.
+read  isource   = name~"I" pos neg [ ["dc"] dc ] { ac=acmag! } [ <wave> ] {r=repeat ...params}
+read  isource   = name~"I" pos neg { dc=dc! ac=acmag! } [ <wave> ] {r=repeat ...params}
 rule  bsource   = name~"B" pos neg { v=v i=i ...params }
 # The HSPICE and PSpice spellings of a behavioural source, which ngspice also reads.
 rule  bsource   = name~"E" pos neg { vol=v! }

@@ -479,13 +479,16 @@ caveat subckt inline : ESpice has no inline subcircuits; the subcircuit is writt
 
 # Measured, each in .op, .dc, .ac, .noise, .tf and .tran. A node that only
 # capacitors hold stands where they divide the voltage, as in ngspice. An
-# unbalanced current into one, a coil straight across a source and coils side
-# by side end every analysis that solves an operating point.
+# unbalanced current into one ends every analysis that solves an operating
+# point, and so does a coil straight across a source that is not at 0 V. Coils
+# side by side share the current by their inductances, as without a flux.
 requires dc-path   warning [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice puts such a node where its capacitors divide the voltage when all start without charge, as ngspice does, with a warning
 requires cutset    warning [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE), unless the currents balance at rest; then the node stands where its capacitors put it
 requires no-vloop  error   : ESpice finds no answer (NOT COMPLETE), equal volts or not
-requires no-vlloop error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE): at rest a coil is a wire; give it its resistance in series
-requires no-lloop  error   [op dc ac noise tf pz sens sp hb pss pac pnoise tran trannoise] : ESpice finds no operating point (NOT COMPLETE): nothing says how the current divides; give a coil its resistance in series
+requires no-vlloop error   [dc tf hb] : ESpice finds no operating point (NOT COMPLETE): at rest a coil is a wire; give it its resistance in series
+requires no-vlloop warning [op ac noise pz sens sp pss pac pnoise tran trannoise] : at rest a coil is a wire: ESpice has an operating point where the source stands at 0 V, and says NOT COMPLETE elsewhere
+requires no-lloop  error   [hb] : ESpice finds no period by .hb (NOT COMPLETE); give a coil its resistance in series
+requires no-lloop  warning [op dc ac noise tf pz sens sp pss pac pnoise tran trannoise] : ESpice divides the current as a loop without flux does, by the inductances; ngspice stops or starts there in time
 
 # ---- expressions ----
 

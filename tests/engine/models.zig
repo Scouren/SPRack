@@ -549,7 +549,7 @@ test "what a maker writes for PSpice" {
     try has(es, "G1 a 0 table {v(b,0)} =(-1,-1n)(0,0)(2,1)\n");
     const flat = try unwrapped(a, es);
     try has(flat, "v(a)>(VTH) || v(b)<0");
-    try has(flat, "sgn(v(a))*pow(abs(v(a)),2)");
+    try has(flat, "sgn(v(a))*pow(v(a),2)"); // pow() there drops the sign
     try has(flat, "8.6173303e-5*(temper+273.15)");
     // 5 and 0: between the two, whichever is the larger.
     try has(flat, "min(max(v(a),min(5,0)),max(5,0))");

@@ -207,6 +207,10 @@ ANSWERS = [
      {"x": -3.0103, "p": 0.785398, "r": 0.5, "m": 0.707107, "i": 0.5, "y": -63.0103, "u": -5e-4, "w": -5e-4, "z": 7.07107e-4, "q": -2.356194}, "own"),
     ("a level that is a signal", "v1 a 0 pwl(0 0 1u 1)\nr1 a 0 1k\nv2 b 0 0.25\nr2 b 0 1k\n.tran 10n 1u\n.meas tran t when v(a)=v(b) cross=last\n.meas tran u when v(a)=par('2*v(b)')\n", {"t": 2.5e-7, "u": 5e-7}, "own"),
     ("a column of a noise", "v1 a 0 dc 0 ac 1\nr1 a b 1k\nr2 b 0 1k\n.noise v(b) v1 dec 1 1k 10k\n.save all onoise_spectrum\n.print noise onoise_spectrum\n", {"onoise_spectrum": 2.87787e-9}, "own"),
+    # The loop starts without flux: 1 mA goes through both by their inductances, three to one.
+    # A coil straight across a source that stands at 0 V at rest, as a transformer is: 1 V over 2 pi 1 MHz 1 uH.
+    ("coil across a source", "v1 a 0 ac 1\nl1 a 0 1u\nr1 a 0 1k\n.ac lin 1 1meg 1meg\n", {"i(l1)": -0.15915494j}),
+    ("coils side by side", "v1 a 0 1\nr1 a b 1k\nl1 b 0 1u\nl2 b 0 3u\n.op\n", {"i(l1)": 0.75e-3, "i(l2)": 0.25e-3}),
     ("ac= of a source", "v1 a 0 dc 1 ac=2\nr1 a 0 1k\ni1 0 b dc 0 ac=3\nr2 b 0 1k\n.ac lin 1 1k 1k\n", {"v(a)": 2, "v(b)": 3000}),
     # topology: solved, with a warning
     ("island", "v1 a 0 1\nc1 a b 1n\nc2 b 0 3n\n.op\n", {"v(b)": 0.25}),
@@ -337,8 +341,6 @@ REFUSED = [
     ("softplus past 709", "ngspice", "vg g 0 5\nb1 o 0 v='ln(1+exp(1000*(v(g)-2)))'\nr1 o 0 1k\n.op\n", "NOT COMPLETE", None),
     ("two of one name", "espice", DIVIDER + "r1 b 0 1k\n.op\n", "is there already", None),
     ("loop of sources", "ngspice", "v1 a 0 1\nv2 a 0 1\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
-    ("coil across a source", "ngspice", "v1 a 0 1\nl1 a 0 1u\nr1 a 0 1k\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
-    ("coils side by side", "ngspice", "v1 a 0 1\nr1 a b 1k\nl1 b 0 1u\nl2 b 0 3u\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("current into an island", "ngspice", "i1 0 b 1m\nc2 b 0 1n\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("two currents that do not balance", "ngspice", "i1 0 a 1m\ni2 a b 2m\nr1 b 0 1k\nc1 a 0 1p\n.op\n", "NOT COMPLETE", "NOT COMPLETE"),
     ("diode rsw", "ngspice", "va a 0 1\nd1 a 0 dm\n.model dm d rsw=1\n.op\n", "rsw", "RSW"),
